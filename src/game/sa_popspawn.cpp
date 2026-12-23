@@ -30,13 +30,16 @@
 // Also here: the watcher behind the `popwatch` control command - spawns and despawns of vehicles and peds with their
 // distance and whether they were in view (wide and narrow cone), measured per frame from the pools, so the policy can be
 // compared with the game's own behaviour (tools/popwatch.py, docs/PS2RECOMP_PATCHES.md).
+#include "game/sa_ramview.h"
 #include "game/sa_popspawn.h"
+#include "game/sa_popspawn_sight.h" // [sa] when to ask for the line of sight again
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_camview.h" // camview::toCamera
 #include "game/sa_display.h"
+#include "core/rw/widescreen.h" // [sa] viewScale: the view widened to the picture
 #include "game/sa_wideids.h"
 #include "ps2_runtime.h"
 
@@ -51,6 +54,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gtasa
@@ -69,17 +73,14 @@ namespace spawn
         float g_acc[2] = {0, 0};
         double g_gameMs = 0;
         uint32_t g_gateRun[2] = {0, 0}, g_gateSkip[2] = {0, 0};
-        std::vector<uint32_t> g_pedKill;
-        std::vector<uint32_t> g_pedKillFrame; // frame the ped was queued (take-back mode 2 waits a few frames and re-validates)
-        std::vector<uint8_t> g_pedKillRef;
-        int g_takeback = 3; // SA_PED_TAKEBACK: 0 = never take created peds back, 1 = RemovePed from the CPopulation::Update hook, 2 = same, 3+ frames later and only if the slot is still the same ped, 3 = ManagePed answers "remove" for the ped, so the game's own caller removes it
+        int g_takeback = 1; // SA_PED_TAKEBACK, a person made in view, close to the player or on top of another: 0 = stays, 1 = goes when he is far out, 2 = always goes (an open place is nearly empty then: the Strip 6 to 19 people instead of 29)
         float g_pedGuard2 = 10.0f;
         constexpr uint32_t kVisibleList = ::gtasa::wideids::kVisList, kVisibleLodList = ::gtasa::wideids::kLodList; // relocated by tools/relocate_tables.py (0x703BC0 / 0x704B80 originally)
         constexpr uint32_t kVisibleCap = ::gtasa::wideids::kVisListCapacity, kVisibleLodCap = ::gtasa::wideids::kLodListCapacity;
         constexpr uint32_t kPedVehicle = 0x5CCu, kEntMoveSpeed = 0x44u; // SA CPed::m_pVehicle, CPhysical::m_vecMoveSpeed (sa_dbgoverlay.cpp, SA_TRAINER_ADDRESSES.md)
 
         float g_lastGenBase = 0;
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         void (*g_setGen)(float) = nullptr;
         uint32_t g_ramSize = 0;
         std::atomic<bool> g_policy{false}; // [sa] the setting (default off for new installs) sets it at start
@@ -92,9 +93,17 @@ namespace spawn
         bool g_havePrevPlayer = false;
         int g_off = 0; // SA_SPAWN_OFF bit mask (experiments): 1 car creation rejection, 2 car removal skip, 4 ped removal skip, 8 ped take-back, 16 time gate
         bool policyOn() { return g_policy.load() && !g_grace.load(); }
+        // [sa] Quiet traffic (SA_CAR_QUIET=1: on, default off): the car half of the policy runs even with Realistic spawning off, so a new car is not made in
+        // plain sight and a car in view is not removed (peds keep the game's own rules). SA_CAR_PARKED=0: parked cars may still appear in view.
+        std::atomic<bool> g_carQuiet{false};
+        bool g_carParked = true;
+        float g_parkedFrac = 1.0f; // SA_CAR_PARKED_FRAC: a parked car in view is made only beyond this fraction of the draw range
+        bool carPolicyOn() { return (g_policy.load() || g_carQuiet.load()) && !g_grace.load(); }
         float g_margin = 12.0f;      // degrees added to the half angles (removal / 'wide' statistics)
         float g_spawnMargin = 6.0f; // ... for judging a new car (the game's on-screen answer lags the camera by about a frame)
-        constexpr uint32_t kHoldFrames = 150; // a vehicle / ped seen in view is not removed for this many game frames (about 3-5 s)
+        uint32_t g_parkedHeld = 0; // [sa] parked cars whose making was put off because the place was in view
+        bool g_sightTime = true; // [sa] SA_SPAWN_SIGHT_TIME=0: line-of-sight answers are reused 8 frames, asked for everything in view (sa_popspawn_sight.h)
+        bool g_holdTime = true;  // [sa] SA_SPAWN_HOLD_TIME=0: a vehicle / ped seen in view is not removed for 150 frames, without the 5 s
         float g_lastClose[7] = {}; // [sa] the last new car rejected as too close: distance to the player, to the camera, the entity's x y and the camera's x y
         float g_nearGuard = 22.0f;   // a new car closer than this to the player is rejected, in view or not
         float g_pedGuard = 12.0f;
@@ -127,7 +136,10 @@ namespace spawn
         uint32_t g_losCalls = 0, g_losBlocked = 0, g_losUnknown = 0;
         uint32_t g_losCheck[2][3] = {}; // self-check every 30 frames: [0] ray to the player, [1] ray 8 units straight ahead of the camera; [clear, blocked, unknown]
         double g_losUs = 0;
-        constexpr uint32_t kLosCacheFrames = 8; // a tracked entity's answer is reused this many frames
+        bool g_pedGenLate = false; // [sa] the last frame's AddToPopulation was cut short: who is new now is its work
+        uint32_t g_heldPed = 0; // [sa] pedHeldNow
+        uint32_t g_tick = 0;     // [sa] frames and game ms for the ages below: `popwatch reset` does not set them back
+        double g_clockMs = 0, g_stepMs = 0, g_losCheckMs = 0;
 
         // guest RAM through this file's RDRAM pointer: every address KSEG-folded, bound g_ramSize (sa_guest.h)
         bool inRam(uint32_t a, uint32_t n) { return sa_guest::inSpan(a & sa_guest::kKsegMask, n, g_ramSize); }
@@ -177,7 +189,7 @@ namespace spawn
             v.aspect = (aspect > 0.5f && aspect < 8.0f) ? aspect : 4.0f / 3.0f;
             const float tanFov = std::tan(fovDeg * 0.5f * 3.14159265f / 180.0f);
             float sx = 1.0f, sy = 1.0f; // [sa] the view widened to the picture (sa_display.cpp: Hor+ / Vert+)
-            display::viewScale(sx, sy);
+            core::rw::widescreen::viewScale(sx, sy);
             v.tanH = tanFov * sx;
             v.tanVReal = tanFov / (v.aspect * sy);
             // the game's planes are square (measured: x and z planes both 70 degrees at aspect 16:9), a superset of the picture;
@@ -270,13 +282,16 @@ namespace spawn
             uint16_t model = 0;
             uint8_t source = 0; // 0 none, 1 CarGen, 2 PedGen, 3 occupant of a generated car
             uint32_t spawnFrame = 0, lastDrawn = 0; // lastDrawn: last frame the entity was in the renderer's visible lists (0 = never)
-            uint32_t lastView = 0; // last frame it was inside the widened view (removal waits kHoldFrames after that)
+            uint32_t lastView = 0; // last frame (g_tick) it was inside the widened view (removal waits after that: sight::heldInView)
+            double lastViewMs = 0;
+            uint8_t unwanted = 0; // [sa] a person made in view 1, close by 2, on another 3: not counted until pedTakenBack has decided
             bool pending = false; // created but not placed yet (position still the origin): accounted once it is
-            uint8_t removedBy = 0; // 1 PossiblyRemoveVehicle, 2 ManagePed
+            uint8_t removedBy = 0; // 1 PossiblyRemoveVehicle, 2 ManagePed, 3 ManagePed after a fade out
             float pos0[3] = {0, 0, 0}; // where it was created (heading check)
             uint8_t headChecks = 0; // generator cars: heading vs velocity logged at +1 / +30 / +90 frames
             float fwd[2] = {0, 0};  // [sa] heading watch: last frame's forward axis (x, y) of the vehicle's matrix
             uint16_t backRun = 0;   // frames in a row it moved against its forward axis
+            uint16_t backHeld = 0;  // [sa] those of them in which only sight::kHoldMs still held it back from removal, not the old 150 frames
             float prev[3] = {0, 0, 0}; // position last frame (heading watch)
             bool headInit = false;
             uint16_t traceLeft = 0; // frames still traced to the log after a snap (heading watch)
@@ -288,8 +303,11 @@ namespace spawn
                 uint8_t status;
             } hist[48] = {};
             uint8_t histAt = 0;
-            uint32_t losFrame = 0; // [sa] occlusion cache: frame of the last line-of-sight test, and its answer
+            uint32_t losFrame = 0; // [sa] occlusion cache: frame (g_tick) of the last line-of-sight test, 0 = none, and its answer
+            double losMs = 0;
             bool losHidden = false;
+            bool losFirst = false; // the first answer since it came into view (sight::answerDue)
+            bool losAsked = false; // tested afresh since it is far enough away to be removed
         };
         // [sa] heading watch (vehicles): a heading that turns more than ~120 degrees in one frame (a snap), and frames a moving car
         // travels against its own forward axis (drawn driving backwards), by distance from the camera (kRings)
@@ -297,12 +315,6 @@ namespace spawn
         {
             uint32_t snaps[5] = {0}, snapsFar = 0, backStarts[5] = {0}, backStartsFar = 0, backFrames = 0, movingFrames = 0;
         } g_head;
-        void resetHead(Tracked &t)
-        {
-            t.headInit = false, t.backRun = 0, t.traceLeft = 0, t.histAt = 0;
-            for (auto &h : t.hist)
-                h.frame = 0;
-        }
         constexpr int kMaxSlots = 512;
         Tracked g_veh[kMaxSlots], g_ped[kMaxSlots];
 
@@ -367,6 +379,25 @@ namespace spawn
                 return -1.0f;
             const float dx = p[0] - g_view.player[0], dy = p[1] - g_view.player[1], dz = p[2] - g_view.player[2];
             return std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        // [sa] such a stretch is over (popwatch_check.py adds them up per car)
+        void endBack(Tracked &t, const char *why)
+        {
+            if (t.backRun && g_logFile)
+            {
+                std::fprintf(g_logFile, "%u VBACKEND model=%u frames=%u pd=%.1f slot=%d born=%u held=%u end=%s\n", g_frames, t.model, t.backRun, playerDist(t.prev),
+                             static_cast<int>(&t - g_veh), t.spawnFrame, t.backHeld, why);
+                std::fflush(g_logFile);
+            }
+            t.backRun = t.backHeld = 0;
+        }
+        void resetHead(Tracked &t)
+        {
+            endBack(t, "gone");
+            t.headInit = false, t.traceLeft = 0, t.histAt = 0;
+            for (auto &h : t.hist)
+                h.frame = 0;
         }
 
         // count a spawn or despawn of kind k at p
@@ -460,13 +491,50 @@ namespace spawn
             pushEvent(ev);
         }
 
-        bool occludedCached(int k, Tracked &t, const float p[3])
+        bool testSight(int k, Tracked &t, const float p[3])
         {
-            if (t.losFrame && g_frames - t.losFrame < kLosCacheFrames)
-                return t.losHidden;
-            t.losFrame = g_frames;
+            t.losFirst = !t.losFrame || g_clockMs - t.losMs > 2.0 * sight::kReuseMs;
+            t.losFrame = g_tick;
+            t.losMs = g_clockMs;
             t.losHidden = occluded(k, p);
             return t.losHidden;
+        }
+        bool occludedCached(int k, Tracked &t, const float p[3])
+        {
+            const int slot = static_cast<int>(&t - (k == 0 ? g_veh : g_ped));
+            if (t.losFrame && !sight::answerDue(g_sightTime, g_tick - t.losFrame, g_clockMs - t.losMs, g_stepMs, slot, t.losFirst))
+                return t.losHidden;
+            return testSight(k, t, p);
+        }
+        void markSeen(Tracked &t) { t.lastView = g_tick, t.lastViewMs = g_clockMs; }
+        bool heldBack(const Tracked &t) { return t.alive && sight::heldInView(g_holdTime, g_tick - t.lastView, g_clockMs - t.lastViewMs); }
+        // [sa] frame(): can anybody use the answer? Only the removal hooks read it, with the policy on, and nobody removes the player's own
+        // ped. If not it counts as seen, without a test (the policy's grace time does not count: the memory is needed right after it).
+        bool sightWanted(int k, uint32_t e)
+        {
+            return !g_sightTime || ((g_policy.load() || (k == 0 && g_carQuiet.load())) && !(g_off & (k == 0 ? 2 : 4)) && !(k == 1 && e == (rd32(kPlayerPed) & 0x1FFFFFFFu)));
+        }
+        // [sa] The answer for the removal hooks. ManagePed asks when it is about to remove the ped: always a test of this frame.
+        // PossiblyRemoveVehicle asks for every car in every frame and decides afterwards: a test of this frame once the car is far
+        // enough away to go; one the game keeps all the same (a mission's, a parked one) falls back to the reused answer.
+        bool hiddenForRemoval(int k, Tracked &t, const float p[3])
+        {
+            if (!g_sightTime)
+                return occludedCached(k, t, p);
+            if (t.losFrame == g_tick)
+                return t.losHidden;
+            if (k == 0)
+            {
+                float d;
+                const float dx = p[0] - g_view.player[0], dy = p[1] - g_view.player[1];
+                const float keep = sight::carKeepDistance(inView(p, 0.0f, 0.0f, d), g_view.fwd[2], rdf(kGenDist));
+                const bool far = !g_view.havePlayer || dx * dx + dy * dy > keep * keep || keep <= 0.0f;
+                const bool reuse = !far || t.losAsked;
+                t.losAsked = far;
+                if (reuse)
+                    return occludedCached(k, t, p);
+            }
+            return testSight(k, t, p);
         }
 
         int overlapCount(int k, uint32_t self, const float p[3])
@@ -558,7 +626,7 @@ namespace spawn
             }
             if (jump || dl < 0.02f) // standing (or placed): no travel direction
             {
-                t.backRun = 0;
+                endBack(t, jump ? "placed" : "stood");
                 return;
             }
             ++g_head.movingFrames;
@@ -566,6 +634,8 @@ namespace spawn
             if (along < -0.7f)
             {
                 ++g_head.backFrames;
+                if (g_tick - t.lastView >= sight::kHoldFrames && heldBack(t))
+                    ++t.backHeld;
                 if (t.backRun++ == 0)
                 {
                     for (int i = 0; i < 5; ++i)
@@ -575,19 +645,14 @@ namespace spawn
                         ++g_head.backStartsFar;
                     if (g_logFile)
                     {
-                        std::fprintf(g_logFile, "%u VBACK model=%u pd=%.1f cd=%.1f step=%.3f status=%02x\n", g_frames, t.model, pd, cd, dl, status);
+                        std::fprintf(g_logFile, "%u VBACK model=%u pd=%.1f cd=%.1f step=%.3f status=%02x slot=%d born=%u\n", g_frames, t.model, pd, cd, dl, status, slot, t.spawnFrame);
                         std::fflush(g_logFile);
                     }
                 }
             }
             else if (along > 0.7f)
             {
-                if (t.backRun && g_logFile)
-                {
-                    std::fprintf(g_logFile, "%u VBACKEND model=%u frames=%u pd=%.1f status=%02x\n", g_frames, t.model, t.backRun, pd, status);
-                    std::fflush(g_logFile);
-                }
-                t.backRun = 0;
+                endBack(t, "forward");
             }
         }
 
@@ -604,6 +669,8 @@ namespace spawn
                 return;
             out.assign(g_ram + pool.flags, g_ram + pool.flags + pool.n);
         }
+
+#include "game/sa_popspawn_pile.inl" // [sa] pileLog
     } // namespace
 
     void init(uint8_t *rdram, uint32_t ramSize, void (*setGen)(float))
@@ -613,16 +680,21 @@ namespace spawn
         g_ramSize = ramSize;
         if (sa_env::off("SA_REALISTIC_SPAWN"))
             g_policy.store(false);
+        g_carQuiet.store(sa_env::is1("SA_CAR_QUIET")); // opt in: its frame cost is not measured on a quiet machine yet
+        g_carParked = sa_env::defaultOn("SA_CAR_PARKED");
+        g_parkedFrac = std::clamp(static_cast<float>(sa_env::doubleOr("SA_CAR_PARKED_FRAC", 1.0)), 0.3f, 2.0f);
         if (const auto e = sa_env::optDouble("SA_SPAWN_TP_GRACE"))
             g_graceSecs = std::clamp(static_cast<float>(*e), 0.0f, 120.0f);
         if (const auto e = sa_env::optInt("SA_SPAWN_OFF"))
             g_off = *e;
         if (const auto e = sa_env::optInt("SA_PED_TAKEBACK"))
-            g_takeback = std::clamp(*e, 0, 3);
+            g_takeback = std::clamp(*e, 0, 2);
         if (sa_env::off("SA_SPAWN_AHEAD"))
             g_ahead = false;
         if (sa_env::off("SA_SPAWN_OCCLUDE"))
             g_occlude = false;
+        g_sightTime = sa_env::defaultOn("SA_SPAWN_SIGHT_TIME");
+        g_holdTime = sa_env::defaultOn("SA_SPAWN_HOLD_TIME");
         if (const auto e = sa_env::optDouble("SA_SPAWN_AHEAD_FRAC"))
             g_aheadFrac = std::clamp(static_cast<float>(*e), 0.3f, 2.0f);
         if (sa_env::is1("SA_SPAWN_LEARN"))
@@ -647,6 +719,8 @@ namespace spawn
             g_margin = std::clamp(static_cast<float>(sa_env::doubleOr("SA_SPAWN_MARGIN", 0.0)), 0.0f, 60.0f);
         if (const char *e = sa_env::nonEmpty("SA_POPWATCH_LOG"))
             g_logFile = std::fopen(e, "w");
+        if (const char *e = sa_env::nonEmpty("SA_CARPILE_LOG"))
+            g_pileFile = std::fopen(e, "w");
     }
 
     void setRealistic(bool on) { g_policy.store(on); }
@@ -756,6 +830,7 @@ namespace spawn
     {
         std::lock_guard<std::mutex> lock(g_mu);
         ++g_frames;
+        ++g_tick;
         driveFrame();
         {
             float step = rdf(kTimeStep);
@@ -764,6 +839,8 @@ namespace spawn
             g_acc[0] = std::min(g_acc[0] + step, 4.0f * kRefStep);
             g_acc[1] = std::min(g_acc[1] + 2.0f * step, 8.0f * kRefStep);
             g_gameMs += step * 20.0f;
+            g_stepMs = step * 20.0;
+            g_clockMs += g_stepMs;
         }
         g_lastGenBase = genBase;
         loadView(genBase);
@@ -775,14 +852,14 @@ namespace spawn
             if (g_havePrevPlayer && g_graceSecs > 0 && dx * dx + dy * dy + dz * dz > 50.0f * 50.0f)
             {
                 g_graceUntilMs = g_gameMs + 1000.0 * g_graceSecs;
-                g_pedKill.clear(), g_pedKillFrame.clear(), g_pedKillRef.clear();
             }
             std::memcpy(g_prevPlayer, g_view.player, sizeof(g_prevPlayer));
             g_havePrevPlayer = true;
         }
         g_grace.store(g_gameMs < g_graceUntilMs);
-        if (g_line && g_occlude && g_frames % 30 == 0 && g_view.havePlayer)
+        if (g_line && g_occlude && (g_sightTime ? g_clockMs - g_losCheckMs >= 1000.0 : g_frames % 30 == 0) && g_view.havePlayer)
         {
+            g_losCheckMs = g_clockMs;
             const float pl[3] = {g_view.player[0], g_view.player[1], g_view.player[2] + 0.5f};
             const float ah[3] = {g_view.pos[0] + 8.0f * g_view.fwd[0], g_view.pos[1] + 8.0f * g_view.fwd[1], g_view.pos[2] + 8.0f * g_view.fwd[2]};
             const int r0 = ray(pl), r1 = ray(ah);
@@ -830,7 +907,8 @@ namespace spawn
                 {
                     t.alive = true;
                     t.ref = ref;
-                    t.source = 0;
+                    t.source = k == 1 && g_pedGenLate ? 2 : 0;
+                    t.unwanted = 0;
                     t.removedBy = 0;
                     t.pending = true;
                     resetHead(t);
@@ -848,7 +926,9 @@ namespace spawn
                         t.pending = false;
                         t.headChecks = 0;
                         std::memcpy(t.pos0, q, sizeof(q));
-                        t.lastView = g_frames;
+                        markSeen(t);
+                        if (g_sightTime)
+                            t.losFrame = 0, t.losAsked = false; // [sa] not the answer of the slot's last owner
                         t.spawnFrame = g_frames;
                         t.lastDrawn = 0;
                         if (k == 0 || t.source != 3)
@@ -861,13 +941,9 @@ namespace spawn
                             const float pd = playerDist(t.pos);
                             const bool near = pd >= 0 && pd < g_pedGuard2;
                             const bool ovl = overlapCount(1, e, t.pos) > 0;
-                            if ((vis || near || ovl) && g_takeback != 0 && g_pedKill.size() < 16)
+                            if ((vis || near || ovl) && g_takeback != 0)
                             {
-                                ++(vis ? g_k[1].rejectedView : near ? g_k[1].rejectedClose : g_k[1].rejectedOverlap);
-                                g_pedKill.push_back(e);
-                                g_pedKillFrame.push_back(g_frames);
-                                g_pedKillRef.push_back(ref);
-                                t.alive = false; // not counted: taken back
+                                t.unwanted = vis ? 1 : near ? 2 : 3;
                                 continue;
                             }
                         }
@@ -901,8 +977,8 @@ namespace spawn
                     if (k == 0 && !t.pending)
                         headWatch(t, e, q);
                     float dd;
-                    if (!t.pending && inView(t.pos, k == 0 ? 3.5f : 1.0f, g_margin, dd, true) && !occludedCached(k, t, t.pos))
-                        t.lastView = g_frames;
+                    if (!t.pending && inView(t.pos, k == 0 ? 3.5f : 1.0f, g_margin, dd, true) && (!sightWanted(k, e) || !occludedCached(k, t, t.pos)))
+                        markSeen(t);
                     if (!t.pending && std::binary_search(drawn.begin(), drawn.end(), e))
                     {
                         float cd = 0;
@@ -921,6 +997,8 @@ namespace spawn
                 }
             }
         }
+        g_pedGenLate = false;
+        pileLog();
     }
 
     void begin(Source s)
@@ -931,9 +1009,10 @@ namespace spawn
         snapshot(1, g_snapPed);
     }
 
-    void end(Source s)
+    void end(Source s, bool cut)
     {
         std::lock_guard<std::mutex> lock(g_mu);
+        g_pedGenLate |= cut && s == Source::PedGen;
         for (int k = 0; k < 2; ++k)
         {
             Pool pool;
@@ -957,6 +1036,7 @@ namespace spawn
                 resetHead(t);
                 t.ref = g_ram[pool.flags + static_cast<uint32_t>(i)] & 0x7Fu;
                 t.removedBy = 0;
+                t.unwanted = 0;
                 t.model = static_cast<uint16_t>(rd32(e + 0x20u) >> 16);
                 int src = static_cast<int>(s);
                 if (s == Source::CarGen && k == 1)
@@ -1031,30 +1111,56 @@ namespace spawn
 
     namespace
     {
-        // in the widened view now, or seen in it within the last kHoldFrames (the game's own test lags the camera)
+        // in the widened view now, or seen in it in the last seconds (sight::heldInView; the game's own test lags the camera)
         bool recentlyInView(int kind, uint32_t e, float radius)
         {
             float p[3], d;
             entityPos(e, p);
             const int i = slotOf(kind, e);
+            if (i >= 0 && g_sightTime && heldBack((kind == 0 ? g_veh : g_ped)[i]))
+            {
+                (kind == 0 ? g_veh : g_ped)[i].losAsked = false;
+                return true; // [sa] held back whatever the test would say
+            }
             if (inView(p, radius, g_margin, d, true))
             {
                 if (i < 0)
                     return !occluded(kind, p);
                 Tracked &t = (kind == 0 ? g_veh : g_ped)[i];
-                if (!occludedCached(kind, t, p))
+                if (!hiddenForRemoval(kind, t, p))
+                {
+                    if (g_sightTime)
+                        markSeen(t);
                     return true;
+                }
             }
             if (i < 0)
                 return false;
-            const Tracked &t = (kind == 0 ? g_veh : g_ped)[i];
-            return t.alive && g_frames - t.lastView < kHoldFrames;
+            return heldBack((kind == 0 ? g_veh : g_ped)[i]);
         }
+    }
+
+    bool parkedCarInSight(const float at[3])
+    {
+        if (!g_carParked || !carPolicyOn() || (g_off & 1))
+            return false;
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (!g_view.valid)
+            return false;
+        float dc;
+        if (!inView(at, 3.5f, g_hideMargin, dc, false) || occluded(0, at))
+            return false; // out of sight: it may be made now
+        const float pd = playerDist(at);
+        const float range = g_parkedFrac * vehVisRange();
+        if (dc >= range && (pd < 0 || pd >= range))
+            return false; // beyond what is drawn: nobody sees it appear
+        ++g_parkedHeld;
+        return true;
     }
 
     bool deferVehicleRemoval(uint32_t vehicle)
     {
-        if (!policyOn() || (g_off & 2))
+        if (!carPolicyOn() || (g_off & 2))
             return false;
         std::lock_guard<std::mutex> lock(g_mu);
         if (!g_view.valid || !recentlyInView(0, vehicle & 0x1FFFFFFFu, 4.0f))
@@ -1081,7 +1187,8 @@ namespace spawn
             const bool narrow = inView(p, site == kSitePedRemove ? 1.0f : 3.5f, 0.0f, d); // the game's own planes
             ++g_validate[site == kSitePedRemove ? 1 : 0][gameAnswer ? 1 : 0][narrow ? 1 : 0];
             static int dbg = 0;
-            if (sa_env::isSet("SA_POPWATCH_DEBUG") && (gameAnswer ? 1 : 0) != (narrow ? 1 : 0) && dbg < 60)
+            static const bool debug = sa_env::isSet("SA_POPWATCH_DEBUG");
+            if (debug && (gameAnswer ? 1 : 0) != (narrow ? 1 : 0) && dbg < 60)
             {
                 ++dbg;
                 float r[3], cx, cy, cz;
@@ -1096,7 +1203,10 @@ namespace spawn
             if (policyOn() && !(g_off & 4) && recentlyInView(1, e, 1.0f))
             {
                 if (!answer)
+                {
                     ++g_k[1].deferred;
+                    g_heldPed = e;
+                }
                 answer = 1; // in view: the ped is only flagged, not removed
             }
             if (!answer)
@@ -1112,7 +1222,7 @@ namespace spawn
         entityPos(e, p);
         const bool vis = inView(p, 3.5f, g_spawnMargin, d, true); // the picture's shape (aspect), not the game's taller planes
         ++g_gameOnScreenAtSpawn[gameAnswer ? 1 : 0][vis ? 1 : 0];
-        if (!policyOn())
+        if (!carPolicyOn())
             return -1;
         const float pd = playerDist(p);
         bool reject = false;
@@ -1201,60 +1311,57 @@ namespace spawn
         return false;
     }
 
-    // Mode 3: ManagePed(ped) is asked from the game's own per-ped loop; "remove" for a queued ped makes the game's caller do the removal
-    bool pedTakebackWanted(uint32_t ped)
+    double stepMs()
     {
-        if (g_takeback != 3)
-            return false;
         std::lock_guard<std::mutex> lock(g_mu);
-        const uint32_t e = ped & 0x1FFFFFFFu;
-        for (size_t i = 0; i < g_pedKill.size(); ++i)
-            if (g_pedKill[i] == e)
-            {
-                g_pedKill.erase(g_pedKill.begin() + static_cast<long>(i));
-                g_pedKillFrame.erase(g_pedKillFrame.begin() + static_cast<long>(i));
-                g_pedKillRef.erase(g_pedKillRef.begin() + static_cast<long>(i));
-                return true;
-            }
-        // queued peds the loop never reached (gone or reused slots): dropped after 600 frames
-        while (!g_pedKill.empty() && g_frames - g_pedKillFrame[0] > 600)
-            g_pedKill.erase(g_pedKill.begin()), g_pedKillFrame.erase(g_pedKillFrame.begin()), g_pedKillRef.erase(g_pedKillRef.begin());
-        return false;
+        return g_stepMs;
+    }
+    double pedUnseenMs(uint32_t ped)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        const int i = slotOf(1, ped & 0x1FFFFFFFu);
+        if (i < 0)
+            return 1e12;
+        float p[3], d;
+        entityPos(ped & 0x1FFFFFFFu, p);
+        if (g_view.valid && inView(p, 1.0f, g_margin, d, true))
+            return 0.0; // behind a building too: he may step out
+        return g_ped[i].alive && !g_ped[i].pending && g_ped[i].lastView ? g_clockMs - g_ped[i].lastViewMs : 1e12;
+    }
+    bool aboutInView(const float at[3])
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        float d;
+        return g_view.valid && inView(at, 4.0f, g_margin, d, true);
+    }
+    bool pedHeldNow(uint32_t ped)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        return std::exchange(g_heldPed, 0u) == (ped & 0x1FFFFFFFu);
+    }
+    void pedFading(uint32_t ped)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (const int i = slotOf(1, ped & 0x1FFFFFFFu); i >= 0)
+            g_ped[i].removedBy = 3;
     }
 
-    int takePedKills(uint32_t *out, int n)
+    bool pedTakenBack(uint32_t ped, bool far)
     {
-        if (g_takeback == 3)
-            return 0;
         std::lock_guard<std::mutex> lock(g_mu);
-        int c = 0;
-        if (g_takeback == 2)
+        const int i = slotOf(1, ped & 0x1FFFFFFFu);
+        if (i < 0 || !g_ped[i].unwanted || g_ped[i].pending)
+            return false;
+        Tracked &t = g_ped[i];
+        const uint8_t why = std::exchange(t.unwanted, uint8_t{0});
+        if (g_takeback == 2 || (g_takeback == 1 && far))
         {
-            Pool pool;
-            const bool ok = poolOf(kPedPoolPtr, kPedSize, pool);
-            size_t keep = 0;
-            for (size_t i = 0; i < g_pedKill.size(); ++i)
-            {
-                const uint32_t e = g_pedKill[i];
-                if (g_frames - g_pedKillFrame[i] < 3 && g_frames >= g_pedKillFrame[i])
-                {
-                    g_pedKill[keep] = e, g_pedKillFrame[keep] = g_pedKillFrame[i], g_pedKillRef[keep] = g_pedKillRef[i], ++keep;
-                    continue; // not yet
-                }
-                const uint32_t idx = ok && e >= pool.objs ? (e - pool.objs) / kPedSize : 0xFFFFu;
-                if (ok && idx < static_cast<uint32_t>(pool.n) && slotAddr(pool, static_cast<int>(idx)) == e &&
-                    slotUsed(pool, static_cast<int>(idx)) && (g_ram[pool.flags + idx] & 0x7Fu) == g_pedKillRef[i] && c < n)
-                    out[c++] = e;
-            }
-            g_pedKill.resize(keep), g_pedKillFrame.resize(keep), g_pedKillRef.resize(keep);
-            return c;
+            ++(why == 1 ? g_k[1].rejectedView : why == 2 ? g_k[1].rejectedClose : g_k[1].rejectedOverlap);
+            t.alive = false; // not counted
+            return true;
         }
-        for (; c < n && c < static_cast<int>(g_pedKill.size()); ++c)
-            out[c] = g_pedKill[static_cast<size_t>(c)];
-        g_pedKill.erase(g_pedKill.begin(), g_pedKill.begin() + c);
-        g_pedKillFrame.erase(g_pedKillFrame.begin(), g_pedKillFrame.begin() + c);
-        g_pedKillRef.erase(g_pedKillRef.begin(), g_pedKillRef.begin() + c);
-        return c;
+        account(1, true, t.source, t.model, t.pos, 0);
+        return false;
     }
 
     float carBandMultiplier(float cur)
@@ -1289,6 +1396,7 @@ namespace spawn
         g_gameMs = 0;
         g_lastKeepMs = 0;
         g_closeKept = g_starveKept = 0;
+        g_parkedHeld = 0;
         g_gateRun[0] = g_gateRun[1] = g_gateSkip[0] = g_gateSkip[1] = 0;
         std::memset(g_gameOnScreenAtSpawn, 0, sizeof(g_gameOnScreenAtSpawn));
         std::memset(g_validate, 0, sizeof(g_validate));
@@ -1298,7 +1406,7 @@ namespace spawn
     void statsLine(char *buf, int n)
     {
         std::lock_guard<std::mutex> lock(g_mu);
-        std::string s = "ok policy=" + std::string(policyOn() ? "on" : "off") + " frames=" + std::to_string(g_frames);
+        std::string s = "ok policy=" + std::string(policyOn() ? "on" : "off") + " carquiet=" + std::to_string(g_carQuiet.load() ? 1 : 0) + " parkedheld=" + std::to_string(g_parkedHeld) + " frames=" + std::to_string(g_frames);
         char t[256];
         std::snprintf(t, sizeof(t), " fov_tanH=%.3f aspect=%.3f far=%.0f lod=%.2f visbase=%.0f visrange=%.0f gen=%.0f", g_view.tanH, g_view.aspect, g_view.farClip,
                       lodMult(), g_visBase, vehVisRange(), g_lastGenBase);

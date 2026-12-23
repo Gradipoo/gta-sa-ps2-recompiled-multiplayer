@@ -8,13 +8,61 @@ whole card. It is one C++ implementation (`launcher/model/saves_native.cpp`), so
 
 | Platform | The card (`mc0/BASLUS-20946GTA50000/`) is in |
 |---|---|
-| macOS | `~/Library/Application Support/GTASARecomp/SA/` (or `data/` of the data home, `docs/LAUNCHER.md` "The data home") |
+| macOS | `~/Library/Application Support/GTASARecomp/SA/` |
 | Windows | `%LOCALAPPDATA%\GTASARecomp\SA\` |
 | Linux | `$XDG_DATA_HOME/GTASARecomp/SA/` (`~/.local/share/...`) |
 | Android | the app's private `files/userdata/` |
 | iPhone / iPad | `Library/Application Support/GTASARecomp/SA/` in the app's container |
 
+On a computer set up from a release download, the card is in `data/` of the data home instead: `~/Library/Application Support/GTASARecompiled/data/`,
+`%LOCALAPPDATA%\GTASARecompiled\data\` or `~/.local/share/gta-sa-recompiled/data/` ([The data home](LAUNCHER.md#the-data-home)). The folders in
+the table are for a git clone and for older setups.
+
+Multiplayer's free roam ([MULTIPLAYER.md](MULTIPLAYER.md#free-roam)) has a card of its own beside it, `mc0_freeroam/`, with the same folder in it. Single
+player never reads it, and free roam never reads `mc0/`. A backup holds both; the launcher's list, import and export are for `mc0/` only.
+
 `SA_DATA_DIR` moves it. Backups are `backups/saves-<date>.zip` next to `mc0/`.
+
+## Quick saves and autosaves
+
+(Bully has the same, with the same keys and page: [Bully's SAVES.md](https://github.com/batinium/bully-ps2-recompiled/blob/main/games/bully/docs/SAVES.md).)
+
+Beside your eight saves the game keeps files of its own in `mc0/quicksaves/`: the three newest **quick saves** (F6, Select + L3 on a pad, or
+F2 > Saves) and the three newest **autosaves** (every 10 minutes of play and after a mission you finish; Gameplay > Saving). They never use or
+replace one of the eight, and the game's own load screen does not show them. They are in F2 > Saves (also F5 > Saves), newest first, with the place, the date,
+the last mission and the time played; press one twice to load it. F7 twice loads the newest quick save. The launcher's Saves page lists them too:
+**Export** gives a plain save file that the import takes, **Delete** asks first. A backup and *Export my saves (zip)* hold them all; importing that
+zip (or a memory card folder) puts the three newest of each kind beside those that are there, in none of the eight slots. A single exported one,
+a .psu and a memory card image go the game's own way: they know only the eight slots.
+
+**Your own eight saves** are on the same page: under *Load* after the quick saves, and under *Save in one of your eight slots*. A slot that is in
+use asks for a second press and is then replaced; the file has the name the game gives it, so the pause menu and the save disks show it as usual.
+It saves where you stand, at the same moments as a quick save.
+
+**Try a mission again.** When you come within 30 m of a mission letter on the map, the game quietly keeps one more save, *Before the mission*
+(Gameplay > Saving > Save before a mission; on). If the mission then fails, a small card asks once CJ is free again: tap or click *Try again*, press D-pad
+right, or F7. It goes by itself after 10 seconds; the save stays in F2 > Saves, and F7 twice still loads it. You are back near the letter with the weapons, health and money you had, without the car you came in. The next letter you come near
+replaces it, so load it before you drive back. At the icon of a driving, flying, bike or boat school it does the same (*Before the flying school*), and the
+card comes when CJ dies in a test. Missions without a letter or icon (phone calls, side jobs) have no such save, and after some
+long drives the game offers to skip them the second time: that offer is not in the save from before.
+
+At the start the game still loads the newest of *your* saves. When a quick save or autosave is newer, a line says so; nothing is loaded instead.
+
+**When.** Only on foot or in a car or on a bike on the road. Not during a mission, side job, cutscene or gang war, in the air, in water, in a
+plane, boat or train, inside a building, or while CJ is dying or arrested: the quick save says why, the autosave waits. In a multiplayer game
+none of this saves or loads (free roam's save disks work as always). A mod's game script and multiplayer's free roam have cards of their own, and so quick saves of their own.
+
+**What comes back** is what the game's own save holds: place, health, armour, weapons and ammunition, money, clothes, stars, clock, weather,
+garages, map markers, territories, statistics and every script; and the way CJ faces, which we add. **What does not**: the car you
+sit in (CJ stands where it was), other cars and people, and what mod scripts of CLEO and Lua keep for themselves. Saving in a house also lets six hours
+pass and heals CJ; a quick save does neither.
+
+**How.** The game's save function (0x88D900) runs on its own, without the save screen: about a millisecond between two frames. What it would
+write to the card is taken instead and written by another thread: a new file, complete, then given its name, and only then the oldest goes.
+A crash or a full disk costs that one save and no other. The file is the 202,752 bytes the game wrote, unchanged, with a few lines of text behind
+them (`src/util/quicksave_file.h`). A load sets what the pause menu's *Load* sets and hands the game the file's bytes. It works in the middle of a mission or its
+cutscene too; only while the picture is black it is refused, and one asked for while a cutscene still loads its people waits for them. Achievements: these are the
+game's own saves, and only casual mode exists here, which allows them.
 
 ## What can be imported
 
@@ -39,6 +87,8 @@ the launcher looks at what the file is, not at its name.
 
 Only the game's own files are copied (the saves, `icon.sys`, icons, `GALLERY.DAT`, the folder's data file): a file in the
 source that is none of those is ignored, and a file in a folder of the card that already exists is kept as it is.
+
+A single save comes without the icons. The game makes them when you save the next time, and your imported save stays.
 
 ## PC saves
 
@@ -76,11 +126,18 @@ checks the recognition and the refusals on made-up saves.
 A save is not checked beyond that: the game itself accepts or refuses it when loading. The import button is off while the
 game runs (it keeps the card open).
 
+## Time played
+
+The game adds the time it runs (a phone's game in the background does not count) to `playtime.json` beside the memory cards, about twice a
+minute (`src/core/session/play_time.cpp`, `src/util/playtime.h`). The launcher shows it on Home and on the Saves page. *Export my saves (zip)*
+takes it along; an import keeps the larger of the two times. Hidden test runs do not count (`SA_PLAYTIME=1`: they do). Each save
+still has the game's own playing time in its statistics.
+
 ## Export
 
 | What | Button | File | Holds | Opens in |
 |---|---|---|---|---|
-| the whole card, as a folder | **Export my saves (zip)** | `GTASA-saves-<date>.zip` | `BASLUS-20946GTA50000/` with every file of the folder and `.ps2x-order` | this launcher on any platform (import it again) |
+| the whole card, as a folder | **Export my saves (zip)** | `GTASA-saves-<date>.zip` | `BASLUS-20946GTA50000/` with every file of the folder and `.ps2x-order`, and `quicksaves/` with the quick saves and autosaves | this launcher on any platform (import it again) |
 | the whole card, as a card | **Export as a memory card image (.ps2)** | `GTASA-memory-card-<date>.ps2` | a formatted 8 MB PS2 memory card (8,388,608 bytes, 512-byte pages, the raw form) with the game's folder: icons, data file, every save, the gallery | meant for PCSX2 (it takes the raw 8 MB form as a memory card file) and mymc-style tools; this launcher's import reads it back |
 | one save, as a folder | **Export** on the save's row, **As a zip (the save folder)** | `GTASA-save-<slot>_<title>-<date>.zip` | `BASLUS-20946GTA50000/` with `icon.sys`, the icon files, the data file and that one save, and `.ps2x-order` | this launcher on any platform |
 | one save, as a file | **Export** on the save's row, **As a .psu file** | `GTASA-save-<slot>_<title>-<date>.psu` | the same files in one EMS / PSU file: 512-byte directory entries (the folder, `.`, `..`, each file), each file's bytes padded to a multiple of 1024 | PS2 save tools (mymc, uLaunchELF, PS2 Save Builder ...), this launcher's import |
@@ -110,3 +167,7 @@ file that is not (put there by hand) stops a .psu or card image export, with the
 included, the .psu and memory card image writers read back by `tools/ps2card_parse.py` and imported again, and that
 `tools/backup.py` reads and restores the launcher's backups and the other way round) and
 `python3 tools/saves_launcher_check.py` (the buttons in the real launcher). Neither uses game data.
+
+`python3 tools/quicksave_check.py` (the quick saves' files: rotation, damaged and foreign saves, half a file, a disk that cannot be written) and,
+with a game and a disc, `python3 tools/quicksave_live.py` (hidden runs: 14 places and states saved and loaded, refusals, playing on, autosaves, the process
+ended while it saves).

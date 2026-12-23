@@ -12,7 +12,7 @@
 // Each row: name, category (+ more kinds), author, a one-line description, the verdict chip, status marks (CONFLICT n, WINS n,
 // RESTART, NEEDS x) and a state colour down its left edge. SA_MODMGR_NEWUI=0 draws the earlier screen.
 //   R / X     rescan the folder                  O                   open the mods folder
-//   I         install from a path (zip 7z rar folder; Ctrl/Cmd+V pastes)    PgUp / PgDn scroll details
+//   I         install from a path (zip 7z rar exe folder; Ctrl/Cmd+V pastes)    PgUp / PgDn scroll details
 //   Esc / B / Back   close                      Mouse: click a card, switch, chip or tab; wheel scrolls
 // Pad only: R3 (stick click) opens a "more actions" list (edit info, script access, search, mods folder, install all, type a path,
 // restart). Text (search, a path, Edit info) goes through a letter picker: Left / Right pick, Up / Down change the set, Cross adds,
@@ -21,6 +21,7 @@
 // switch turns the mod on / off, the header's X closes. The Mods tab's Card view row opens the page.
 // Drops on the window (a folder or archive) are installed whether the page is open or not (sa_modmgr.cpp).
 #include "game/sa_modmgr.h"
+#include "game/sa_mod_results.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_modmgr_archive.h"
@@ -28,7 +29,9 @@
 #include "game/sa_modmgr_detail.h"
 #include "game/sa_modmgr_group.h"
 #include "game/sa_modkeys.h"
-#include "game/sa_modmgr_meta.h"
+#include "game/sa_modkeymap.h"
+#include "game/sa_menu_tabs.h"
+#include "core/mods/mod_meta.h"
 #include "game/sa_modmgr_view.h"
 #include "game/sa_mods.h"
 #include "game/sa_cleo.h"
@@ -47,11 +50,14 @@
 #include "ui/prompts_menus.h"
 #include "ui/settings_menu.h"
 #include "ui/unified_nav.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture: pictures for the cards
 
 #include <algorithm>
+#include <cctype>
+#include <fstream>
 #include <chrono>
 #include <cmath>
 #include <cfloat>
@@ -100,9 +106,11 @@ namespace gtasa::modmgr
         std::vector<int> g_view; // after the filters: an index into g_cards, or -(pack + 1) for a pack's group row
         std::vector<group::Entry> g_entries; // the same list as group entries (matching parts, open / closed)
         std::vector<group::Pack> g_packs;    // mods of one install (pack= in mod.ini): one group row each (sa_modmgr_group.h)
+        std::vector<std::string> g_names;    // what each card is called in the list (a pack's part: group::packPartName)
+        const std::string &cardName(const Card &c) { return g_names[static_cast<size_t>(&c - g_cards.data())]; }
         std::vector<Disc::Conflict> g_conflicts;
         bool g_restart = false;
-        uint64_t g_gen = 0;
+        uint64_t g_gen = 0, g_resultsRev = 0;
         std::string g_lastSelected;
         bool g_disabledByEnv = false;
 
@@ -278,6 +286,7 @@ namespace gtasa::modmgr
                 g_conflicts = m->conflicts();
                 g_restart = m->restartNeeded();
                 g_gen = m->generation();
+                g_resultsRev = results::revision();
             }
             else
             {
@@ -289,6 +298,12 @@ namespace gtasa::modmgr
             for (const Disc::ModReport &r : g_mods)
                 g_cards.push_back(makeCard(r));
             g_packs = group::packs(g_cards);
+            g_names.clear();
+            for (size_t i = 0; i < g_cards.size(); ++i)
+            {
+                const int p = group::packOf(g_packs, static_cast<int>(i));
+                g_names.push_back(p < 0 ? g_cards[i].name : group::packPartName(g_cards[i], g_packs[static_cast<size_t>(p)]));
+            }
             g_rowStat = view::rowStats(g_conflicts);
             if (!g_restart)
                 view::clearRestartNotes();
@@ -347,7 +362,7 @@ namespace gtasa::modmgr
             case Badge::Nothing: return kRed;
             case Badge::Off: return ui::theme::palette().faint;
             case Badge::Permission: return kAmber;
-            case Badge::Check: return kBlue;
+            case Badge::Neutral: return kDim;
             }
             return kDim;
         }
@@ -575,6 +590,8 @@ namespace gtasa::modmgr
                     else
                         ++it->second;
                 }
+                if (m.wholeImg) // [sa] a PC copy of a whole disc archive: off until the player says so
+                    out.push_back({"ARCHIVE", m.wholeImgOn ? "this mod's whole game archive is used (W leaves it out)" : "this mod has a whole game archive that is not used. Press W (or Use whole archive) to use it: its models and textures replace the disc's", "", m.wholeImgOn ? kDim : kAmber, false});
                 for (const std::string &need : m.missing) // [sa] declared dependencies (mod.ini requires=)
                     out.push_back({"NEEDS", "needs the mod \"" + need + "\" (not installed, or switched off)", "", kAmber, false});
                 bool data = false; // [sa] only files the game reads once at start count: not scripts, not a CLEO folder's .dat / .ini
@@ -582,11 +599,8 @@ namespace gtasa::modmgr
                     if (f.restart && (f.status == Disc::FileStatus::Loaded || f.status == Disc::FileStatus::Merged))
                         data = true;
                 out.push_back({"APPLIES", data ? "restart needed for files the game cannot read again while playing (map and list files, new model ids). Handling, weapon and ped data, models, textures, sounds and scripts apply at once" : "live: no restart needed", "", kDim, false});
-                for (const std::string &w : m.wants) // [sa] permissions (press A): script access
-                {
-                    const bool ok = std::find(m.allowed.begin(), m.allowed.end(), w) != m.allowed.end();
-                    out.push_back({ok ? "ALLOWED" : "WANTS", ok ? "its scripts can use the game's script variables (A takes it back)" : "its scripts want the game's script variables (big script packs do). Press A to allow; they stay stopped until then", "", ok ? kDim : kAmber, false});
-                }
+                if (m.hasScripts && !m.scriptAccess)
+                    out.push_back({"SCRIPT ACCESS", "off: you took it away. A gives it back", "", kAmber, false});
                 if (!m.updateUrl.empty())
                     out.push_back({"UPDATE", "update page: " + m.updateUrl + " (the game downloads nothing)", "", kDim, false});
                 if (!m.enabled)
@@ -613,7 +627,7 @@ namespace gtasa::modmgr
             Disc *m = mods::current();
             if (!m)
                 return;
-            const std::string p = m->root().string();
+            const std::string p = sa_util::u8(m->root());
             std::error_code ec;
             fs::create_directories(m->root(), ec);
             if (ps2control::hiddenMode())
@@ -651,7 +665,7 @@ namespace gtasa::modmgr
         {
             if (inboxItems().empty())
             {
-                pushMessage("Nothing waiting. Put the mod (.zip .7z .rar) in " + inboxPath() + ", then " + ui::prompts::keyOrWord(ui::prompts::device(), "press I", "tap Install", "open the R3 list and choose Install all") + ".");
+                pushMessage("Nothing waiting. Put the mod (.zip .7z .rar, or an Install Creator .exe) in " + inboxPath() + ", then " + ui::prompts::keyOrWord(ui::prompts::device(), "press I", "tap Install", "open the R3 list and choose Install all") + ".");
                 return;
             }
             installInbox(true);
@@ -661,20 +675,54 @@ namespace gtasa::modmgr
         {
             Disc *m = mods::current();
             const Disc::ModReport *r = currentMod();
-            if (!m || !r || r->wants.empty())
+            if (!m || !r || !r->hasScripts)
             {
-                pushMessage("This mod wants no script access.");
+                pushMessage("This mod has no scripts.");
                 return;
             }
-            const std::string perm = r->wants.front();
-            const bool on = std::find(r->allowed.begin(), r->allowed.end(), perm) != r->allowed.end();
+            const bool on = r->scriptAccess;
             const std::string name = r->name;
-            if (!m->setPermission(name, perm, !on))
+            if (!m->setScriptAccess(name, !on))
                 return;
             g_lastSelected = name;
             m->reload();
             cleo::requestReload();
             pushMessage(name + (on ? ": script access revoked" : ": script access allowed, scripts restarted"));
+            refresh();
+        }
+        // [sa] "Use whole archive": the selected mod's copy of a whole disc archive (a PC gta3.img) on or off (mod.ini img_full)
+        void toggleWholeImg()
+        {
+            Disc *m = mods::current();
+            const Disc::ModReport *r = currentMod();
+            if (!m || !r || !r->wholeImg)
+                return;
+            const std::string name = r->name;
+            const bool on = !r->wholeImgOn;
+            const std::filesystem::path ini = r->dir / "mod.ini";
+            std::string text;
+            {
+                std::ifstream in(ini);
+                std::string line;
+                while (std::getline(in, line))
+                {
+                    const size_t eq = line.find('=');
+                    std::string key = eq == std::string::npos ? std::string() : line.substr(0, eq);
+                    key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char c) { return std::isspace(c); }), key.end());
+                    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (key != "img_full")
+                        text += line + "\n";
+                }
+            }
+            text += on ? "img_full=1\n" : "img_full=0\n";
+            if (!(std::ofstream(ini, std::ios::trunc) << text))
+            {
+                pushMessage("Can't write this mod's mod.ini.");
+                return;
+            }
+            g_lastSelected = name;
+            m->reload();
+            pushMessage(name + (on ? ": whole archive in use. Restart the game to apply all of it." : ": whole archive left out. Restart the game to apply it."));
             refresh();
         }
         // a group row: Enter / a tap opens or closes it; its switch turns every part on (or all off when they are all on)
@@ -696,12 +744,8 @@ namespace gtasa::modmgr
                 return;
             const bool target = group::flipTarget(*p);
             const std::string name = p->name, key = p->key;
-            std::vector<std::string> todo;
-            for (const Card &c : g_cards)
-                if (c.enabled != target && std::find(p->folders.begin(), p->folders.end(), c.folder) != p->folders.end())
-                    todo.push_back(c.folder);
             g_lastSelected = "pack:" + key;
-            pushMessage(name + ": " + setManyEnabled(todo, target));
+            pushMessage(name + ": " + switchWholePack(key, target));
             refresh();
         }
         void toggleSelected()
@@ -1018,7 +1062,7 @@ namespace gtasa::modmgr
             return tags.empty() ? 0.0f : cy + lineH;
         }
         // The state colour of a row's left edge: what the loader really did, amber when it loses files to another mod.
-        ImU32 stateColor(const Card &c) { return toneColor(view::stateTone(c, g_rowStat)); }
+        ImU32 stateColor(const Card &c) { return toneColor(view::stateTone(c)); }
         void drawStripe(ImDrawList *dl, float ax, float ay, float by, float round, const Card &c)
         {
             if (!newUi())
@@ -1122,7 +1166,7 @@ namespace gtasa::modmgr
                 if (y > bottom - fs * 1.2f)
                     break;
                 const Card &c = g_cards[static_cast<size_t>(ci)];
-                dl->AddText(font, fs * 0.82f, ImVec2(rx0, y), c.enabled ? kText : kDim, fitText(font, fs * 0.82f, rw - fs * 3.5f, c.name).c_str());
+                dl->AddText(font, fs * 0.82f, ImVec2(rx0, y), c.enabled ? kText : kDim, fitText(font, fs * 0.82f, rw - fs * 3.5f, cardName(c)).c_str());
                 const std::string st = c.enabled ? "on" : "off";
                 dl->AddText(font, fs * 0.82f, ImVec2(rx0 + rw - font->CalcTextSizeA(fs * 0.82f, 1e9f, 0.0f, st.c_str()).x, y), c.enabled ? kGreen : kDim, st.c_str());
                 y += fs * 1.2f;
@@ -1327,28 +1371,42 @@ namespace gtasa::modmgr
             g_gesture.reset();
         }
         // [sa] the pad's "more actions" list (R3): what the keyboard has on letters, the chips on a mouse / finger
-        enum MoreId { MoreEdit, MoreAllow, MoreSearch, MoreFolder, MoreInstall, MorePath, MoreRestart, MorePackSwitch, MorePackOpen, MoreSmaller, MoreBigger };
+        enum MoreId { MoreEdit, MoreAllow, MoreWholeImg, MoreSearch, MoreFolder, MoreInstall, MorePath, MoreRestart, MorePackSwitch, MorePackOpen, MoreSmaller, MoreBigger, MoreKeys };
         struct MoreItem
         {
             std::string label;
             MoreId id;
         };
+        // [sa] Keys: the selected mod's keys are changed on the Mods tab; the card page closes and that page opens
+        void openKeys()
+        {
+            const Disc::ModReport *r = currentMod();
+            if (!r || !modkeymap::keymapOn())
+                return;
+            const std::string folder = r->name; // setOpen(false) may drop the list r points into
+            setOpen(false);
+            menu::openModKeys(folder);
+        }
         std::vector<MoreItem> moreItems()
         {
             std::vector<MoreItem> v;
             const Disc::ModReport *r = currentMod();
             if (const group::Pack *gp = currentPack())
             {
-                v.push_back({group::groupOn(*gp) ? "Switch every part of the pack off" : "Switch every part of the pack on", MorePackSwitch});
+                v.push_back({group::groupOn(*gp) ? "Switch the whole pack off" : "Switch the whole pack on", MorePackSwitch});
                 v.push_back({group::isPackOpen(gp->key) ? "Close the pack" : "Open the pack", MorePackOpen});
             }
             if (current() && r)
                 v.push_back({"Edit info (title, author, description)", MoreEdit});
-            if (r && !r->wants.empty())
+            if (r && r->hasScripts)
             {
-                const bool on = std::find(r->allowed.begin(), r->allowed.end(), r->wants.front()) != r->allowed.end();
+                const bool on = r->scriptAccess;
                 v.push_back({on ? "Revoke script access" : "Allow script access", MoreAllow});
             }
+            if (r && modkeymap::keymapOn())
+                v.push_back({"Keys", MoreKeys});
+            if (r && r->wholeImg)
+                v.push_back({r->wholeImgOn ? "Leave whole archive out" : "Use whole archive", MoreWholeImg});
             v.push_back({"Search", MoreSearch});
             v.push_back({"Open the mods folder", MoreFolder});
             v.push_back({"Install all (inbox)", MoreInstall});
@@ -1366,7 +1424,9 @@ namespace gtasa::modmgr
             case MoreEdit: startEdit(); break;
             case MorePackSwitch: flipPack(); break;
             case MorePackOpen: openSelected(); break;
+            case MoreWholeImg: toggleWholeImg(); break;
             case MoreAllow: toggleAllow(); break;
+            case MoreKeys: openKeys(); break;
             case MoreSearch: g_searching = true, g_search.clear(), rebuildView(); break;
             case MoreFolder: openFolder(); break;
             case MoreInstall: installAll(); break;
@@ -1450,14 +1510,14 @@ namespace gtasa::modmgr
                 std::string label, key;
                 bool *fired;
             };
-            bool edt = false, tog = false, pdn = false, pup = false, rel = false, opn = false, ins = false, ptx = false, alw = false, rst = false;
+            bool edt = false, tog = false, pdn = false, pup = false, rel = false, opn = false, ins = false, ptx = false, alw = false, rst = false, kys = false, whl = false;
             std::vector<Act> acts;
             bool canAllowNow = false;
             {
                 const Disc::ModReport *cr = currentMod();
-                const bool canAllow = cr && !cr->wants.empty();
+                const bool canAllow = cr && cr->hasScripts;
                 canAllowNow = canAllow;
-                const std::string allowLabel = canAllow && std::find(cr->allowed.begin(), cr->allowed.end(), cr->wants.front()) != cr->allowed.end() ? "Revoke script access" : "Allow script access";
+                const std::string allowLabel = canAllow && cr->scriptAccess ? "Revoke script access" : "Allow script access";
                 const size_t waiting = inboxItems().size();
                 const std::string installLabel = waiting ? "Install all (" + std::to_string(waiting) + " waiting)" : "Install";
                 if (!single || detail)
@@ -1479,6 +1539,10 @@ namespace gtasa::modmgr
                     acts.push_back({"Type a path", "P", &ptx});
                 if (canAllow && (!single || detail))
                     acts.push_back({allowLabel, "A", &alw});
+                if (cr && modkeymap::keymapOn() && (!single || detail))
+                    acts.push_back({"Keys", "K", &kys});
+                if (cr && cr->wholeImg && (!single || detail))
+                    acts.push_back({cr->wholeImgOn ? "Leave whole archive out" : "Use whole archive", "W", &whl});
             }
             std::vector<std::string> actLabels;
             for (const Act &a : acts)
@@ -1497,8 +1561,7 @@ namespace gtasa::modmgr
                 // [sa] phones: files that already failed are not offered to "Install all" again
                 const bool onlyFailed = !waiting.empty() && std::all_of(waiting.begin(), waiting.end(), [](const InboxEntry &e) { return e.gaveUp; });
                 if (onlyFailed && msgs.empty())
-                    msg = "Could not install " + waiting[0].name + (waiting.size() > 1 ? " +" + std::to_string(waiting.size() - 1) : std::string()) +
-                          ". Repack it as a .zip on a computer.";
+                    msg = waiting[0].why + (waiting.size() > 1 ? " (+" + std::to_string(waiting.size() - 1) + ")" : std::string());
                 else if (!waiting.empty() && msgs.empty())
                 {
                     msg = "Waiting in the inbox: ";
@@ -1511,11 +1574,15 @@ namespace gtasa::modmgr
                 else if (!msgs.empty())
                     msg = msgs.back();
                 else if (touch)
+#if defined(__ANDROID__) || defined(SA_IOS)
                     msg = "Copy mods into the app's mods folder (Files app, or share them to the game), then tap Install. Switches apply now, handling, weapon and ped data too; other data files at the next start.";
+#else // a desktop with a touch screen has no Files app and no share sheet
+                    msg = "Put a mod (.zip .7z .rar, or an Install Creator .exe) in the mods folder (Open folder), then tap Install. Switches apply now, handling, weapon and ped data too; other data files at the next start.";
+#endif
                 else if (ui::prompts::device() != ui::prompts::Device::Keyboard)
                     msg = "Put a mod (.zip .7z .rar) in the mods folder (R3 lists \"Open the mods folder\"), then choose Install all. Switches apply now, handling, weapon and ped data too; other data files at the next start.";
                 else
-                    msg = "Put a mod (.zip .7z .rar) in the mods folder (O opens it), then press I. You can also drop it on the window.";
+                    msg = "Put a mod (.zip .7z .rar, or an Install Creator .exe) in the mods folder (O opens it), then press I. You can also drop it on the window.";
                 if (g_restart)
                     msg += "   [restart for data files]";
                 if (g_restart && msgs.empty() && waiting.empty())
@@ -1570,7 +1637,7 @@ namespace gtasa::modmgr
                     {
                         if (Disc *m = mods::current())
                         {
-                            const std::string root = m->root().string();
+                            const std::string root = sa_util::u8(m->root());
                             const ImVec2 rs = font->CalcTextSizeA(fs * 0.75f, 1e9f, 0.0f, root.c_str());
                             const float rw = std::min(rs.x, w * 0.5f);
                             const float rr = tm::headerTextRight(closeR) - fs * 0.4f;
@@ -1600,7 +1667,7 @@ namespace gtasa::modmgr
                 chs.push_back({"All " + std::to_string(g_cards.size()), g_cat < 0, false, -1});
                 if (newUi())
                 {
-                    // [sa] the launcher's categories (sa_modmgr_meta.h), only the ones some mod belongs to; a mod with files of two kinds counts in both
+                    // [sa] the launcher's categories (core/mods/mod_meta.h), only the ones some mod belongs to; a mod with files of two kinds counts in both
                     for (const view::Chip &vc : view::chips(g_cards))
                         if (vc.cat >= 0)
                             chs.push_back({vc.label, g_cat == vc.cat, false, vc.cat});
@@ -1703,7 +1770,7 @@ namespace gtasa::modmgr
                             continue;
                         }
                         const Card &c = g_cards[static_cast<size_t>(g_view[static_cast<size_t>(i)])];
-                        const float nameH = wrapH(font, fs, tw, c.name);
+                        const float nameH = wrapH(font, fs, tw, cardName(c));
                         const std::string l2 = rowLine2(c);
                         const float l2H = wrapH(font, fs * 0.8f, tw, l2);
                         const BadgeBox bb = badgeBox(font, fs * 0.74f, tw, c.badgeText);
@@ -1727,7 +1794,7 @@ namespace gtasa::modmgr
                     for (int i = 0; i < n; ++i)
                     {
                         const int v = g_view[static_cast<size_t>(i)];
-                        const std::string &name = v < 0 ? g_packs[static_cast<size_t>(g_entries[static_cast<size_t>(i)].pack)].name : g_cards[static_cast<size_t>(v)].name;
+                        const std::string &name = v < 0 ? g_packs[static_cast<size_t>(g_entries[static_cast<size_t>(i)].pack)].name : g_names[static_cast<size_t>(v)];
                         const float lw = cardW - fs * (v < 0 ? 2.0f : 1.0f);
                         most = std::max(most, wrapH(font, fs * 0.92f, lw, name) - wrapH(font, fs * 0.92f, lw, "A"));
                     }
@@ -1750,15 +1817,14 @@ namespace gtasa::modmgr
                     if (g_cards.empty())
                     {
                         // [sa] the empty state is the install guide (docs/MODS_QUICKSTART.md)
-                        const std::string folder = inboxPath().empty() ? std::string("the mods folder") : fs::path(inboxPath()).parent_path().string();
+                        const std::string folder = inboxPath().empty() ? std::string("the mods folder") : sa_util::u8(sa_util::pathOf(inboxPath()).parent_path());
                         const std::string steps[] = {"1. Get the mod as a .zip, .7z or .rar. Leave it packed.",
                                                      "2. Put it in the mods folder:  " + folder + (touch ? std::string() : "   (O opens it)"),
                                                      touch ? "3. The game shows \"Found 1 new mod\". Tap Install." : "3. The game shows \"Found 1 new mod\". Press I.",
-                                                     "4. If it says restart needed, restart the game.",
-                                                     touch ? "5. If the mod WANTS script access, open it and tap Allow script access." : "5. If the mod WANTS script access, select it and press A."};
+                                                     "4. If it says restart needed, restart the game."};
                         float sy = gy + fs * 2.2f;
-                        for (int s = 0; s < 5; ++s)
-                            sy += drawWrap(dl, font, fs * 0.85f, gx, sy, gridW - pad * 2.0f, kDim, steps[s]) + fs * 0.3f;
+                        for (const std::string &step : steps)
+                            sy += drawWrap(dl, font, fs * 0.85f, gx, sy, gridW - pad * 2.0f, kDim, step) + fs * 0.3f;
                     }
                 }
                 int firstRow = 0, lastRow = -1;
@@ -1809,7 +1875,7 @@ namespace gtasa::modmgr
                         dl->PopClipRect();
                         const float textX = ax + padv + picW1 + fs * 0.7f, tw = bx - zoneW - fs * 0.5f - textX;
                         float ty = ay + padv;
-                        const float nameH = drawWrap(dl, font, fs, textX, ty, tw, c.enabled ? kText : kDim, c.name);
+                        const float nameH = drawWrap(dl, font, fs, textX, ty, tw, c.enabled ? kText : kDim, cardName(c));
                         ty += nameH + fs * 0.15f;
                         const std::string l2 = rowLine2(c);
                         ty += drawWrap(dl, font, fs * 0.8f, textX, ty, tw, kDim, l2) + fs * 0.3f;
@@ -1890,7 +1956,7 @@ namespace gtasa::modmgr
                         dl->PushClipRect(ImVec2(ax + fs * 0.4f, ay + picH), ImVec2(bx - fs * 0.4f, by), true);
                         // the name whole; the lines under it are shortened with "..." (the page on the right has the whole text)
                         const float lw = cardW - fs * 1.0f;
-                        const float more = drawWrap(dl, font, fs * 0.92f, ax + fs * 0.5f, ay + picH + fs * 0.35f, lw, c.enabled ? kText : kDim, c.name) -
+                        const float more = drawWrap(dl, font, fs * 0.92f, ax + fs * 0.5f, ay + picH + fs * 0.35f, lw, c.enabled ? kText : kDim, cardName(c)) -
                                            wrapH(font, fs * 0.92f, lw, "A");
                         const float y2 = ay + picH + fs * 1.55f + more;
                         if (newUi())
@@ -2084,6 +2150,10 @@ namespace gtasa::modmgr
                     g_prompting = true, g_promptText.clear(), g_promptOne = false;
                 if (alw)
                     toggleAllow();
+                if (kys)
+                    openKeys();
+                if (whl)
+                    toggleWholeImg();
                 if (tog)
                     toggleSelected();
                 if (pdn)
@@ -2199,6 +2269,7 @@ namespace gtasa::modmgr
         g_disabledByEnv = off;
         if (off)
             return;
+        results::tick();
         pumpDrops();
         if (g_pendingOpen && !ui::settingsMenuOpen())
         {
@@ -2217,7 +2288,7 @@ namespace gtasa::modmgr
         g_keys.maskPad = (g_prompting || g_searching || ui::textform::formOpen()) && padTyping();
         g_keys.begin();
         g_pad.begin();
-        if (Disc *m = mods::current(); m && m->generation() != g_gen)
+        if (Disc *m = mods::current(); m && (m->generation() != g_gen || results::revision() != g_resultsRev))
         {
             if (const Card *c = current())
                 g_lastSelected = c->folder;
@@ -2436,6 +2507,10 @@ namespace gtasa::modmgr
                 g_prompting = true, g_promptText.clear(), g_promptOne = false;
             if (g_keys.edge(platform::KEY_A))
                 toggleAllow();
+            if (g_keys.edge(platform::KEY_K))
+                openKeys();
+            if (g_keys.edge(platform::KEY_W))
+                toggleWholeImg();
             if (g_keys.edge(platform::KEY_X) && g_restart)
             {
                 if (!platform::relaunchSelf())

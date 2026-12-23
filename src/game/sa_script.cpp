@@ -1,5 +1,6 @@
 // [sa] See sa_script.h. Addresses: SLUS_209.46 v1.03 (CRunningScript layout and ProcessOneCommand checked in the ELF).
 #include "game/sa_script.h"
+#include "game/sa_achievements_rules.h" // [sa] what counts as a cheat (luaOpcodeExempt)
 #include "game/sa_guest.h" // guest RAM view (inRam / rd32 / load / store)
 #include "util/strfmt.h" // sa_str::fmt
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
@@ -33,7 +34,8 @@ namespace gtasa::script
         constexpr uint32_t kScratchScript = 0x120, kScratchCode = 0x200, kCodeMax = 0x1E0;
 
         // SCM operand data types (CRunningScript::CollectParameters)
-        enum : uint8_t { kInt32 = 1, kLocal = 3, kFloat = 6, kText8 = 9, kText16 = 0x0F }; // 0x0F: a 16-byte text (animation names)
+        enum : uint8_t { kInt32 = 1, kLocal = 3, kFloat = 6, kText8 = 9, kTextSized = 14 };
+        constexpr size_t kTextMax = 23; // file and texture names (an archive entry's name: 23 letters and the end)
 
         const std::vector<Command> g_table = {
             // models
@@ -116,6 +118,39 @@ namespace gtasa::script
             {0x0160, "POINT_CAMERA_AT_POINT", "fffi"},
             {0x015A, "RESTORE_CAMERA", ""},
             {0x02EB, "RESTORE_CAMERA_JUMPCUT", ""},
+            // [sa] Lua 0.7: blips, race checkpoints, sounds, getting a car to a place (opcode numbers as on PC; tools/race_live_check.py runs them)
+            {0x018A, "ADD_BLIP_FOR_COORD", "fffo"},
+            {0x0164, "REMOVE_BLIP", "i"},
+            {0x0165, "CHANGE_BLIP_COLOUR", "ii"},
+            {0x0168, "CHANGE_BLIP_SCALE", "ii"},
+            {0x018B, "CHANGE_BLIP_DISPLAY", "ii"},
+            {0x06D5, "CREATE_CHECKPOINT", "ifffffffo"},
+            {0x06D6, "DELETE_CHECKPOINT", "i"},
+            {0x097A, "REPORT_MISSION_AUDIO_EVENT_AT_POSITION", "fffi"},
+            {0x0519, "FREEZE_CAR_POSITION", "vi"},
+            {0x0A30, "FIX_CAR", "v"},
+            // [sa] Lua 0.9 (read in their handlers: one bit of the vehicle each, +0x430 bit 4, not while +0x435 bit 1 says broken; +0x435 bit 7)
+            {0x0918, "SET_CAR_ENGINE_ON", "vi"},
+            {0x0397, "SWITCH_CAR_SIREN", "vi"},
+            {0x0362, "WARP_CHAR_FROM_CAR_TO_COORD", "cfff"},
+            // [sa] Lua 0.7: the player's own car waits while they race in another (tools/race_live_check.py own)
+            {0x00D9, "STORE_CAR_CHAR_IS_IN", "co"}, // and keeps it: the game does not take it away until MARK_CAR_AS_NO_LONGER_NEEDED
+            {0x0338, "SET_CAR_VISIBLE", "vi"},
+            {0x0339, "IS_AREA_OCCUPIED", "ffffffiiiii"}, // two corners; solid things, cars, people, objects, particles
+            {0x096D, "GET_CURRENT_CAR_MOD", "vio"}, // what a garage has put on it: slot 0 to 16, -1: nothing
+            {0x0988, "GET_CURRENT_VEHICLE_PAINTJOB", "vo"},
+            {0x06E9, "REQUEST_VEHICLE_MOD", "i"},
+            {0x06EA, "HAS_VEHICLE_MOD_LOADED", "i"},
+            {0x06E7, "ADD_VEHICLE_MOD", "vio"},
+            {0x06EB, "MARK_VEHICLE_MOD_AS_NO_LONGER_NEEDED", "i"},
+            {0x06ED, "GIVE_VEHICLE_PAINTJOB", "vi"},
+            {0x077E, "GET_AREA_VISIBLE", "o"},
+            // [sa] Lua 0.7: what somebody carries, and lying down (the fights of multiplayer; tools/net_fight_check.py runs them)
+            {0x048F, "REMOVE_ALL_CHAR_WEAPONS", "c"},
+            {0x04B8, "GET_CHAR_WEAPON_IN_SLOT", "ciooo"}, // slot 1 to 13: type, ammo, model
+            {0x06BD, "IS_LINE_OF_SIGHT_CLEAR", "ffffffiiiii"}, // from, to; what is in the way: solid things, cars, people, objects, particles
+            {0x0605, "TASK_PLAY_ANIM", "cssfiiiii"},
+            {0x0792, "CLEAR_CHAR_TASKS_IMMEDIATELY", "c"},
         };
 
         // Refused commands: they yield, jump, spawn or end scripts, or start a mission; the scratch script is not a real thread.
@@ -247,17 +282,22 @@ namespace gtasa::script
                     p += 4;
                     break;
                 case Arg::Text:
-                {
-                    // [sa] up to 7 characters: the 8-byte label; 8 to 15 (animation names such as "riot_challenge"): the 16-byte text
-                    if (a.s.size() > 15) { err = "text longer than 15 characters"; return 0; }
-                    const int width = a.s.size() >= 8 ? 16 : 8; // 8 characters fill the 8-byte text with no end mark: those go out as 16 too
-                    if (!need(static_cast<uint32_t>(width) + 1)) return 0;
-                    w8(p++, width == 16 ? kText16 : kText8);
-                    for (int k = 0; k < width; ++k)
+                    if (a.s.size() > kTextMax) { err = "text longer than 23 characters"; return 0; }
+                    if (a.s.size() > 7) // an 8-letter label has no end mark, the game reads on behind it: with its length, as the game's scripts do
+                    {
+                        if (!need(2 + static_cast<int>(a.s.size()))) return 0;
+                        w8(p++, kTextSized);
+                        w8(p++, static_cast<uint8_t>(a.s.size()));
+                        for (const char ch : a.s)
+                            w8(p++, static_cast<uint8_t>(ch));
+                        break;
+                    }
+                    if (!need(9)) return 0;
+                    w8(p++, kText8);
+                    for (int k = 0; k < 8; ++k)
                         w8(p + k, k < static_cast<int>(a.s.size()) ? static_cast<uint8_t>(a.s[k]) : 0);
-                    p += static_cast<uint32_t>(width);
+                    p += 8;
                     break;
-                }
                 case Arg::Out:
                     if (locals >= kMaxLocals) { err = "too many output operands (max 32)"; return 0; }
                     if (!need(3)) return 0;
@@ -295,6 +335,28 @@ namespace gtasa::script
         return nullptr;
     }
     const std::vector<Command> &table() { return g_table; }
+
+    namespace
+    {
+        // the commands that do not change the game (see changesGame); sorted by id
+        constexpr uint16_t kHarmless[] = {
+            0x00A0, 0x00AA, 0x00BA, 0x00BC, 0x00BF, 0x00DF, 0x0118, 0x0119, 0x015A, 0x015F, 0x0160, 0x0164, 0x0165, 0x0168, 0x0172, 0x0174, 0x018A, 0x018B, 0x01C0, 0x01C1, 0x01C2,
+            0x01C3, 0x01F3, 0x01F5, 0x0226, 0x0227, 0x0247, 0x0248, 0x0249, 0x0256, 0x02A3, 0x02CE, 0x02E3, 0x02EB, 0x038B, 0x03C0,
+            0x03CB, 0x03E5, 0x0373, 0x041A, 0x0441, 0x0470, 0x047A, 0x04C4, 0x04DD, 0x04E4,
+            0x06D5, 0x06D6, 0x077E, 0x097A,
+            // SET_PLAYER_CONTROL (0x01B4) and CHANGE_CAR_COLOUR (0x0229) are in the achievements rules table (sa_achievements_rules.h)
+        };
+    }
+    bool changesGame(uint16_t opcode)
+    {
+        const uint16_t id = opcode & 0x7FFF;
+        if (gtasa::ach::rules::luaOpcodeExempt(id)) // the rules table: one place for what counts
+            return false;
+        for (const uint16_t h : kHarmless)
+            if (h == id)
+                return false;
+        return true;
+    }
 
     const char *refusal(uint16_t opcode)
     {
@@ -437,7 +499,7 @@ namespace gtasa::script
             const long v = std::strtol(t.c_str(), &end, 0);
             if (end && *end == 0)
                 return a = Arg::integer(static_cast<int32_t>(v)), true;
-            if (t.size() <= 8 && (std::isalpha(static_cast<unsigned char>(t[0])) || t[0] == '_')) // a bare label (the shell eats quotes)
+            if (t.size() <= kTextMax && (std::isalpha(static_cast<unsigned char>(t[0])) || t[0] == '_')) // a bare label (the shell eats quotes)
                 return a = Arg::text(t), true;
             return false;
         }

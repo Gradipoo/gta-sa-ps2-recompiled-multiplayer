@@ -7,7 +7,10 @@
 #include "core/i18n.h"
 #include "util/file_io.h"
 
+#include "settings/profiles.h"
+
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -177,7 +180,7 @@ int main(int argc, char **argv)
     putFile(game / "sa.ini", "defaults.version=4\ndisplay.renderer=1\ndisplay.upscaler=10\n");
     check(gfx::dlssStatus(look(rtx)).chosen, "Vulkan, DLSS: ready and chosen");
     check(gfx::dlssStatus(look(rtx, false)).text.find("GPU not checked") != std::string::npos, "cards unknown: ready, not checked");
-    check(gfx::dlssBuiltIn(look(rtx)) && gfx::vulkanOffered(look(rtx)), "DLSS and Vulkan offered");
+    check(gfx::dlssBuiltIn(look(rtx)) && gfx::vulkanState(look(rtx)) == gfx::Vulkan::InBuild, "DLSS built in, Vulkan in the build");
 
     // an older build_info.json: the four DLLs say DLSS is built in (the build copies them only then)
     putFile(game / "build_info.json", "{}");
@@ -186,7 +189,96 @@ int main(int argc, char **argv)
     check(!gfx::dlssBuiltIn(look(rtx)), "build_info silent, 3 DLLs: not offered");
     expectState(look(rtx), gfx::Dlss::FilesMissing, "build_info silent, 3 DLLs", true);
     putFile(game / "build_info.json", "{\"rhi_vulkan\": false, \"streamline\": false}");
-    check(!gfx::vulkanOffered(look(rtx)), "a D3D11-only build: Vulkan not offered");
+    check(gfx::vulkanState(look(rtx)) == gfx::Vulkan::NeedsBuild, "a D3D11-only build: the Vulkan choice needs a new build");
+
+    // ---- the Renderer choice (Setup's build step, Settings > Graphics) ---------------------------------------------
+    {
+        namespace profiles = settings::profiles;
+        const fs::path home = base / "renderer";
+        const fs::path src = home / "source"; // no Streamline SDK here
+        // what the game does with an sa.ini (src/settings/settings.cpp load): a file with no defaults.version and a setting of
+        // the player's counts as an install from before the first-install defaults (4:3, 30 fps, 1x ...); an empty file or one
+        // with only iso= is a new install; defaults.version at the current number is a new install
+        auto gameSeesOldInstall = [](const std::string &text) {
+            bool mark = false, other = false;
+            int version = 0;
+            for (const auto &[k, v] : profiles::parseIni(text))
+            {
+                if (k == "defaults.version")
+                    mark = true, version = std::atoi(v.c_str());
+                else if (k != "iso")
+                    other = true;
+            }
+            return !(version >= profiles::kDefaultsVersion || (!mark && !other));
+        };
+        // the launcher's own first sa.ini: only iso= (the disc chosen in Setup), then the Renderer row writes Vulkan
+        const std::string isoOnly = "iso=C:\\Games\\sa.iso\n";
+        check(profiles::needsDefaultsMark("") && profiles::needsDefaultsMark(isoOnly) && !profiles::needsDefaultsMark("defaults.version=5\n") &&
+                  !profiles::needsDefaultsMark("display.upscaler=0\n") && !profiles::needsDefaultsMark("iso=x\ndisplay.renderer=1\n"),
+              "needsDefaultsMark: empty or iso= only, yes; a version line or any setting, no");
+        const std::string chosen = gfx::writeChoices(isoOnly, {gfx::kVulkan, gfx::kUpscaleOff});
+        check(gfx::readChoices(chosen).renderer == gfx::kVulkan && chosen.find("iso=C:\\Games\\sa.iso\n") != std::string::npos,
+              "Setup, first choice (sa.ini has only iso=): Vulkan written, the disc line kept");
+        check(!gameSeesOldInstall(chosen), "... and the game still counts it as a NEW install (defaults.version written with it)");
+        check(gameSeesOldInstall("iso=x\ndisplay.renderer=1\ndisplay.upscaler=0\n"), "(the old behaviour, without the mark, would have been an old install)");
+        const std::string d3d = gfx::writeChoices("", {gfx::kD3D11, gfx::kUpscaleOff});
+        check(!gameSeesOldInstall(d3d) && gfx::readChoices(d3d).renderer == 0, "no sa.ini yet, Direct3D 11 chosen: a new install, 0 written");
+        // a second choice neither doubles the mark nor lowers it
+        const std::string again = gfx::writeChoices(chosen, {gfx::kD3D11, gfx::kUpscaleOff});
+        size_t marks = 0;
+        for (size_t at = again.find("defaults.version="); at != std::string::npos; at = again.find("defaults.version=", at + 1))
+            ++marks;
+        check(marks == 1 && gfx::readChoices(again).renderer == 0 && !gameSeesOldInstall(again), "choosing again: one mark, D3D11 back, still a new install");
+        // an old player's file (settings, no mark) stays old: the choice must not hand it the new defaults
+        check(gameSeesOldInstall(gfx::writeChoices("window.width=800\n", {gfx::kVulkan, gfx::kUpscaleOff})), "an old player's sa.ini stays an old install after the choice");
+
+        // -- what the Vulkan choice needs (Settings says it, the build list follows)
+        putFile(home / "game" / "sa.exe", "MZ");
+        auto probe = [&](const std::string &info, const std::string &ini, bool windows = true, int driver = -1) {
+            putFile(home / "game" / "build_info.json", info);
+            putFile(home / "game" / "sa.ini", ini);
+            return gfx::readProbe(home / "game", "sa.exe", src, windows, {}, false, driver);
+        };
+        gfx::Probe p = probe("{\"rhi_vulkan\": false, \"streamline\": false}", "defaults.version=5\ndisplay.renderer=1\n");
+        check(gfx::vulkanState(p) == gfx::Vulkan::NeedsBuild && gfx::wantsVulkanBuild(p), "built without Vulkan, Vulkan chosen: needs a new build");
+        p = probe("{\"rhi_vulkan\": false}", "defaults.version=5\n");
+        check(gfx::vulkanState(p) == gfx::Vulkan::NeedsBuild && !gfx::wantsVulkanBuild(p), "built without Vulkan, D3D11: nothing to add");
+        fs::remove(home / "game" / "sa.exe");
+        p = probe("{}", "iso=x\ndisplay.renderer=1\n");
+        check(gfx::vulkanState(p) == gfx::Vulkan::BuildAdds && gfx::wantsVulkanBuild(p), "no game yet, Vulkan chosen: the first build adds it");
+        putFile(home / "game" / "sa.exe", "MZ");
+        p = probe("{\"rhi_vulkan\": true}", "defaults.version=5\ndisplay.renderer=1\n");
+        check(gfx::vulkanState(p) == gfx::Vulkan::InBuild, "Vulkan in the build: nothing to build");
+        p = probe("{}", "defaults.version=5\ndisplay.renderer=1\n");
+        check(gfx::vulkanState(p) == gfx::Vulkan::InBuild, "build_info silent: offered as before (the game falls back when it lacks it)");
+        check(gfx::vulkanState(probe("{}", "", false)) == gfx::Vulkan::NotHere, "not Windows: no Renderer row");
+        check(probe("{}", "", true, 0).vulkanDriver == 0 && probe("{}", "", true, 1).vulkanDriver == 1 && probe("{}", "").vulkanDriver == -1,
+              "the Vulkan driver check is carried in the probe");
+
+        // -- the build's environment: Direct3D 11 alone, Vulkan alone, Vulkan with DLSS, switching back
+        auto has = [](const std::vector<std::pair<std::string, std::string>> &env, const char *key) {
+            for (const auto &kv : env)
+                if (kv.first == key && kv.second == "1")
+                    return true;
+            return false;
+        };
+        const auto d3dOnly = gfx::buildEnv(src, true, gfx::wantsVulkanBuild(probe("{\"rhi_vulkan\": false}", "defaults.version=5\n")));
+        check(d3dOnly.empty(), "build env, Direct3D 11 alone: nothing (no Vulkan libraries, no shader compilers)");
+        const auto vkOnly = gfx::buildEnv(src, true, gfx::wantsVulkanBuild(probe("{\"rhi_vulkan\": false}", "display.renderer=1\n")));
+        check(vkOnly.size() == 1 && has(vkOnly, "SA_RHI_VULKAN") && !has(vkOnly, "SA_STREAMLINE"), "build env, Vulkan alone: SA_RHI_VULKAN=1 and no Streamline");
+        check(gfx::buildEnv(src, false, true).empty(), "build env, not Windows: nothing even when asked");
+        // switching back to Direct3D 11 after a build with Vulkan: the next build keeps it (the way back stays, nothing is dropped)
+        const auto backAgain = gfx::buildEnv(src, true, gfx::wantsVulkanBuild(probe("{\"rhi_vulkan\": true}", "defaults.version=5\ndisplay.renderer=0\n")));
+        check(has(backAgain, "SA_RHI_VULKAN") && !has(backAgain, "SA_STREAMLINE"), "build env, back to D3D11 on a build that has Vulkan: Vulkan stays built in");
+        // with the DLSS SDK: both, as before, with or without the Vulkan choice
+        putFile(gfx::sdkDir(src) / "include" / "sl.h", "// sl.h");
+        for (const char *dll : gfx::kDlssDlls)
+            putFile(gfx::sdkDir(src) / "bin" / "x64" / dll, "MZ");
+        const auto both = gfx::buildEnv(src, true, true);
+        check(both.size() == 2 && has(both, "SA_RHI_VULKAN") && has(both, "SA_STREAMLINE"), "build env, Vulkan with DLSS: SA_RHI_VULKAN=1 SA_STREAMLINE=1");
+        const auto sdkOnly = gfx::buildEnv(src, true, false);
+        check(sdkOnly.size() == 2 && has(sdkOnly, "SA_STREAMLINE"), "build env, the SDK fetched, D3D11: DLSS and Vulkan as before");
+    }
 
     // ---- the fetch command -------------------------------------------------------------------------------------------
     const auto args = gfx::fetchArgs("tools/deps.py", game);

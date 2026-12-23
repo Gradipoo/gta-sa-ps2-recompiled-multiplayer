@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The Android adaptive icon, drawn from the launcher's own icon (launcher/make_icon.py), no extra art:
 
-    python3 tools/android_icon.py RES      writes RES/drawable-nodpi/ic_launcher_foreground.png (108 dp at xxxhdpi, the icon
+    python3 tools/android_icon.py RES [--art FILE.py]   (another game's icon: launcher/make_icon.py --art)
+                                           writes RES/drawable-nodpi/ic_launcher_foreground.png (108 dp at xxxhdpi, the icon
                                            inside the 66 dp safe zone) and RES/values/ic_launcher_background.xml
 
 The XML that ties them together (mipmap-anydpi-v26/ic_launcher.xml) is static, in android/app/src/main/res.
@@ -42,7 +43,7 @@ def made_foreground(res):
 
 
 def write(res):
-    if made_foreground(res):
+    if "--art" not in sys.argv and made_foreground(res):
         return
     sys.path.insert(0, os.path.join(ROOT, "launcher"))
     import make_icon
@@ -66,6 +67,6 @@ def write(res):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 4):
         sys.exit(__doc__)
     write(sys.argv[1])

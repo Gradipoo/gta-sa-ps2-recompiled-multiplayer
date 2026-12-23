@@ -5,45 +5,18 @@
 // opens a submenu / applies / toggles, Left / Right change a value, Backspace goes back one level (from the first level it
 // closes the panel). F5 or Insert opens and closes it. While it is open the game does not
 // see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD and the
-// mouse included, still reaches the game. The mouse is let go while the panel is open, like F2's: hover selects, a click acts, the wheel scrolls (pointerFrame; sa_controls.cpp menuHasMouse), and the capture comes
-// back by itself when the panel closes. The panel has no text input: no key is ever captured
+// mouse included, still reaches the game, and the mouse stays captured. The panel has no text input: no key is ever captured
 // except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
 // Shift+Tab (previous), L1 / R1 on a pad or a click on a chip change the category from any row, PageUp / PageDown page the list,
 // Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) and the mouse
 // wheel move the selection too: while the panel is open the pad mapping hides those pad buttons and the wheel from the game
 // (padFilter). The panel hides itself while the pause menu or the settings menu is up.
+// The window itself (rail, page, description, keys and pointer) is ui/tab_menu.h, shared with other games; here are the pages.
 
-        // ---- keys: this frame's state, edges, auto-repeat. Physical and injected (control channel) keys alike. ----
-        // gamepad buttons as virtual keys of the tracker (indices above the real ones)
-        enum PadKey { kPadUp = 480, kPadDown, kPadLeft, kPadRight, kPadSouth, kPadEast, kPadNorth, kPadL1, kPadR1, kPadStart, kPadWest, kPadL2, kPadR2, kPadSelect }; // = the order of padlock::filter's bits
+        using ui::tabmenu::Row;
+        using enum ui::tabmenu::PadKey;
+        ui::tabmenu::KeyTracker &g_keys = ui::tabmenu::keys();
         std::atomic<unsigned> g_padHeld{0}, g_padInject{0}; // bit (key - kPadUp); physical (from the pad mapping) / `trainer pad` (tests)
-        struct KeyTracker : ui::KeyRepeat // now / prev / nextRepeat / t, edge, repeat (ui/key_repeat.h)
-        {
-            double since[512] = {};
-            void begin()
-            {
-                t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                for (int k = 0; k < 512; ++k)
-                {
-                    prev[k] = now[k];
-                    now[k] = k >= kPadUp ? (((g_padHeld.load() | g_padInject.load() | padlock::bitsOfActs(ui::padnav::injected())) >> (k - kPadUp)) & 1u) != 0
-                                         : platform::keyDown(k) || ps2control::keyDown(k);
-                }
-                applyNumpad(); // [sa] the keypad is the arrow keys (ui/key_repeat.h)
-                for (int k = 0; k < 512; ++k)
-                    if (now[k] && !prev[k])
-                    {
-                        since[k] = t;
-                        nextRepeat[k] = t + 0.38;
-                    }
-            }
-            bool edge2(int a, int b) const { return edge(a) || edge(b); }
-            bool repeat2(int a, int b)
-            {
-                const bool x = repeat(a), y = repeat(b); // both advance their timers
-                return x || y;
-            }
-        } g_keys;
 
         // ---- the menu's levels ----
         enum class Lv
@@ -55,62 +28,19 @@
             Experimental, // [sa] Experimental page (sa_trainer_quest.inc); arg = quest::Page
             Mods,         // [sa] unified menu: the Mods tab (sa_menu_tabs.cpp); arg = menu::ModsPage
             Cleo,         // [sa] unified menu: the CLEO tab
-            Online        // [sa] online co-op: host, join by code, join on this network (sa_net.h)
+            Link          // [sa] a tab that opens a page of its own (Multiplayer; arg 1: Achievements): one row that does it
         };
-        struct Level
+        struct Level : ui::tabmenu::Cursor
         {
             Lv id = Lv::Root;
-            int sel = 0, top = 0; // top: the first row in view (for reports); the list itself is scrolled by `scroll` pixels
-            float scroll = 0.0f;
-            int arg = 0;        // TeleportList: region index, -1 = all places
-            int col = 0;        // [sa] its place in g_stack (0 = the tab's page): the column it is drawn in when pages cascade
-            bool peek = false;  // [sa] cascading pages: opened by the mouse's hover only; the keys stay on the page under it until the mouse goes in
-            std::string selLabel; // [sa] the selected row's label when last drawn, and how many rows there were: when a row is added above it
-            int rowsSeen = -1;    // (Teleport's "recent"), the same row stays selected
-        };
-        struct Row
-        {
-            enum Kind { Item, Sub, Toggle, Adjust, Info } kind = Item;
-            std::string label, value;
-            bool on = false;
-            int item = -1; // list rows: the id of the item (vehicle model, weapon type ...) or the place index
-            bool tapApply = true; // Adjust rows: a second tap / Go runs `enter` (false: Enter only steps the value)
-            std::function<void()> enter, left, right;
-            std::string help; // [sa] the description panel's own text for this row ("" = the registry's)
-            // [sa] a two-line row (the Mods tab), see world::Row
-            std::string sub;
-            std::vector<world::Row::Mark> marks;
-            int stripe = -1;
-            std::function<void()> open; // [sa] a Toggle row that also opens a page (a mod): Enter / a tap on the row / the chevron
-            bool longName = false;      // [sa] a name from the player's files: wrapped, the row grows
-            bool wholeSub = false;      // [sa] the second line wraps too (it names mods)
-            int indent = 0;             // [sa] a part of an open pack: starts this many steps to the right
-            bool peek = false;          // [sa] cascading pages: a Sub row whose page the mouse's hover may open beside (opening it does nothing else)
+            int arg = 0; // TeleportList: region index, -1 = all places
         };
         std::deque<Level> g_stack; // a deque: rows run `enter` callbacks that push() while the frame still holds a Level* (a vector reallocated under it)
         std::atomic<bool> g_takeKeys{false}; // read by the pad mapping (game thread)
         double g_takeUntil = 0.0; // [sa] steady-clock seconds until which the nav keys stay taken after closing: the key that closed it may still be down (frames are no measure: a hidden run draws 350 a second, and the Escape that closed the menu then paused the game behind it)
-        bool g_menuWasOpen = false;
-        float g_panelAlpha = 0.86f;
-        // [sa] touch (ui/menu_touch.h): the pointer's taps / drags, whether the list follows the selection (keys) or was
-        // scrolled by a drag, and where the category chips were drawn last frame
-        ui::touchmenu::Gesture g_gesture;
-        bool g_follow = true;
-        ui::helpcard::State g_helpCard; // [sa] the highlighted row's whole help over the rows (ui/help_card.h, as in F2)
-        // the shared list scroll (ui/list_scroll.h): the tab rail's position, the category chips' (sideways), and the sizes they
-        // were last drawn at (a changed Menu size brings the selection back into view)
-        float g_railOff = 0.0f, g_railFs = 0.0f, g_pageFs = 0.0f;
-        std::string g_railTab;
-        float g_chipOff = 0.0f, g_chipContentW = 0.0f, g_chipViewW = 0.0f;
-        int g_chipLast = -1;
-        ui::touchmenu::Rect g_chipRegion;
-        std::vector<std::pair<ui::touchmenu::Rect, int>> g_chipHits;
-        std::string g_shellInfo; // `trainer menu` (tests): the shell's plan
         std::mutex g_gotoMx; // [uipolish2] `trainer goto`
         std::string g_gotoPath, g_auditDump;
-        std::atomic<bool> g_audit{false}; // `trainer rows` asked: drawPanel keeps a dump of the rows
-        std::string g_panelHelp; // [uipolish2] the help line drawn last (`trainer menu`, tests)
-        std::string g_panelInfo; // `trainer menu` (tests): where the rows and the selected row's controls are (fractions)
+        std::atomic<bool> g_audit{false}; // `trainer rows` asked: a dump of the drawn rows is kept
 
         struct MenuVals
         {
@@ -163,14 +93,14 @@
             case Lv::Misc: return "Misc / Debug";
             case Lv::Cheats: return "Cheats";
             case Lv::Status: return "Status";
-            case Lv::Coop: return "Two players";
+            case Lv::Coop: return "Local 2 players";
             case Lv::Settings: return "Settings";
-            case Lv::Ext: return world::pageTitle(l.arg & 0xFF);
+            case Lv::Ext: return world::pageTitle(l.arg & 0xFF, l.arg >> 8);
             case Lv::Tuning: return vehicle::pageTitle(l.arg);
             case Lv::Experimental: return quest::pageTitle(l.arg);
             case Lv::Mods: return menu::modsTitle(l.arg);
             case Lv::Cleo: return "CLEO scripts";
-            case Lv::Online: return "Play online";
+            case Lv::Link: return l.arg == 1 ? "Achievements" : l.arg == 2 ? "Saves" : "Multiplayer";
             }
             return "";
         }
@@ -206,25 +136,17 @@
             l.id = id;
             l.arg = arg;
             l.sel = firstItemRow(id);
-            l.col = static_cast<int>(g_stack.size());
             g_stack.push_back(l);
         }
 
         // ---- [sa] the unified menu (ui/unified_nav.h): one window, tabs on a rail at the left. The stack's first
         // level is the tab's page and Backspace on it hands the focus to the rail ----
-        ui::unified::Nav g_nav;
-        unsigned g_navGen = ~0u;
+        ui::unified::Nav &g_nav = ui::tabmenu::nav();
         bool g_tabsReady = false;
-        // the narrow layout (and the compact pages, ui/unified_nav.h) show the rail or the page, not both: the page's back button at
-        // its first level opens the rail
-        bool narrowToRail()
-        {
-            return g_stack.size() <= 1 && !g_nav.railFocus() &&
-                   !ui::unified::plan(ui::theme::bodySize(1.0f), ui::touchmenu::touchMode(), false).showRail;
-        }
         // the control channel's `trainer open TAB` / `trainer tab ...` run on another thread: they leave a note the frame picks up
         std::mutex g_cmdMutex;
         std::string g_cmdTab, g_cmdFocus;
+        std::atomic<int> g_pendingModsPage{-1}; // [sa] openModsPage: pushed once the Mods tab is up
         void cmdNav(const std::string &tab, const std::string &focus)
         {
             std::lock_guard<std::mutex> lock(g_cmdMutex);
@@ -237,8 +159,7 @@
         {
             padchord::clearOpenedByChord(); // [sa] the pad gets the game back
             g_open = false;
-            g_helpCard.open = false;
-            g_nav.close();
+            ui::tabmenu::closed();
         }
         // the first level of a tab
         Level tabRootLevel(const std::string &tab)
@@ -249,14 +170,14 @@
                    : tab == "world"        ? Lv::World
                    : tab == "teleport"     ? Lv::Teleport
                    : tab == "coop"         ? Lv::Coop
-                   : tab == "online"       ? Lv::Online
                    : tab == "experimental" ? Lv::Experimental
                    : tab == "mods"         ? Lv::Mods
                    : tab == "cleo"         ? Lv::Cleo
                    : tab == "settings"     ? Lv::Settings
                    : tab == "tools"        ? Lv::Root
+                   : tab == "multiplayer" || tab == "achievements" || tab == "saves" ? Lv::Link
                                            : Lv::Player;
-            l.arg = l.id == Lv::Experimental ? static_cast<int>(quest::kHome) : 0;
+            l.arg = l.id == Lv::Experimental ? static_cast<int>(quest::kHome) : tab == "achievements" ? 1 : tab == "saves" ? 2 : 0;
             l.sel = firstItemRow(l.id);
             return l;
         }
@@ -264,12 +185,25 @@
         {
             g_stack.clear();
             g_stack.push_back(tabRootLevel(g_nav.tab()));
-            g_navGen = g_nav.generation();
         }
         // what a Link tab does (the rail's Enter / a tap on it)
         void activateTab(const std::string &id)
         {
-            (void)id; // no Link tab now (the Reports tab became the Tools page)
+            if (id == "achievements") // [sa] a Link tab: the Achievements page, F5 comes back when it closes
+            {
+                closeMenu();
+                ui::achpage::showAchievementsFromTab("player"); // back to a real page (the Link tab itself has none)
+            }
+            else if (id == "multiplayer")
+            {
+                closeMenu();
+                ui::mppage::showMultiplayerFromTab("player");
+            }
+            else if (id == "saves")
+            {
+                closeMenu();
+                ui::savespage::showSavesFromTab("player");
+            }
         }
         void ensureTabs()
         {
@@ -290,13 +224,15 @@
             add("weapons", "Weapons", "Game", "Give yourself any weapon with the ammunition you choose.", "", TabKind::Page, nullptr);
             add("world", "World", "Game", "Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.", "", TabKind::Page, nullptr);
             add("teleport", "Teleport", "Game", "Go to a saved place, a city or interior, or the map marker. Save where you are.", "", TabKind::Page, nullptr);
-            add("coop", "Two players", "Game", "A second player on the second controller: start, end and the controller mode.", "", TabKind::Page, nullptr);
-            add("online", "Play online", "Game", "Play with up to 7 friends over the internet: host and share your code, or type a friend's code.", "", TabKind::Page, nullptr);
+            add("coop", "Local 2 players", "Game", "Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.", "", TabKind::Page, nullptr);
             add("experimental", "Experimental", "Game", "Risky tools: replay a story mission. A backup of your saves is made first.", "", TabKind::Page, [] { return quest::enabled(); });
             add("mods", "Mods", "Add-ons", "The mods folder: switch mods on and off, install, reload, see conflicts and the load order.", "", TabKind::Page,
                 [] { return modmgr::available(); });
             add("cleo", "CLEO", "Add-ons", "Script threads of the enabled mods: which run, start and stop them, reload.", "", TabKind::Page,
                 [] { return cleo::menuEnabled(); });
+            add("saves", "Saves", "More", "Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.", "", TabKind::Link, nullptr);
+            add("multiplayer", "Multiplayer", "More", "Play with friends in your network: start a game or join one. Opens its own page.", "", TabKind::Link, nullptr);
+            add("achievements", "Achievements", "More", "Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.", "", TabKind::Link, nullptr);
             add("tools", "Tools", "More", "Report a problem, capture, screenshot, video, debug overlay, performance log, and the keys that start them.", "", TabKind::Page, nullptr);
             add("settings", "Settings", "More", "The menu's own options, and the full settings menu (F2).", "F2", TabKind::Page, nullptr);
             ui::unified::setTabs(std::move(t));
@@ -315,29 +251,9 @@
                 if (x.id == "settings")
                     x.key = mk > 0 ? platform::keyName(mk) : "";
                 if (x.id == "tools") // the tab shows the report page's key only when the player bound one
-                    x.key = toolkeys::toolKeyLabel(toolkeys::Tool::Report);
+                    x.key = core::toolkeys::toolKeyLabel(core::toolkeys::Tool::Report);
             }
             ui::unified::setTabs(std::move(t));
-        }
-
-        // [sa] Play online: the friend's code being typed (XXXXX-XXXXX)
-        std::string g_netCode;
-        void netCodeType(char c)
-        {
-            if (g_netCode.size() >= 11)
-                return;
-            if (g_netCode.size() == 5)
-                g_netCode += '-';
-            g_netCode += c;
-        }
-        void netCodeStep(int dir)
-        {
-            static const char kAbc[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-            if (g_netCode.empty() || g_netCode.back() == '-')
-                g_netCode += 'A';
-            const char *at = std::strchr(kAbc, g_netCode.back());
-            const int i = at ? (int)(at - kAbc) : 0;
-            g_netCode.back() = kAbc[(i + dir + 32) % 32];
         }
 
         Row sub(const char *label, Lv id, int arg = 0)
@@ -346,7 +262,7 @@
             r.kind = Row::Sub;
             r.label = label;
             r.enter = [id, arg] { push(id, arg); };
-            r.peek = !(id == Lv::Tuning && vehicle::isGaragePage(arg)); // [sa] a garage page starts the garage (camera, car frozen): a click, not a hover
+            r.peek = !(id == Lv::Tuning && vehicle::isGaragePage(arg)); // [sa fork] a garage page starts the garage (camera, car frozen): a click, not a hover
             return r;
         }
         Row toggle(const char *label, bool on, std::function<void()> flip)
@@ -400,9 +316,9 @@
                 r.on = w.on;
                 if (w.kind == world::Row::Sub && w.page >= 0)
                 {
-                    r.peek = !w.enter; // [sa] a row that notes something before its page opens waits for a click
                     const int a = w.page | (w.arg << 8);
                     const int pg = w.page;
+                    r.peek = !w.enter; // [sa fork] a row that notes something before its page opens waits for a click
                     r.enter = [a, subLv, pg, f = std::move(w.enter)] {
                         if (f) // [sa] a row that notes which mod / thing the page is about before it opens
                             f();
@@ -486,6 +402,15 @@
                 addWorldRows(rows, std::move(tr), Lv::Mods);
                 break;
             }
+            case Lv::Link:
+            {
+                Row r;
+                r.kind = Row::Sub;
+                r.label = levelTitle(lv);
+                r.enter = [id = std::string(lv.arg == 1 ? "achievements" : lv.arg == 2 ? "saves" : "multiplayer")] { activateTab(id); };
+                rows.push_back(std::move(r));
+                break;
+            }
             case Lv::Player:
                 rows.push_back(toggle("God mode", g_p.god.load(), [] {
                     g_p.god = !g_p.god.load();
@@ -495,6 +420,8 @@
                 rows.push_back(toggle("No-clip", g_p.noclip.load(), [] { setNoclip(!g_p.noclip.load()); }));
                 if (skinEnabled())
                     rows.push_back(sub("Skin (player model)", Lv::Skin)), rows.back().help = "Play as another pedestrian (any ped model, mod peds too) and back to CJ. Not in a vehicle."; // [sa] sa_trainer.cpp changeSkin
+                if (world::enabled() && wardrobe::wardrobeEnabled())
+                    rows.push_back(sub("Wardrobe (clothes)", Lv::Ext, world::kWardrobe)), rows.back().help = "Change CJ's clothes, haircut and tattoos from anywhere: every piece the shops sell, and outfits you keep."; // [sa] sa_wardrobe.cpp
                 rows.push_back(action("Refill health and armour", [] {
                     setHealth(100.0f);
                     setArmour(100.0f);
@@ -528,7 +455,7 @@
                     r.left = std::move(x.left);
                     r.right = std::move(x.right);
                     r.enter = x.sub >= 0 ? std::function<void()>([p = x.sub] { push(Lv::Tuning, p); }) : std::move(x.enter);
-                    r.peek = x.sub >= 0 && (vehicle::isGaragePage(lv.arg) || !vehicle::isGaragePage(x.sub)); // [sa] never starts the garage on a hover
+                    r.peek = x.sub >= 0 && (vehicle::isGaragePage(lv.arg) || !vehicle::isGaragePage(x.sub)); // [sa fork] never starts the garage on a hover
                     rows.push_back(std::move(r));
                 }
                 break;
@@ -547,7 +474,7 @@
                 rows.back().help = "Turns you back into CJ and rebuilds him from his clothes.";
                 const int now = playerSkinNow();
                 rows.push_back(number("Model id", g_mv.rawSkin, 1, 0, 311, [] { changeSkin(g_mv.rawSkin); }));
-                rows.back().value += fmt<256>("  (now %d)", now);
+                rows.back().value = gt::tagged("{0}  (now {1})", {rows.back().value, std::to_string(now)});
                 rows.back().help = "A ped model by its number (0 is CJ). Left / Right change it, Enter makes you that ped. Not in a vehicle.";
                 if (lv.arg == 0)
                     rows.push_back(sub("Mod peds (new ids)", Lv::Skin, 1)), rows.back().help = "The new peds mods add: Enter on one makes you that ped.";
@@ -576,7 +503,7 @@
             case Lv::Teleport:
             {
                 // Top to bottom: where you are, save it, the saved places, the recent ones, the map marker, the regions, then More.
-                rows.push_back(info("You are at", fmt<256>("%.0f  %.0f  %.0f%s", s.pos[0], s.pos[1], s.pos[2], rdu(addr::kCurrArea) & 0xFFu ? "  (inside)" : "")));
+                rows.push_back(info("You are at", fmt<256>("%.0f  %.0f  %.0f", s.pos[0], s.pos[1], s.pos[2]) + (rdu(addr::kCurrArea) & 0xFFu ? "  " + gt::tagged("(inside)", {}) : std::string())));
                 rows.back().help = "Your position on the map (x, y, height). Save this position keeps it.";
                 addWorldRows(rows, worldRowsOf(world::teleportTopRows)); // [sa] Save this position, the saved places, Edit saved places
                 for (const RecentPlace &rp : g_recent)
@@ -607,17 +534,17 @@
                         n += regions[i] == p.region;
                     Row r = sub("", Lv::TeleportList, static_cast<int>(i));
                     r.label = regions[i];
-                    r.value = fmt<64>("%d places", n);
-                    r.help = regions[i] == "Interiors"      ? "Shops, gyms and houses you can step into. The place's interior loads when you arrive."
-                             : regions[i] == "Airports"     ? "The airports of all three cities and the desert."
-                             : regions[i] == "Safehouses"   ? "Your safehouses. Enter on one moves you to its door."
-                             : regions[i] == "Two-player markers" ? "Meeting spots for testing two players."
-                                                            : "The places in " + regions[i] + ". Pick one and Enter moves you there.";
+                    r.value = gt::tagged("{0} places", {std::to_string(n)});
+                    r.help = regions[i] == "Interiors"      ? TR_NOOP("Shops, gyms and houses you can step into. The place's interior loads when you arrive.")
+                             : regions[i] == "Airports"     ? TR_NOOP("The airports of all three cities and the desert.")
+                             : regions[i] == "Safehouses"   ? TR_NOOP("Your safehouses. Enter on one moves you to its door.")
+                             : regions[i] == "Two-player markers" ? TR_NOOP("Meeting spots for testing two players.")
+                                                            : gt::tagged("The places in {0}. Pick one and Enter moves you there.", {regions[i]});
                     rows.push_back(std::move(r));
                 }
                 {
                     Row r = sub("All places", Lv::TeleportList, -1);
-                    r.value = fmt<64>("%zu, A to Z", places::all().size());
+                    r.value = gt::tagged("{0}, A to Z", {std::to_string(places::all().size())});
                     r.help = "Every place of every region in one list, sorted by name.";
                     rows.push_back(std::move(r));
                 }
@@ -654,7 +581,7 @@
                         continue;
                     Row r;
                     r.label = all[i].name;
-                    r.value = lv.arg < 0 ? all[i].region : (all[i].approx ? "approx." : "");
+                    r.value = lv.arg < 0 ? all[i].region : (all[i].approx ? TR_NOOP("approx.") : "");
                     r.item = static_cast<int>(i);
                     rows.push_back(std::move(r));
                 }
@@ -713,103 +640,8 @@
                 rows.push_back(info("Vehicle model", s.veh ? std::to_string(s.vehModel) : "none"));
                 rows.push_back(info("Speed", fmt<256>("%.0f km/h", s.speedKmh)));
                 rows.push_back(info("Clock", fmt<256>("%02d:%02d", s.hh, s.mm)));
-                rows.push_back(info("Two players", coop::modeShort() + (coop::playerTwoActive() ? ", P2 on" : ""))); // [sa]
+                rows.push_back(info("Two players", coop::modeShort() + (coop::playerTwoActive() ? ", " + gt::tagged("P2 on", {}) : ""))); // [sa]
                 break;
-            case Lv::Online: // [sa] online co-op (sa_net.h): one button to host, a code to join, games on this network found by themselves
-            {
-                const net::Status st = net::status();
-                if (!st.running)
-                {
-                    const auto &chars = puppet::characters();
-                    const std::string saved = coopprofile::summary();
-                    if (!saved.empty())
-                    {
-                        Row me = info("Your character", saved);
-                        me.help = "Saved on this computer and loaded whoever hosts: your look, money, weapons and skills.";
-                        rows.push_back(std::move(me));
-                    }
-                    Row look = info(saved.empty() ? "Starting look" : "New character's look", chars[(size_t)net::character()].name);
-                    look.kind = Row::Adjust;
-                    look.left = [] { net::setCharacter((net::character() + (int)puppet::characters().size() - 1) % (int)puppet::characters().size()); };
-                    look.right = [] { net::setCharacter((net::character() + 1) % (int)puppet::characters().size()); };
-                    look.enter = look.right;
-                    look.tapApply = false;
-                    look.help = "Your CJ's body, hair and build when the game starts. Barbers, clothes shops, the gym and food change them later as usual.";
-                    if (!saved.empty())
-                    {
-                        Row fresh = action("Start a new character", [] { coopprofile::newCharacter(); toast("Your next online game starts a new character (the old one is kept in the coop folder)", true, 5.0f); });
-                        fresh.help = "Your next online game starts from the look above instead of your saved character. The old one is kept.";
-                        rows.push_back(std::move(look));
-                        rows.push_back(std::move(fresh));
-                    }
-                    else
-                        rows.push_back(std::move(look));
-                    Row hostRow = action("Host a game", [] { toast(net::host().substr(3), true, 5.0f); });
-                    hostRow.help = "Starts a game others can join. Your code appears here in a few seconds; send it to your friends.";
-                    rows.push_back(std::move(hostRow));
-                    Row code = info("Friend's code", g_netCode.empty() ? "type or paste it" : g_netCode);
-                    code.kind = Row::Adjust;
-                    code.tapApply = false;
-                    // controller: Left / Right change the last letter, Enter starts the next one (the keyboard types it)
-                    code.left = [] { netCodeStep(-1); };
-                    code.right = [] { netCodeStep(+1); };
-                    code.enter = [] { if (g_netCode.size() < 11) g_netCode += g_netCode.size() == 5 ? "-A" : "A"; };
-                    code.help = "Type the code your friend sent (letters and numbers, like ABCDE-FGH23). Backspace deletes. With a controller: Left / Right pick the letter, Cross adds the next one.";
-                    rows.push_back(std::move(code));
-                    rows.push_back(action("Paste code", [] {
-                        const char *t = ImGui::GetClipboardText();
-                        g_netCode.clear();
-                        for (const char *c = t ? t : ""; *c && g_netCode.size() < 11; ++c)
-                            if (std::isalnum((unsigned char)*c))
-                            {
-                                if (g_netCode.size() == 5)
-                                    g_netCode += '-';
-                                g_netCode += (char)std::toupper((unsigned char)*c);
-                            }
-                    }));
-                    Row join = action("Join with this code", [] {
-                        const std::string r = net::joinCode(g_netCode);
-                        toast(r.rfind("ok", 0) == 0 ? "Joining..." : r.substr(6), true, 5.0f);
-                    });
-                    rows.push_back(std::move(join));
-                    Row local = action("Join a game on my network", [] { net::joinLocal(); toast("Looking for a game on your network...", true, 4.0f); });
-                    local.help = "For friends in the same house: finds their game without a code.";
-                    rows.push_back(std::move(local));
-                }
-                else
-                {
-                    // a short word on the row; the whole sentence in the description panel
-                    const bool noInternet = st.note.find("router") != std::string::npos && st.code.empty() && st.note.find("opening") == std::string::npos;
-                    Row status = info("Status", st.joined && !st.hosting ? "connected"
-                                                : st.hosting ? (!st.code.empty() ? "open to friends" : noInternet ? "your network only" : "opening the router...")
-                                                             : "looking for the game...");
-                    status.help = st.note;
-                    rows.push_back(std::move(status));
-                    if (st.hosting)
-                    {
-                        rows.push_back(info("Your code", st.code.empty() ? "getting it..." : st.code));
-                        if (!st.code.empty())
-                        {
-                            const std::string c = st.code;
-                            rows.push_back(action("Copy code", [c] { ImGui::SetClipboardText(c.c_str()); toast("Code copied", true); }));
-                        }
-                    }
-                    rows.push_back(info("Players", std::to_string(st.others + (st.joined || st.hosting ? 1 : 0)) + " of 8"));
-                    rows.push_back(action(st.hosting ? "End the game" : "Leave the game", [] { net::leave(); }));
-                }
-                // [sa] the co-op mods (sa_coopmods.h) live in Add-ons > Mods (sa_menu_tabs.cpp coopModRows): one row here leads there
-                {
-                    std::string on;
-                    for (int m = 0; m < coopmods::kModCount; ++m)
-                        if (st.running && st.joined && !st.hosting ? coopmods::on(m, m == coopmods::kEmotes && coopmods::local(m)) : coopmods::local(m))
-                            on += std::string(on.empty() ? "" : ", ") + coopmods::name(m);
-                    Row r = sub("Co-op mods", Lv::Mods, menu::kModsHome);
-                    r.value = on.empty() ? "all off" : on;
-                    r.help = "Emotes, CJ Trash Talk and Wingman: their switches are in Add-ons > Mods. When you host, your switches count for everyone in the game.";
-                    rows.push_back(std::move(r));
-                }
-                break;
-            }
             case Lv::Coop: // [sa] two-player mode: start / end without the red marker, the controller mode (sa_coop.h)
             {
                 rows.push_back(info("Pads", coop::padsText()));
@@ -883,8 +715,8 @@
                 Row o = number("Panel opacity", opacity, 5, 40, 100);
                 o.value += " %";
                 auto oL = o.left, oR = o.right;
-                o.left = [oL] { oL(); g_panelAlpha = static_cast<float>(opacity) / 100.0f; };
-                o.right = [oR] { oR(); g_panelAlpha = static_cast<float>(opacity) / 100.0f; };
+                o.left = [oL] { oL(); ui::tabmenu::setAlpha(static_cast<float>(opacity) / 100.0f); };
+                o.right = [oR] { oR(); ui::tabmenu::setAlpha(static_cast<float>(opacity) / 100.0f); };
                 rows.push_back(std::move(o));
                 Row z; // the one size of every menu (ui.scale)
                 z.kind = Row::Adjust;
@@ -895,6 +727,20 @@
                 z.enter = z.right;
                 rows.insert(rows.begin() + 1, std::move(z));
                 rows.push_back(action("Close the menu", [] { closeMenu(); }));
+                // [sa] leaving the game with a pad: the chord opens this menu, F2's Session row was three pages away (player report 0.1.2)
+                if (sa_env::defaultOn("SA_F5_QUIT"))
+                {
+                    const bool launcher = platform::exitKind() == platform::ExitKind::Launcher;
+                    rows.push_back(action(launcher ? "Exit to launcher" : "Quit the game", [launcher] {
+                        closeMenu();
+                        ui::askcard::Ask ask;
+                        ask.title = launcher ? TR_NOOP("Exit to launcher") : TR_NOOP("Quit the game");
+                        ask.text = TR_NOOP("Progress since your last save is lost.");
+                        ask.yes = launcher ? TR_NOOP("Exit") : TR_NOOP("Quit"), ask.no = TR_NOOP("No");
+                        ask.onYes = [] { platform::exitGame("F5 menu"); };
+                        ui::askcard::showCard(std::move(ask));
+                    }));
+                }
                 break;
             }
             }
@@ -932,987 +778,147 @@
         {
             if (!r.help.empty())
                 return r.help;
-            if (const ui::unified::Entry *e = ui::unified::findEntry(g_nav.tab(), r.label); e && !e->help.empty())
+            if (const ui::unified::Entry *e = ui::unified::findEntry(g_nav.tab(), gt::plainText(r.label)); e && !e->help.empty())
                 return e->help;
             return rowHelp(lv, r);
         }
-        // the unified menu's description panel replaces the help card beside the page; the in-page help line stays where the panel is not shown
-        bool descriptionPanelShown()
+        // what the shared window (ui/tab_menu.h) shows
+        class TrainerPages final : public ui::tabmenu::Model
         {
-            return ui::unified::plan(ui::theme::bodySize(1.0f), ui::touchmenu::touchMode(), g_nav.railFocus()).showHelp;
-        }
+        public:
+            Status status; // this frame's
 
-        // [sa] Cascading pages (ui::unified::cascadeMenus): the stack's pages side by side right of the rail, one column each, like a
-        // desktop menu's submenus. `first`: the first column in view (when they do not all fit, the deepest stay), `step`: one
-        // column's width with the gap. Off on touch, the narrow layout and the bottom sheet (one page at a time, as before).
-        struct Cascade
-        {
-            bool on = false;
-            int first = 0;
-            float step = 0.0f;
-        };
-        Cascade cascade()
-        {
-            Cascade c;
-            const bool touch = ui::touchmenu::touchMode();
-            if (!ui::unified::cascadeMenus(touch))
-                return c;
-            const float fs = ui::theme::metrics().body;
-            const ui::unified::Plan pl = ui::unified::plan(fs, touch, g_nav.railFocus());
-            if (pl.layout == ui::unified::Layout::Narrow || !pl.showRail || pl.pageW <= 0.0f)
-                return c;
-            const ui::theme::Metrics &m = ui::theme::metrics();
-            const float gap = std::round(fs * 0.5f), right = m.x1 - (m.x1 - m.x0) * 0.02f;
-            const int fit = static_cast<int>((right - pl.pageX0 + gap) / (pl.pageW + gap));
-            if (fit < 2) // [sa] a small window (or large text): a page beside would cover this one; one page at a time, as before
-                return c;
-            c.on = true;
-            c.first = std::max(0, static_cast<int>(g_stack.size()) - fit);
-            c.step = pl.pageW + gap;
-            return c;
-        }
-        // [sa] cascading pages: the hover changes what is open only once the mouse rests on a row (or tab) a moment, so a diagonal
-        // path to the page beside, across other rows, does not close it (a desktop menu's submenu delay)
-        struct Dwell
-        {
-            int key = -1;
-            double since = 0.0;
-            bool held(int k, double t)
+            bool isOpen() const override { return g_open; }
+            void close() override { closeMenu(); }
+            void reset() override { resetStack(); }
+            size_t depth() const override { return m_view < g_stack.size() ? m_view + 1 : g_stack.size(); }
+            ui::tabmenu::Cursor &cursor() override { return cur(); }
+            void pop() override { g_stack.pop_back(); }
+            void rows(std::vector<Row> &out) override { buildRows(cur(), out, status); }
+            // [sa fork] cascading pages (ui/tab_menu.h): every page of the stack stays, one of them can be shown as if it were the last
+            bool cascades() const override { return true; }
+            size_t stackDepth() const override { return g_stack.size(); }
+            void view(size_t d) override { m_view = d; }
+            void pick(const Row &r) override
             {
-                if (key != k)
-                {
-                    key = k;
-                    since = t;
-                }
-                return t - since >= 0.3;
+                const Level before = g_stack.back();
+                listEnter(before, r);
             }
-            void reset() { key = -1; }
-            bool waiting() const { return key >= 0; }
-        };
-        Dwell g_rowDwell, g_railDwell;
-        // the pages the keys work on: the stack without the hover-opened pages at its end
-        size_t activeDepth()
-        {
-            size_t d = g_stack.size();
-            while (d > 1 && g_stack[d - 1].peek)
-                --d;
-            return d;
-        }
-        void dropPeeks()
-        {
-            g_stack.resize(activeDepth());
-        }
-        // [sa] the rows changed under the selection (a teleport adds a "recent" row above): select the same row again, by its label.
-        // Only when the number of rows changed: a hover or a key that moved the selection keeps it.
-        template <class R>
-        void keepSel(Level &l, const std::vector<R> &rows)
-        {
-            if (l.selLabel.empty() || l.rowsSeen < 0 || l.rowsSeen == static_cast<int>(rows.size()) ||
-                (l.sel >= 0 && l.sel < static_cast<int>(rows.size()) && rows[static_cast<size_t>(l.sel)].label == l.selLabel))
-                return;
-            for (size_t i = 0; i < rows.size(); ++i)
-                if (rows[i].label == l.selLabel)
+            void link(const std::string &tab) override { activateTab(tab); }
+            std::string help(const Row &r) override { return helpText(cur(), r); }
+            std::string path() override
+            {
+                std::string crumb;
+                for (size_t i = 1; i < depth(); ++i)
                 {
-                    l.sel = static_cast<int>(i);
+                    if (i > 1u)
+                        crumb += "  \xE2\x80\xBA  "; // U+203A
+                    std::string part = gt::trs(levelTitle(g_stack[i]));
+                    if (g_stack[i].id == Lv::TeleportList && g_stack[i].arg >= 0)
+                    {
+                        const std::vector<std::string> rg = regionNames();
+                        if (g_stack[i].arg < static_cast<int>(rg.size()))
+                            part = gt::tr(rg[static_cast<size_t>(g_stack[i].arg)]);
+                    }
+                    crumb += part;
+                }
+                return crumb;
+            }
+            std::string pageKey() override
+            {
+                return fmt<64>("/%d/%d/%d", static_cast<int>(depth()), static_cast<int>(cur().id), cur().arg);
+            }
+            int chipCount() override
+            {
+                const int k = kind();
+                return k < 0 ? 0 : trainer::chipCount(k);
+            }
+            int chip() override { return currentChip(kind()); }
+            std::string chipName(int i) override { return trainer::chipName(kind(), i); }
+            void chooseChip(int i) override { setChip(kind(), i); }
+            bool chipsLeaveArrows() override { return kind() == PK_Mod; }
+            bool chipsFitPage() override { return kind() == PK_Tune; }
+            int rowAfterChip(const std::vector<Row> &rows) override { return firstRowAfterChip(cur(), rows); }
+            int firstRow() override { return firstItemRow(cur().id); }
+            void placed(const ui::tabmenu::Placed &p) override
+            {
+                const Level &lv = cur();
+                if (m_view < g_stack.size() && m_view + 1 < g_stack.size())
+                    return; // [sa fork] a cascaded column left of the last page: the audit and the garage are about the last one
+                if (g_audit.load())
+                {
+                    std::string d;
+                    for (const Row &q : p.rows)
+                    {
+                        const char kc = q.kind == Row::Sub || q.open ? 'S' : q.kind == Row::Toggle ? 'T' : q.kind == Row::Adjust ? 'A' : q.kind == Row::Info ? 'N' : 'I';
+                        d += std::string(1, kc) + "\t" + gt::plainText(q.label) + "\t" + gt::plainText(q.value) + "\t" + std::to_string(gt::plainText(rowHelp(lv, q)).size()) + "\x1e";
+                    }
+                    g_auditDump = std::move(d);
+                }
+                if (lv.id != Lv::Tuning)
                     return;
-                }
-        }
-        template <class R>
-        void noteSel(Level &l, const std::vector<R> &rows)
-        {
-            l.selLabel = l.sel >= 0 && l.sel < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(l.sel)].label : std::string();
-            l.rowsSeen = static_cast<int>(rows.size());
-        }
-
-        // ---- drawing (own style: slate panel, amber accent, pill switches) ----
-                using ui::theme::rgba; // r, g, b and a clamped to 0..1 as an ImU32 (ui/theme.h; was a file-local rgba())
-
-        // [sa] the panel's geometry, shared by the drawing and the pointer (touch: rows a touch target high, as many as fit)
-        struct PanelGeo
-        {
-            float fs, rowH, pad, w, headH, footH, x0, y0, chipH, bodyH, h, by, helpH;
-            float subH = 0.0f; // [sa] what a two-line row (r.sub) adds to rowH
-            int fit, shown;
-        };
-        PanelGeo panelGeo(const Level &lv, int nRows)
-        {
-            namespace tm = ui::touchmenu;
-            const ImGuiViewport *vp = ImGui::GetMainViewport();
-            const bool touch = tm::touchMode();
-            PanelGeo g;
-            // [uipolish] the shared text size (ui/theme.h: the screen's size, ui.scale), in the safe area
-            const ui::theme::Metrics &m = ui::theme::metrics();
-            const float availW = m.x1 - m.x0, availH = m.y1 - m.y0;
-            g.fs = ui::theme::metrics().body;
-            // [sa] docs/UX_MENUS.md: row height, padding, help lines and width from ui.menu_fit (compact or roomy rows)
-            const ui::menufit::Style fst = ui::menufit::style();
-            const ui::menufit::Sizes fz = ui::menufit::sizes(fst);
-            g.rowH = tm::rowHeight(std::round(g.fs * fz.row));
-            g.subH = std::round(ui::theme::snap(g.fs * 0.78f) * 1.35f);
-            g.pad = std::round(g.fs * fz.pad);
-            g.w = ui::menufit::pageWidth(ui::menufit::trainerNeed().value(), ui::menufit::widthUnit(g.fs), touch, availW);
-            g.headH = std::round(g.fs * fz.head);
-            if (touch)
-                g.headH = std::max(g.headH, std::round(tm::targetSize() + 8.0f));
-            g.footH = std::round(g.fs * fz.foot);
-            // [uipolish2] a help line (two or three lines of text) under the list, as in the settings menu
-            g.helpH = descriptionPanelShown() ? 0.0f : std::round(ui::theme::snap(g.fs * 0.84f) * 1.25f * static_cast<float>(fz.helpLines) + g.fs * 0.9f);
-            g.x0 = m.x0 + availW * 0.025f;
-            { // [sa] the page sits between the rail and the description panel
-                const ui::unified::Plan pl = ui::unified::plan(g.fs, touch, g_nav.railFocus());
-                g.x0 = pl.pageX0;
-                g.w = pl.pageW;
-                if (const Cascade cc = cascade(); cc.on) // [sa] cascading pages: the level's own column
-                    g.x0 += static_cast<float>(lv.col - cc.first) * cc.step;
-            }
-            g.y0 = std::max(m.y0 + availH * (touch ? 0.035f : 0.07f), vp->Pos.y + tm::topInset()); // below the touch top row
-            const ui::menufit::Box sheet = ui::menufit::placeNow(g.fs); // [sa] an upright phone: a bottom sheet under the picture
-            const bool bottom = sheet.place == ui::menufit::Place::Bottom;
-            if (bottom)
-                g.y0 = sheet.y0;
-            g.chipH = chipKindOf(lv) >= 0 ? (touch ? std::round(tm::targetSize() + 6.0f) : std::round(g.fs * 2.0f)) : 0.0f;
-            const float room = (bottom ? sheet.y1 : m.y1 - availH * 0.035f) - g.y0 - g.headH - g.chipH - g.footH - g.helpH - g.pad * 0.5f;
-            g.fit = std::min(visRows(lv), std::max(1, static_cast<int>(room / g.rowH)));
-            g.shown = bottom ? g.fit : std::min(g.fit, std::max(8, nRows)); // the sheet keeps its height
-            g.bodyH = g.rowH * static_cast<float>(g.shown) + g.pad * 0.5f;
-            g.h = g.headH + g.chipH + g.bodyH + g.helpH + g.footH;
-            g.by = g.y0 + g.headH + g.chipH + g.pad * 0.25f;
-            return g;
-        }
-
-        // [sa] phone layout (SA_MENU_ROWS_FIRST, ui/help_card.h): the help well of the highlighted row. A help too long for it shows
-        // the whole sentences that fit and "more"; a tap / click on the well (Tab or Triangle where the page does not use them for
-        // its categories) opens the card with the whole text over the rows. Not with the help panel beside (it has the whole text).
-        ui::helpcard::Block helpBlockOf(const PanelGeo &g, const std::string &help, bool tabKey)
-        {
-            const float hy = g.y0 + g.headH + g.chipH + g.bodyH;
-            const ui::touchmenu::Rect well{g.x0 + g.pad * 0.35f, hy + g.pad * 0.15f, g.x0 + g.w - g.pad * 0.35f, hy + g.helpH - g.pad * 0.15f};
-            const ui::touchmenu::Rect text{g.x0 + g.pad, hy + g.fs * 0.45f, g.x0 + g.w - g.pad, hy + g.helpH - g.fs * 0.35f};
-            return ui::helpcard::fitBlock(help, ui::theme::snap(g.fs * 0.84f), g.fs, well, text, g.helpH > 0.0f && ui::menufit::rowsFirstOn(), tabKey);
-        }
-        // the help well of the level's highlighted row (none while the rail has the keys: sel -1)
-        ui::helpcard::Block selHelpBlock(const Level &lv, const std::vector<Row> &rows, const PanelGeo &g)
-        {
-            const bool has = lv.sel >= 0 && lv.sel < static_cast<int>(rows.size());
-            return helpBlockOf(g, has ? helpText(lv, rows[static_cast<size_t>(lv.sel)]) : std::string(), chipKindOf(lv) < 0);
-        }
-        ui::helpcard::Card helpCardOf(const PanelGeo &g, const std::string &help)
-        {
-            const float hy = g.y0 + g.headH + g.chipH + g.bodyH;
-            return ui::helpcard::cardIn({g.x0 + g.pad * 0.35f, g.by, g.x0 + g.w - g.pad * 0.35f, hy + g.helpH - g.pad * 0.15f}, ui::theme::snap(g.fs * 0.84f), g.pad, help);
-        }
-
-        // [sa] a row as the touch rules see it (ui/menu_touch.h)
-        ui::touchmenu::Kind rowKind(const Row &r)
-        {
-            using K = ui::touchmenu::Kind;
-            switch (r.kind)
-            {
-            case Row::Sub: return K::Sub;
-            case Row::Toggle: return r.open ? K::ToggleGo : K::Toggle;
-            case Row::Adjust: return r.enter && r.tapApply ? K::ValueAction : K::Value;
-            case Row::Info: return K::Info;
-            case Row::Item: return r.item >= 0 || r.enter ? K::Action : K::Info;
-            }
-            return K::Info;
-        }
-        // the list's window on the screen and its rows' layout (ui/list_scroll.h, the same helper as the settings menu and the rail)
-        ui::touchmenu::Rect bodyRect(const PanelGeo &g) { return {g.x0, g.by, g.x0 + g.w, g.by + g.rowH * static_cast<float>(g.shown)}; }
-        ui::touchmenu::RowRects rowRectsIn(const Row &r, float ry, float h, const PanelGeo &g, bool sel);
-        float labelX(const Row &r, const PanelGeo &g) { return g.x0 + g.pad + 2.0f + static_cast<float>(r.indent) * g.fs * 1.1f; }
-        // [sa] a name from the player's files (a mod, a script, a place) is shown whole: it wraps where the controls begin (as
-        // laid out for the selected row, so selecting changes no height) and the row grows
-        float labelWidth(const Row &r, const PanelGeo &g)
-        {
-            return std::max(g.fs * 4.0f, rowRectsIn(r, 0.0f, g.rowH, g, true).labelRight - g.fs * 0.3f - labelX(r, g));
-        }
-        float wrapExtra(const std::string &s, float size, float width) // what the wrapped lines after the first add
-        {
-            return std::max(0.0f, std::round(ImGui::GetFont()->CalcTextSizeA(size, 1e9f, width, s.c_str()).y - size));
-        }
-        float nameExtra(const Row &r, const PanelGeo &g) { return r.longName ? wrapExtra(r.label, g.fs, labelWidth(r, g)) : 0.0f; }
-        float subExtra(const Row &r, const PanelGeo &g)
-        {
-            return r.wholeSub && !r.sub.empty() ? wrapExtra(r.sub, ui::theme::snap(g.fs * 0.82f), labelWidth(r, g)) : 0.0f;
-        }
-        float rowHt(const Row &r, const PanelGeo &g) { return g.rowH + (r.sub.empty() ? 0.0f : g.subH) + nameExtra(r, g) + subExtra(r, g); }
-        const ui::list::Layout &rowLayout(const PanelGeo &g, const std::vector<Row> &rows)
-        {
-            static ui::list::Layout l;
-            bool tall = false;
-            for (const Row &r : rows)
-                tall = tall || rowHt(r, g) != g.rowH;
-            if (!tall)
-            {
-                l.uniform(static_cast<int>(rows.size()), g.rowH);
-                return l;
-            }
-            l.clear();
-            for (const Row &r : rows)
-                l.add(rowHt(r, g));
-            return l;
-        }
-        ui::touchmenu::RowRects rowRectsIn(const Row &r, float ry, float h, const PanelGeo &g, bool sel)
-        {
-            namespace tm = ui::touchmenu;
-            const bool touch = tm::touchMode();
-            const tm::Kind k = rowKind(r);
-            ImFont *font = ImGui::GetFont();
-            float vw = 0.0f;
-            if (!r.value.empty())
-                vw = font->CalcTextSizeA(ui::theme::snap(k == tm::Kind::Value || k == tm::Kind::ValueAction ? g.fs : g.fs * 0.84f), 1e9f, 0.0f, r.value.c_str()).x;
-            if (k == tm::Kind::Value || k == tm::Kind::ValueAction)
-                vw = std::max(vw, g.fs * 3.0f); // the arrows stay put while the number grows
-            return tm::layoutRow(k, g.x0 + g.pad * 0.35f, ry, g.x0 + g.w - g.pad * 1.0f, ry + h - 2.0f, g.fs, tm::targetSize(), vw, touch || sel,
-                                 touch && sel && (k == tm::Kind::Action || k == tm::Kind::ValueAction));
-        }
-        ui::touchmenu::RowRects rowRects(const Row &r, float ry, const PanelGeo &g, bool sel) { return rowRectsIn(r, ry, rowHt(r, g), g, sel); }
-
-        // [sa] docs/UX_MENUS.md: the page's content width for the fitted panel (ui.menu_fit): the widest row with its controls at the
-        // size it is drawn, and the header's title with its buttons; kept per page (ui::menufit::Need)
-        void noteNeed(const std::vector<Row> &rows, const Level &lv, bool begin = true)
-        {
-            ui::menufit::Need &need = ui::menufit::trainerNeed();
-            // [sa] cascading pages: one width for every column of the tab (the widest page seen), so hovering does not make the columns jump
-            if (begin)
-                need.begin(ui::unified::cascadeMenus(ui::touchmenu::touchMode()) ? g_nav.tab() + "/cascade"
-                                        : g_nav.tab() + fmt<64>("/%d/%d/%d", static_cast<int>(g_stack.size()), static_cast<int>(lv.id), lv.arg));
-            PanelGeo g = panelGeo(lv, static_cast<int>(rows.size()));
-            g.x0 = 0.0f;
-            g.w = 100000.0f; // the controls sit at the right: their room is what is left of the label
-            ImFont *font = ImGui::GetFont();
-            for (const Row &r : rows)
-            {
-                const ui::touchmenu::RowRects rr = rowRects(r, 0.0f, g, true);
-                const float controls = g.w - (rr.labelRight - g.fs * 0.3f);
-                need.add(g.pad + 2.0f + font->CalcTextSizeA(g.fs, 1e9f, 0.0f, r.label.c_str()).x + controls + g.fs * 0.3f);
-            }
-            if (chipKindOf(lv) == PK_Tune) // [sa] the garage's few chips fit in the page (the long lists' chips scroll sideways)
-            {
-                const float cfs = ui::theme::snap(g.fs * 0.84f);
-                float cw = g.pad * 2.0f;
-                for (int c = 0; c < chipCount(PK_Tune); ++c)
-                    cw += std::max(font->CalcTextSizeA(cfs, 1e9f, 0.0f, chipName(PK_Tune, c).c_str()).x + g.fs * 0.9f,
-                                    ui::touchmenu::touchMode() ? ui::touchmenu::targetSize() : 0.0f) + g.fs * 0.35f;
-                need.add(cw);
-            }
-            if (ui::menufit::fitFullOn()) // [sa] ui_audit 2026-11-29: the footer's hints on one line beside the counter (desktop garage lost "Backspace back")
-            {
-                const int kind = chipKindOf(lv);
-                const float sm = ui::theme::snap(g.fs * 0.84f);
-                const float hints = ui::prompts::rowWidth(ui::prompts::items(kind == PK_Mod ? ui::prompts::modsTabFooter() : ui::prompts::trainerFooter(kind >= 0)), sm);
-                const std::string cnt = std::to_string(rows.size()) + " / " + std::to_string(rows.size());
-                if (hints > 0.0f)
-                    need.add(g.pad * 2.0f + hints + g.fs + font->CalcTextSizeA(sm, 1e9f, 0.0f, cnt.c_str()).x + sm * 0.5f);
-            }
-            const int ti = ui::unified::tabIndex(g_nav.tab());
-            std::string title = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].title : "TRAINER";
-            for (char &c : title)
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            need.add(font->CalcTextSizeA(ui::theme::snap(g.fs * 1.3f), 1e9f, 0.0f, title.c_str()).x + g.headH * 4.0f + g.fs * 1.4f);
-        }
-
-        void drawPanel(const std::vector<Row> &rows, const Level &lv, int total, bool pageOnly)
-        {
-            namespace tm = ui::touchmenu;
-            (void)pageOnly;
-            ImDrawList *dl = ImGui::GetForegroundDrawList();
-            ImFont *font = ImGui::GetFont();
-            const PanelGeo g = panelGeo(lv, static_cast<int>(rows.size()));
-            const float fs = g.fs, rowH = g.rowH, pad = g.pad, w = g.w, headH = g.headH, x0 = g.x0, y0 = g.y0;
-            const int shown = g.shown;
-            const float bodyH = g.bodyH;
-            // category chips (vehicle / ped / weapon lists)
-            const int kind = chipKindOf(lv);
-            const int chip = kind >= 0 ? currentChip(kind) : 0;
-            const float chipH = g.chipH;
-            const float extraH = chipH;
-            const float h = g.h;
-            const float a = g_panelAlpha;
-            // [uipolish] the shared look (ui/theme.h): the same panel, header, rows and help as the settings menu
-            const ui::theme::Palette &P = ui::theme::palette();
-            const ImU32 amber = P.accent, ink = P.onAccent, text = P.text, dim = P.dim;
-            const float sm = ui::theme::snap(fs * 0.84f), tfs = ui::theme::snap(fs * 1.3f);
-            auto tyOf = [&](float cy, float size) { return cy - (font->GetFontBaked(size)->Ascent - size * 0.36f); };
-
-            ui::theme::panel(dl, x0, y0, x0 + w, y0 + h, headH, std::max(0.4f, a + 0.06f));
-            // header: back / close buttons, title, breadcrumb below
-            tm::Rect backR, closeR;
-            tm::headerButtons(x0, y0, x0 + w, headH - 3.0f, lv.col > 0 || narrowToRail(), amber, backR, closeR);
-            const float hx = backR.empty() ? x0 + pad : backR.x1 + fs * 0.45f, hr = tm::headerTextRight(closeR) - fs * 0.35f;
-            const float titleCy = y0 + headH * 0.36f, crumbCy = y0 + headH * 0.72f;
-            std::string headTitle = "TRAINER";
-            {
-                const int ti = ui::unified::tabIndex(g_nav.tab());
-                if (ti >= 0)
-                    headTitle = ui::unified::tabs()[static_cast<size_t>(ti)].title;
-                for (char &c : headTitle)
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            }
-            ui::theme::bold(dl, tfs, hx, tyOf(titleCy, tfs), amber, headTitle.c_str());
-            std::string crumb;
-            const size_t crumbEnd = std::min(g_stack.size(), static_cast<size_t>(lv.col) + 1); // [sa] a cascaded column: the path to it
-            if (crumbEnd <= 1)
-            {
-                const int ti = ui::unified::tabIndex(g_nav.tab());
-                crumb = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].group : "";
-            }
-            for (size_t i = 1; i < crumbEnd; ++i)
-            {
-                if (i > 1u)
-                    crumb += "  \xE2\x80\xBA  "; // U+203A
-                crumb += levelTitle(g_stack[i]);
-                if (g_stack[i].id == Lv::TeleportList && g_stack[i].arg >= 0)
-                {
-                    const std::vector<std::string> rg = regionNames();
-                    if (g_stack[i].arg < static_cast<int>(rg.size()))
-                        crumb = crumb.substr(0, crumb.size() - std::strlen(levelTitle(g_stack[i]))) + rg[static_cast<size_t>(g_stack[i].arg)];
-                }
-            }
-            {
-                // the end of a long breadcrumb (the page you are on) stays in view
-                const float cw = font->CalcTextSizeA(sm, 1e9f, 0.0f, crumb.c_str()).x;
-                dl->PushClipRect(ImVec2(hx, y0), ImVec2(hr, y0 + headH), true);
-                dl->AddText(font, sm, ImVec2(std::min(hx, hr - cw), tyOf(crumbCy, sm)), text, crumb.c_str());
-                dl->PopClipRect();
+                // the orbit camera puts the car in the middle of what the panel leaves free
+                const ui::menufit::Screen ps = ui::menufit::screenNow();
+                tuning::setFrameShift(ui::menufit::freeCentreNdc(ui::menufit::placeNow(p.fs), p.x0 + p.w, ps.picX0, ps.picX1));
+                vehicle::drawBelow(lv.arg, p.x0, p.y0 + p.h + p.fs * 0.5f, p.w, p.fs, p.alpha); // [sa] the paint page's colour grid, under the panel
             }
 
-            if (kind >= 0) // [sa] the chips' hits are cleared once per frame (drawShell): with cascading pages the page with chips may not be the last column
-            {
-                g_chipHits.clear();
-                g_chipRegion = {};
-                // chips: All, then the categories; scrolled so the chosen one is visible
-                float &scrollX = g_chipOff;
-                const float cfs = sm, chH = std::max(fs * 1.5f, chipH - fs * 0.5f), cgap = fs * 0.35f, innerW = w - pad * 2.0f;
-                const int nChips = chipCount(kind);
-                std::vector<float> cx(static_cast<size_t>(nChips) + 1, 0.0f), cw(static_cast<size_t>(nChips), 0.0f);
-                float run = 0.0f;
-                for (int c = 0; c < nChips; ++c)
-                {
-                    cw[static_cast<size_t>(c)] = std::max(font->CalcTextSizeA(cfs, 1e9f, 0.0f, chipName(kind, c).c_str()).x + fs * 0.9f,
-                                                          tm::touchMode() ? tm::targetSize() : 0.0f);
-                    cx[static_cast<size_t>(c)] = run;
-                    run += cw[static_cast<size_t>(c)] + cgap;
-                }
-                const float total = run - cgap;
-                const float selL = cx[static_cast<size_t>(chip)], selR = selL + cw[static_cast<size_t>(chip)];
-                g_chipContentW = total;
-                g_chipViewW = innerW;
-                g_chipRegion = {x0, y0 + headH, x0 + w, y0 + headH + chipH}; // a drag that begins here scrolls the chips sideways
-                if (chip != g_chipLast) // the chosen chip comes into view when it changes; a drag scrolls freely
-                {
-                    g_chipLast = chip;
-                    ui::list::ensureVisibleX(selL, selR, total, innerW, scrollX);
-                }
-                scrollX = std::clamp(scrollX, 0.0f, std::max(0.0f, total - innerW));
-                const float cy = y0 + headH + (chipH - chH) * 0.5f + 1.0f;
-                dl->PushClipRect(ImVec2(x0 + pad, y0 + headH), ImVec2(x0 + w - pad, y0 + headH + chipH), true);
-                for (int c = 0; c < nChips; ++c)
-                {
-                    const float l = x0 + pad + cx[static_cast<size_t>(c)] - scrollX, r2 = l + cw[static_cast<size_t>(c)];
-                    if (r2 < x0 + pad || l > x0 + w - pad)
-                        continue;
-                    g_chipHits.push_back({tm::Rect{std::max(l, x0 + pad), y0 + headH, std::min(r2, x0 + w - pad), y0 + headH + chipH}, c});
-                    const bool on = c == chip;
-                    if (on)
-                        dl->AddRectFilled(ImVec2(l, cy), ImVec2(r2, cy + chH), amber, chH * 0.5f);
-                    else
-                    {
-                        dl->AddRectFilled(ImVec2(l, cy), ImVec2(r2, cy + chH), P.control, chH * 0.5f);
-                    }
-                    const float tw = font->CalcTextSizeA(cfs, 1e9f, 0.0f, chipName(kind, c).c_str()).x;
-                    dl->AddText(font, cfs, ImVec2(l + (r2 - l - tw) * 0.5f, tyOf(cy + chH * 0.5f, cfs)), on ? ink : text,
-                                chipName(kind, c).c_str());
-                }
-                dl->PopClipRect();
-                if (scrollX > 0.5f) // more chips off the left / right edge
-                    dl->AddText(font, fs, ImVec2(x0 + 3.0f, cy + (chH - fs) * 0.5f), amber, "<");
-                if (scrollX < total - innerW - 0.5f)
-                    dl->AddText(font, fs, ImVec2(x0 + w - fs * 0.7f, cy + (chH - fs) * 0.5f), amber, ">");
-            }
+        private:
+            size_t m_view = kTop; // [sa fork] view()
+            Level &cur() const { return m_view < g_stack.size() ? g_stack[m_view] : g_stack.back(); }
+            int kind() const { return chipKindOf(cur()); }
+        } g_pages;
 
-            // rows
-            const float by = g.by;
-            float scrollPx = lv.scroll;
-            const ui::list::ListView lview(bodyRect(g), rowLayout(g, rows), scrollPx);
-            int vFirst = 0, vLast = -1;
-            lview.visible(vFirst, vLast);
-            const int top = lview.firstIndex();
-            dl->PushClipRect(ImVec2(x0, by), ImVec2(x0 + w, by + rowH * static_cast<float>(shown)), true); // rows slide under the edges
-            for (int idx = vFirst; idx <= vLast && idx >= 0; ++idx)
-            {
-                const Row &r = rows[static_cast<size_t>(idx)];
-                const float ry = lview.itemTop(idx);
-                const bool sel = idx == lv.sel;
-                const float rx1 = x0 + w - pad * 0.6f;
-                const float rh = rowHt(r, g); // [sa] a two-line row (the Mods tab) is taller
-                if (sel)
-                    ui::theme::selected(dl, x0 + pad * 0.35f, ry, rx1, ry + rh - 2.0f);
-                else if (idx + 1 < static_cast<int>(rows.size()) && idx + 1 != lv.sel)
-                    ui::theme::separator(dl, x0 + pad, rx1 - pad * 0.3f, ry + rh - 1.0f);
-                const float ty = tyOf(ry + (rowH - 2.0f) * 0.5f, fs);
-                if (r.stripe >= 0) // the state colour on the row's left edge
-                {
-                    const ImU32 sc = r.stripe == 1 ? P.accent : r.stripe == 2 ? P.green : r.stripe == 3 ? P.gold : r.stripe == 4 ? P.red : r.stripe == 5 ? rgba(110, 160, 235) : r.stripe == 6 ? rgba(170, 140, 230) : P.faint;
-                    const float sx = x0 + pad * 0.35f + 1.0f;
-                    dl->AddRectFilled(ImVec2(sx, ry + 3.0f), ImVec2(sx + std::max(3.0f, fs * 0.2f), ry + rh - 5.0f), sc);
-                }
-                // right side: switch / arrows and value / chevron / Go (ui/menu_touch.h, shared with the settings menu)
-                const tm::RowRects rr = rowRects(r, ry, g, sel);
-                tm::drawControls(rr, rowKind(r), r.value.c_str(), r.on, sel, false, amber, text, fs);
-                const float right = rr.labelRight - fs * 0.3f;
-                const float lx = x0 + pad + 2.0f + static_cast<float>(r.indent) * fs * 1.1f;
-                // the label: a name from the player's files wraps, a menu word ends where the controls begin
-                const ImU32 labelCol = r.kind == Row::Info ? dim : (sel ? P.textSel : text);
-                const float extra = nameExtra(r, g);
-                if (r.longName)
-                    dl->AddText(font, fs, ImVec2(lx, ty), labelCol, r.label.c_str(), nullptr, labelWidth(r, g));
-                else
-                    ui::theme::text(dl, fs, lx, ty, std::max(x0 + pad + 20.0f, right), labelCol, r.label);
-                if (!r.sub.empty())
-                {
-                    // the second line: status marks at its end (pills), the category / description line cut with "..." before them
-                    const float sfs = ui::theme::snap(fs * 0.82f), sty = tyOf(ry + extra + rowH - 2.0f + g.subH * 0.5f - fs * 0.05f, sfs);
-                    float mx = std::min(rx1 - pad * 0.9f, rr.labelRight); // left of the switch / value
-                    for (size_t mi = r.marks.size(); mi-- > 0;)
-                    {
-                        const world::Row::Mark &mk = r.marks[mi];
-                        const ImU32 mc = mk.tone == 1 ? P.accent : mk.tone == 2 ? P.green : mk.tone == 3 ? P.gold : mk.tone == 4 ? P.red : mk.tone == 5 ? rgba(110, 160, 235) : mk.tone == 6 ? rgba(170, 140, 230) : P.faint;
-                        const float mfs = ui::theme::snap(fs * 0.66f);
-                        const std::string mt = mk.text.size() > 18 ? mk.text.substr(0, 17) + "." : mk.text;
-                        const float tw = font->CalcTextSizeA(mfs, 1e9f, 0.0f, mt.c_str()).x, bw = tw + mfs * 0.9f, bh = mfs * 1.35f;
-                        if (mx - bw < lx + fs * 6.0f)
-                            break; // no room: the rest of the marks are in the description panel
-                        const float bcy = ry + extra + rowH - 2.0f + g.subH * 0.5f - fs * 0.05f;
-                        dl->AddRectFilled(ImVec2(mx - bw, bcy - bh * 0.5f), ImVec2(mx, bcy + bh * 0.5f), ui::theme::withAlpha(mc, 0.22f), bh * 0.5f);
-                        dl->AddText(font, mfs, ImVec2(mx - bw + mfs * 0.45f, tyOf(bcy, mfs)), mc, mt.c_str());
-                        mx -= bw + mfs * 0.4f;
-                    }
-                    // a description is cut with "..." on purpose (the whole text is in the description panel); names are not
-                    if (r.wholeSub)
-                        dl->AddText(font, sfs, ImVec2(lx, sty), dim, r.sub.c_str(), nullptr, labelWidth(r, g));
-                    else
-                    {
-                        const std::string subCut = ui::theme::ellipsize(r.sub, sfs, std::max(20.0f, mx - fs * 0.3f - lx));
-                        dl->AddText(font, sfs, ImVec2(lx, sty), dim, subCut.c_str());
-                    }
-                }
-            }
-            dl->PopClipRect();
-            if (rows.empty())
-                dl->AddText(font, fs, ImVec2(x0 + pad, by + rowH * 0.2f), dim, "nothing here");
-            {
-                const ImGuiViewport *vp = ImGui::GetMainViewport();
-                const float W = std::max(1.0f, vp->Size.x), H = std::max(1.0f, vp->Size.y);
-                g_panelInfo = fmt<256>(" sel=%d", lv.sel) + fmt<256>(" touch=%d n=%d shown=%d top=%d x0=%.4f w=%.4f by=%.4f rowh=%.4f head=%.4f,%.4f", tm::touchMode() ? 1 : 0,
-                                  static_cast<int>(rows.size()), shown, top, (x0 - vp->Pos.x) / W, w / W, (by - vp->Pos.y) / H, rowH / H,
-                                  (y0 - vp->Pos.y) / H, headH / H);
-                {
-                    const ui::menufit::Box pb = ui::menufit::placeNow(fs); // [sa] docs/UX_MENUS.md: where the page went (tools/menu_ux_live.py)
-                    const ui::menufit::Screen ps = ui::menufit::screenNow();
-                    g_panelInfo += fmt<256>(" place=%s fs=%.1f y0=%.4f pic1=%.4f fit=%d", ui::menufit::placeName(pb.place), fs, (y0 - vp->Pos.y) / H,
-                                            (ps.picY1 - vp->Pos.y) / H, static_cast<int>(ui::menufit::style()));
-                    if (lv.id == Lv::Tuning) // the orbit camera puts the car in the middle of what the panel leaves free
-                        tuning::setFrameShift(ui::menufit::freeCentreNdc(pb, x0 + w, ps.picX0, ps.picX1));
-                }
-                if (lv.sel >= vFirst && lv.sel <= vLast && lv.sel < static_cast<int>(rows.size()))
-                {
-                    const Row &r = rows[static_cast<size_t>(lv.sel)];
-                    const tm::RowRects rr = rowRects(r, lview.itemTop(lv.sel), g, true);
-                    auto cx = [&](const tm::Rect &q) { return q.empty() ? -1.0f : (q.cx() - vp->Pos.x) / W; };
-                    g_panelInfo += fmt<256>(" sel_y=%.4f left=%.4f right=%.4f switch=%.4f go=%.4f label=%.4f on=%d value=%s row=%s|",
-                                       (rr.row.cy() - vp->Pos.y) / H, cx(rr.left), cx(rr.right), cx(rr.sw), cx(rr.go), (x0 + pad * 2.0f - vp->Pos.x) / W,
-                                       r.on ? 1 : 0, r.value.empty() ? "-" : r.value.c_str(), r.label.c_str());
-                }
-                {
-                    // [sa] the help well (ui/help_card.h): cut or whole, the card open, its place (tests tap it)
-                    const ui::helpcard::Block hb = selHelpBlock(lv, rows, g);
-                    g_panelInfo += fmt<256>(" helpcut=%d helpcard=%d helpwell=%.4f,%.4f,%.4f,%.4f", hb.cut ? 1 : 0, g_helpCard.open && hb.cut ? 1 : 0,
-                                            (hb.well.x0 - vp->Pos.x) / W, (hb.well.y0 - vp->Pos.y) / H, (hb.well.x1 - vp->Pos.x) / W, (hb.well.y1 - vp->Pos.y) / H);
-                }
-                std::string vis = " |rows|"; // the visible rows' labels, last (they hold spaces)
-                for (int i = std::max(0, vFirst); i <= vLast && i < static_cast<int>(rows.size()); ++i)
-                    vis += rows[static_cast<size_t>(i)].label + "|";
-                g_panelInfo += vis;
-            }
-            // scroll thumb
-            {
-                float tf = 0.0f, ts = 0.0f, tt = 0.0f;
-                lview.thumb(tf, ts, tt);
-                ui::theme::scrollbar(dl, x0 + w - pad * 0.25f, by + pad * 0.1f, by + bodyH - pad * 0.6f, tf, ts, tt);
-            }
-            // [uipolish2] the help line for the highlighted row, in a well of its own (as in the settings menu)
-            const float hy = y0 + headH + extraH + bodyH;
-            std::string helpLine, helpTitle;
-            if (lv.sel >= 0 && lv.sel < static_cast<int>(rows.size()))
-            {
-                const Row &hr2 = rows[static_cast<size_t>(lv.sel)];
-                helpLine = helpText(lv, hr2);
-                helpTitle = hr2.label;
-            }
-            const ui::helpcard::Block hblk = helpBlockOf(g, helpLine, kind < 0); // [sa] cut: "more" and the card (ui/help_card.h)
-            if (g.helpH > 0.0f)
-            {
-                dl->AddRectFilled(ImVec2(x0 + pad * 0.35f, hy + pad * 0.15f), ImVec2(x0 + w - pad * 0.35f, hy + g.helpH - pad * 0.15f),
-                                  ui::theme::withAlpha(P.surface, 0.9f), fs * 0.3f);
-                ui::helpcard::drawBlock(dl, hblk, sm, P.help);
-            }
-            if (g_helpCard.open && hblk.cut && g_helpCard.of == helpLine) // [sa] the card over the rows: the row's name, the whole help
-                ui::helpcard::drawCard(dl, helpCardOf(g, helpLine), g_helpCard, sm, pad, fs, helpTitle, helpLine);
-            g_panelHelp = helpLine;
-            if (g_audit.load())
-            {
-                std::string d;
-                for (const Row &q : rows)
-                {
-                    const char kc = q.kind == Row::Sub || q.open ? 'S' : q.kind == Row::Toggle ? 'T' : q.kind == Row::Adjust ? 'A' : q.kind == Row::Info ? 'N' : 'I';
-                    d += std::string(1, kc) + "\t" + q.label + "\t" + q.value + "\t" + std::to_string(rowHelp(lv, q).size()) + "\x1e";
-                }
-                g_auditDump = std::move(d);
-            }
-            // and the longer card beside (below) the panel: the row's whole name, the text, the page it is on
-            // footer: key hints and the page counter
-            const float fy = y0 + headH + extraH + bodyH + g.helpH;
-            if (lv.id == Lv::Tuning) // [sa] the paint page's colour grid, under the panel
-                vehicle::drawBelow(lv.arg, x0, y0 + h + fs * 0.5f, w, fs, a);
-            ui::theme::separator(dl, x0 + pad, x0 + w - pad, fy);
-            // [sa] the button prompts of the device in use (ui/prompts.h): circled symbols on a pad, key caps, tap wording on touch
-            const std::vector<ui::prompts::Item> hintItems = ui::prompts::items(kind == PK_Mod ? ui::prompts::modsTabFooter() : ui::prompts::trainerFooter(kind >= 0));
-            char cnt[32];
-            const int off = total > 0 ? firstItemRow(lv.id) : 0; // the Model id / Ammo (and Ammo set) rows are not list entries
-            std::snprintf(cnt, sizeof cnt, "%d / %d", total - off > 0 ? std::max(0, lv.sel + 1 - off) : 0, total - off);
-            const float fcy = fy + g.footH * 0.5f;
-            const ImVec2 cs = font->CalcTextSizeA(sm, 1e9f, 0.0f, cnt);
-            // [sa] ui_audit 2026-11-29: too long for one line: down to 80 % before the last hint is left out
-            const float hsz = ui::menufit::fitFullOn() ? ui::prompts::fitSize(hintItems, sm, w - pad * 2.0f - cs.x - fs) : sm;
-            ui::prompts::draw(dl, x0 + pad, fcy, x0 + w - pad - cs.x - fs, hsz, hintItems, dim, 1);
-            dl->AddText(font, sm, ImVec2(x0 + w - pad - cs.x, tyOf(fcy, sm)), P.accentHi, cnt);
-        }
-
-        // ---- [sa] the unified menu's shell: rail, description panel ----
-        ui::unified::Widget widgetOf(const Row &r)
+        // [sa] "Choose another key" (sa_modkeymap.h): while it waits, this frame's keys and pad buttons belong to it, and the menu sees none of them (also the
+        // frame after, so a key still held does not turn into a press for the menu). A tap on another row, the menu closing or a page change cancels it.
+        void captureGlue()
         {
-            using W = ui::unified::Widget;
-            switch (r.kind)
-            {
-            case Row::Sub: return W::Page;
-            case Row::Toggle: return W::Toggle;
-            case Row::Adjust: return W::Value;
-            case Row::Info: return W::Info;
-            case Row::Item: return r.item >= 0 ? W::List : W::Action;
-            }
-            return W::Action;
-        }
-        std::vector<ui::prompts::Item> keyHints() { return ui::prompts::items(ui::prompts::trainerKeys(platform::keyName(settings::value("controls.trainer_key")))); }
-        struct Shell
-        {
-            ui::unified::Plan plan;
-            ui::unified::RailGeo rail;
-            PanelGeo page;
-            std::string info;
-        };
-        Shell shellGeo(const Level &lv, int n)
-        {
-            Shell s;
-            s.page = panelGeo(lv, n);
-            s.plan = ui::unified::plan(s.page.fs, ui::touchmenu::touchMode(), g_nav.railFocus());
-            const std::vector<int> vis = ui::unified::visibleTabs();
-            int selVis = 0;
-            for (size_t i = 0; i < vis.size(); ++i)
-                if (ui::unified::tabs()[static_cast<size_t>(vis[i])].id == g_nav.tab())
-                    selVis = static_cast<int>(i);
-            s.rail = ui::unified::railGeo(s.plan, s.page.y0, s.page.h, s.page.fs, g_railOff);
-            if (g_nav.tab() != g_railTab || s.page.fs != g_railFs) // another tab, or a new Menu size: the tab comes into view
-            {
-                g_railTab = g_nav.tab();
-                g_railFs = s.page.fs;
-                ui::unified::railFollow(s.rail, selVis);
-            }
-            g_railOff = s.rail.off; // clamped (and followed)
-            return s;
-        }
-        // the three panels: rail (left), page (drawPanel, middle), description (right). `shown`: the level drawn (its selection hidden
-        // while the rail has the keys).
-        // [sa] cascading pages: the rows of the stack's pages left of the last one (`rows` is the last one's), from the first column in view
-        std::vector<std::vector<Row>> cascadeRows(const Cascade &cc, const Status &s)
-        {
-            std::vector<std::vector<Row>> out;
-            for (int c = cc.first; cc.on && c + 1 < static_cast<int>(g_stack.size()); ++c)
-            {
-                out.emplace_back();
-                Level &l = g_stack[static_cast<size_t>(c)];
-                buildRows(l, out.back(), s);
-                keepSel(l, out.back());
-                noteSel(l, out.back());
-            }
-            return out;
-        }
-        void drawShell(const std::vector<Row> &rows, const Level &lv, int total, const Status &st)
-        {
-            const Cascade cc = cascade();
-            const std::vector<std::vector<Row>> before = cascadeRows(cc, st);
-            g_chipHits.clear(); // drawPanel fills them for the page that has chips
-            g_chipRegion = {};
-            noteNeed(rows, lv); // [sa] the fitted width, before the plan uses it
-            for (size_t i = 0; i < before.size(); ++i)
-                noteNeed(before[i], g_stack[static_cast<size_t>(cc.first) + i], false);
-            const Shell sh = shellGeo(lv, total);
-            if (!g_stack.empty() && &g_stack.back() == &lv)
-                noteSel(g_stack.back(), rows);
-            const bool railFocus = g_nav.railFocus();
-            if (sh.plan.showRail)
-                ui::unified::drawRail(sh.rail, g_nav, railFocus, sh.page.fs, g_panelAlpha);
-            // [sa] cascading pages: the pages that led here, left to right, each with its open row highlighted; the description is
-            // about the page the keys are on (a page opened by the hover alone shows no selection until the mouse goes in)
-            const Level *keyLv = &lv;
-            const std::vector<Row> *keyRows = &rows;
-            if (sh.plan.showPage)
-            {
-                for (size_t i = 0; i < before.size(); ++i)
-                {
-                    Level shown = g_stack[static_cast<size_t>(cc.first) + i];
-                    if (railFocus)
-                        shown.sel = -1;
-                    drawPanel(before[i], shown, static_cast<int>(before[i].size()), false);
-                }
-                Level shown = lv;
-                if (railFocus || lv.peek)
-                    shown.sel = -1;
-                drawPanel(rows, shown, total, false);
-            }
-            if (lv.peek && !before.empty())
-            {
-                keyLv = &g_stack[static_cast<size_t>(cc.first) + before.size() - 1];
-                keyRows = &before.back();
-            }
-            g_shellInfo = ui::unified::describePlan(sh.plan, sh.rail);
-            if (cc.on)
-                g_shellInfo += fmt<64>(" cascade=%d first=%d", static_cast<int>(g_stack.size()), cc.first);
-            ui::unified::Plan helpPlan = sh.plan;
-            if (cc.on && helpPlan.showHelp) // [sa] the description goes right of the last column, where there is room
-            {
-                const ui::theme::Metrics &m = ui::theme::metrics();
-                helpPlan.helpX0 = sh.page.x0 + sh.page.w + std::round(sh.page.fs * 0.5f);
-                helpPlan.helpW = std::min(helpPlan.helpW, std::max(0.0f, m.x1 - (m.x1 - m.x0) * 0.02f - helpPlan.helpX0));
-                helpPlan.showHelp = helpPlan.helpW >= sh.page.fs * 8.0f;
-            }
-            if (helpPlan.showHelp)
-            {
-                const Level &hl = *keyLv;
-                const std::vector<Row> &hrows = *keyRows;
-                std::string title, value, body;
-                const int ti = ui::unified::tabIndex(g_nav.tab());
-                if (railFocus || hl.sel < 0 || hl.sel >= static_cast<int>(hrows.size()))
-                {
-                    title = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].title : "";
-                    body = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].help : "";
-                }
-                else
-                {
-                    const Row &r = hrows[static_cast<size_t>(hl.sel)];
-                    title = r.label;
-                    value = r.value;
-                    body = helpText(hl, r);
-                }
-                ui::unified::drawHelp(helpPlan, sh.page.y0, sh.page.h, sh.page.fs, title, value, body, keyHints(), g_panelAlpha);
-                g_shellInfo += " help=" + title + "|" + body.substr(0, 60);
-            }
-        }
-        // A tap on the rail (or a tap on the page while the rail has the focus). true: the tap was used.
-        // [sa] The mouse's hover selects a rail entry while the rail has the focus (the first screen F5 opens on), like F2's
-        // hover: Up / Down's selection, without entering it; a click then enters it.
-        bool railPointer(Level *lv, int n, const ui::touchmenu::Pointer &p)
-        {
-            // [sa] cascading pages: the rail stays beside the page, and hovering another tab shows that tab's page (the rail takes the
-            // keys again, as on the first screen); hovering the tab already open leaves its pages as they are
-            const bool cascadeHover = !g_nav.railFocus() && cascade().on;
-            if (!cascadeHover)
-                g_railDwell.reset();
-            if (!p.touch && (p.moved || (cascadeHover && g_railDwell.waiting())) && (g_nav.railFocus() || cascadeHover) && !g_gesture.dragging())
-            {
-                const Shell hs = shellGeo(*lv, n);
-                const int ti = hs.plan.showRail ? ui::unified::railHit(hs.rail, p.x, p.y) : -1;
-                const std::string id = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].id : std::string();
-                if (ti >= 0 && !cascadeHover)
-                    g_nav.select(id);
-                else if (ti >= 0 && id != g_nav.tab())
-                {
-                    if (g_railDwell.held(ti, p.t)) // the mouse rests on another tab: its page replaces the open ones
-                    {
-                        g_railDwell.reset();
-                        g_nav.select(id);
-                        g_nav.focusRail();
-                        g_helpCard.open = false;
-                    }
-                }
-                else
-                    g_railDwell.reset();
-            }
-            if (!g_gesture.tapped())
-                return false;
-            const Shell sh = shellGeo(*lv, n);
-            const float tx = g_gesture.downX(), ty = g_gesture.downY();
-            if (sh.plan.showRail)
-            {
-                bool closeHit = false;
-                const int ti = ui::unified::railHit(sh.rail, tx, ty, &closeHit);
-                if (closeHit)
-                {
-                    closeMenu();
-                    return true;
-                }
-                if (ti >= 0)
-                {
-                    const ui::unified::Tab &t = ui::unified::tabs()[static_cast<size_t>(ti)];
-                    g_nav.select(t.id);
-                    if (t.kind == ui::unified::TabKind::Link)
-                        activateTab(t.id);
-                    else
-                        g_nav.focusContent();
-                    g_gesture.stopFling();
-                    return true;
-                }
-            }
-            if (g_nav.railFocus() && sh.plan.showPage && tx >= sh.page.x0 && tx < sh.page.x0 + sh.page.w && ty >= sh.page.y0 && ty < sh.page.y0 + sh.page.h)
-                g_nav.focusContent(); // the tap goes on to the page
-            return false;
-        }
-        // The rail has the keys: Up / Down change the tab, Enter / Right / Cross enter it, Backspace / Circle close the menu.
-        void railKeys()
-        {
-            if (g_keys.repeat2(platform::KEY_DOWN, kPadDown))
-                g_nav.step(+1);
-            if (g_keys.repeat2(platform::KEY_UP, kPadUp))
-                g_nav.step(-1);
-            if (g_keys.edge(platform::KEY_PAGE_DOWN) || g_keys.edge(platform::KEY_WHEEL_DOWN))
-                g_nav.step(+1);
-            if (g_keys.edge(platform::KEY_PAGE_UP) || g_keys.edge(platform::KEY_WHEEL_UP))
-                g_nav.step(-1);
-            if (g_keys.edge2(platform::KEY_ENTER, kPadSouth) || g_keys.edge(platform::KEY_KP_ENTER) || g_keys.edge2(platform::KEY_RIGHT, kPadRight))
-            {
-                const int ti = ui::unified::tabIndex(g_nav.tab());
-                if (ti >= 0 && ui::unified::tabs()[static_cast<size_t>(ti)].kind == ui::unified::TabKind::Link)
-                    activateTab(g_nav.tab());
-                else
-                    g_nav.focusContent();
-            }
-            if (g_keys.edge2(platform::KEY_BACKSPACE, kPadEast) || g_keys.edge(platform::KEY_ESCAPE) || ui::overlay::keys().back || ui::overlay::keys().esc)
-                closeMenu(); // [sa] back from the tab list = out of the menu
-        }
-
-        // [sa] Cascading pages and the mouse, before pointerFrame's own handling of the last column. The hover over a row of any
-        // column selects it and closes the pages right of that column; a row that opens a page (Row::peek) opens it beside, as a
-        // page the hover alone opened (Level::peek: the keys stay on the column under it until the mouse goes in). A tap in a
-        // column left of the last closes the pages right of it first, so pointerFrame's tap lands on that column. The hover over a
-        // page while the rail has the keys gives the page the keys. true: the hover was used (pointerFrame leaves it).
-        bool cascadePointer(Level *&lv, std::vector<Row> &rows, int &n, const Status &s, const ui::touchmenu::Pointer &p)
-        {
-            const Cascade cc = cascade();
-            if (!cc.on || g_stack.empty())
-                return false;
-            const bool tap = g_gesture.tapped();
-            const bool hover = !p.touch && (p.moved || g_rowDwell.waiting()) && !g_gesture.dragging() && !g_helpCard.open;
-            if (tap)
-                g_rowDwell.reset();
-            if (!tap && !hover)
-                return false;
-            const float px = tap ? g_gesture.downX() : p.x, py = tap ? g_gesture.downY() : p.y;
-            const int last = static_cast<int>(g_stack.size()) - 1;
-            bool hit = false;
-            for (int c = last; c >= cc.first; --c)
-            {
-                Level &L = g_stack[static_cast<size_t>(c)];
-                std::vector<Row> own;
-                if (c != last)
-                    buildRows(L, own, s);
-                const std::vector<Row> &cr = c == last ? rows : own;
-                const PanelGeo g = panelGeo(L, static_cast<int>(cr.size()));
-                if (px < g.x0 || px >= g.x0 + g.w || py < g.y0 || py >= g.y0 + g.h)
-                    continue;
-                hit = true;
-                if (g_nav.railFocus())
-                    g_nav.focusContent();
-                int h = -1;
-                if (py >= g.by && py < g.by + g.rowH * static_cast<float>(g.shown))
-                    if (const int i = ui::list::ListView(bodyRect(g), rowLayout(g, cr), L.scroll).itemAt(px, py); i >= 0 && i < static_cast<int>(cr.size()))
-                        h = i;
-                if (tap)
-                {
-                    if (c != last)
-                        g_stack.resize(static_cast<size_t>(c) + 1);
-                    g_stack.back().peek = false;
-                    break; // pointerFrame takes the tap on this column
-                }
-                if (h < 0)
-                {
-                    g_rowDwell.reset();
-                    return c != last; // on the column's header, chips or help: nothing to select (the last column's: pointerFrame's)
-                }
-                if (h == L.sel && static_cast<int>(g_stack.size()) > c + 1)
-                {
-                    g_rowDwell.reset();
-                    L.peek = false; // the row whose page is open beside: the mouse is on its way there, nothing else changes
-                    return true;
-                }
-                if (static_cast<int>(g_stack.size()) > c + 1 && !g_rowDwell.held(c * 4096 + h, p.t))
-                    return true; // a page is open right of this column: wait until the mouse rests here
-                g_rowDwell.reset();
-                g_stack.resize(static_cast<size_t>(c) + 1);
-                Level &K = g_stack.back();
-                K.peek = false;
-                K.sel = h;
-                g_follow = false; // the list stays where it is under the mouse
-                const Row r = cr[static_cast<size_t>(h)]; // a copy: the rows are rebuilt below
-                if (r.kind == Row::Sub && r.peek && r.enter)
-                {
-                    const size_t depth = g_stack.size();
-                    r.enter();
-                    if (g_stack.size() == depth + 1)
-                        g_stack.back().peek = true;
-                }
-                break;
-            }
-            if (!hit)
-            {
-                g_rowDwell.reset();
-                return false;
-            }
-            lv = &g_stack.back();
-            buildRows(*lv, rows, s);
-            n = static_cast<int>(rows.size());
-            return hover && !tap;
-        }
-
-        // [sa] A finger or the mouse on the panel (ui/menu_touch.h): a drag scrolls, a tap selects; only a row's arrows / switch
-        // change it; an action row runs on a second tap or its Go button, a page opens with one tap. The header has back and
-        // close buttons, the chips change the category. The mouse only while it is free (not captured for aiming).
-        void pointerFrame(Level *&lv, std::vector<Row> &rows, int &n, const Status &s)
-        {
-            namespace tm = ui::touchmenu;
-            tm::Pointer p = tm::pointer();
-            if (!p.touch && platform::mouseCaptured())
-                p = tm::Pointer{false, false, false, 0.0f, 0.0f, 0.0f, p.t};
-            tm::feed(g_gesture, p);
-            const bool hoverDone = cascadePointer(lv, rows, n, s, p); // [sa] cascading pages: the columns left of the last one
-            // [sa] the page as the finger saw it: a tap on the page while the rail has the focus gives the page the focus (railPointer),
-            // and the layout then changes (the rail goes, the page moves left). The tap is judged on the old layout, else a first tap on
-            // the page's X or a row lands on nothing.
-            const PanelGeo g = panelGeo(*lv, n);
-            const bool backShown = lv->col > 0 || narrowToRail();
-            if (railPointer(lv, n, p)) // [sa] a tap on the rail changes the tab; the mouse's hover selects on it
+            static bool was = false;
+            static size_t depth = 0;
+            static int sel = -1;
+            const bool cap = modkeymap::capturing();
+            if (!cap && !was)
                 return;
-            auto inPanel = [&](float x, float y) { return x >= g.x0 && x < g.x0 + g.w && y >= g.y0 && y < g.y0 + g.h; };
-            auto rowAt = [&](float x, float y) {
-                if (!inPanel(x, y) || y < g.by || y >= g.by + g.rowH * static_cast<float>(g.shown))
-                    return -1;
-                const int i = ui::list::ListView(bodyRect(g), rowLayout(g, rows), lv->scroll).itemAt(x, y);
-                return i < n ? i : -1;
-            };
+            if (cap)
             {
-                // every scrollable area follows a drag that began on it, by pixels: the rail, the category chips, the list
+                if (!was)
+                    depth = g_stack.size(), sel = g_stack.back().sel;
+                else if (!g_open || depth != g_stack.size() || sel != g_stack.back().sel)
+                    modkeymap::cancelCapture();
+            }
+            if (modkeymap::capturing())
+            {
+                std::vector<int> pressed;
+                bool held = false;
+                for (int k = 1; k < platform::KEY_MOUSE_LEFT && k < kPadUp; ++k) // keys only: a click on a row is not a key
                 {
-                    const Shell sh = shellGeo(*lv, n);
-                    if (sh.plan.showRail)
-                        ui::unified::railView(sh.rail, g_railOff).drag(g_gesture, sh.rail.list);
+                    if (g_keys.edge(k))
+                        pressed.push_back(k);
+                    held = held || g_keys.now[k];
                 }
-                ui::list::dragX(g_gesture, g_chipRegion, g_chipContentW, g_chipViewW, g_chipOff);
-                ui::list::ListView lview(bodyRect(g), rowLayout(g, rows), lv->scroll);
-                if (g_helpCard.open) // [sa] the help card: a drag / the wheel scrolls its text, the rows under it stay
-                {
-                    const bool has = lv->sel >= 0 && lv->sel < n;
-                    ui::helpcard::scrollCard(helpCardOf(g, has ? helpText(*lv, rows[static_cast<size_t>(lv->sel)]) : std::string()), g_helpCard, g_gesture,
-                                             inPanel(p.x, p.y) ? p.wheel : 0.0f, ui::theme::snap(g.fs * 0.84f));
-                }
-                else if (lview.drag(g_gesture, tm::Rect{g.x0, g.by, g.x0 + g.w, g.y0 + g.h}))
-                    g_follow = false;
-                g_gesture.discardScroll();
-                lv->top = lview.firstIndex();
+                if (ui::overlay::keys().esc || ui::overlay::keys().back)
+                    pressed.insert(pressed.begin(), platform::KEY_ESCAPE);
+                static const int kPadMap[][2] = {{kPadUp, 0}, {kPadDown, 1}, {kPadLeft, 2}, {kPadRight, 3}, {kPadSouth, 4}, {kPadEast, 5}, {kPadWest, 6},
+                                                 {kPadNorth, 7}, {kPadL1, 8}, {kPadR1, 9}, {kPadStart, 10}, {kPadSelect, 11}}; // = modkeymap::padButtonNames() order
+                uint32_t pad = 0;
+                for (const auto &m : kPadMap)
+                    pad |= g_keys.now[m[0]] ? 1u << m[1] : 0u;
+                modkeymap::captureFrame(pressed, pad, held);
             }
-            if (!hoverDone && !p.touch && p.moved && !g_gesture.dragging() && !g_helpCard.open) // the mouse's hover selects
-                if (const int h = rowAt(p.x, p.y); h >= 0)
-                    lv->sel = h;
-            if (!g_gesture.tapped())
-                return;
-            const float tx = g_gesture.downX(), ty = g_gesture.downY();
-            if (!inPanel(tx, ty))
-                return;
-            if (ty < g.y0 + g.headH)
+            for (int k = 0; k < 512; ++k)
             {
-                tm::Rect backR, closeR;
-                tm::headerRects(g.x0, g.y0, g.x0 + g.w, g.headH - 3.0f, backShown, backR, closeR);
-                if (closeR.contains(tx, ty))
-                    closeMenu();
-                else if (backR.contains(tx, ty) && g_stack.size() > 1)
-                {
-                    g_stack.pop_back();
-                    dropPeeks();
-                }
-                else if (backR.contains(tx, ty) && narrowToRail())
-                    g_nav.focusRail();
-                return;
+                g_keys.prev[k] = g_keys.now[k];
+                if (g_keys.now[k])
+                    g_keys.nextRepeat[k] = g_keys.t + 0.38;
             }
-            if (ty < g.y0 + g.headH + g.chipH)
-            {
-                const int ck = chipKindOf(*lv);
-                for (const auto &c : g_chipHits)
-                    if (ck >= 0 && c.first.contains(tx, ty))
-                    {
-                        setChip(ck, c.second);
-                        lv->top = 0;
-                        lv->scroll = 0.0f;
-                        g_follow = true;
-                        buildRows(*lv, rows, s);
-                        n = static_cast<int>(rows.size());
-                        lv->sel = firstRowAfterChip(*lv, rows);
-                    }
-                return;
-            }
-            if (ui::helpcard::onTap(g_helpCard, selHelpBlock(*lv, rows, g), tx, ty)) // [sa] closes the card / opens it on a cut help
-                return;
-            const int h = rowAt(tx, ty);
-            if (h < 0)
-                return;
-            const Row r = rows[static_cast<size_t>(h)]; // a copy: running it may rebuild the rows
-            const bool wasSel = h == lv->sel;
-            const tm::Kind kind = rowKind(r);
-            const tm::Do d = tm::decide(kind, tm::hit(rowRects(r, ui::list::ListView(bodyRect(g), rowLayout(g, rows), lv->scroll).itemTop(h), g, wasSel), kind, tx, ty), wasSel);
-            lv->sel = h;
-            const Level before = *lv;
-            switch (d)
-            {
-            case tm::Do::Left:
-                if (r.left)
-                    r.left();
-                break;
-            case tm::Do::Right:
-                if (r.right)
-                    r.right();
-                break;
-            case tm::Do::Toggle:
-                if (r.enter)
-                    r.enter();
-                else if (r.right)
-                    r.right();
-                break;
-            case tm::Do::Activate:
-                if (r.item >= 0)
-                    listEnter(before, r);
-                else if (r.open)
-                    r.open();
-                else if (r.enter)
-                    r.enter();
-                g_follow = true;
-                break;
-            default: break;
-            }
-            g_gesture.stopFling();
-            lv = &g_stack.back(); // a page may have been opened
+            was = cap;
         }
 
         // Once per host frame while the trainer is installed (draw()). `toggle`: F5 / Insert went down this frame.
         void menuFrame(bool toggleKey)
         {
-            g_keys.begin();
+            g_keys.begin(g_padHeld.load() | g_padInject.load() | ui::padnav::menuBits(ui::padnav::injected()));
+            captureGlue();
             const bool yield = ui::settingsMenuOpen() || gtasa::controls::context() == gtasa::controls::Context::Menu;
             {
                 // [sa] one menu: F5 / Insert open it at the last page (a second press closes)
@@ -1950,22 +956,13 @@
                 }
                 g_open = g_nav.open();
             }
-            if (g_open && !g_menuWasOpen)
+            ui::tabmenu::follow(g_pages);
+            if (g_open && g_nav.tab() == "mods" && g_pendingModsPage >= 0) // [sa] openModsPage
             {
-                ui::overlay::swallow(); // [exit] the press that opened it is not its close
-                g_stack.clear();
-                resetStack();
-                g_gesture.reset();
-                g_follow = true;
-                g_railTab.clear(); // the rail shows the tab again
+                push(Lv::Mods, g_pendingModsPage.exchange(-1));
+                g_nav.focusContent();
+                ui::tabmenu::followSelection();
             }
-            if (g_open && g_navGen != g_nav.generation()) // another tab: its first page
-            {
-                resetStack();
-                g_gesture.reset();
-                g_follow = true;
-            }
-            g_menuWasOpen = g_open;
             {
                 // [sa] tuning garage: a garage page on the stack runs the session (orbit camera, car frozen); its highlighted row aims the camera
                 bool garage = false;
@@ -1981,17 +978,12 @@
                     g_takeKeys = true;
                 return;
             }
-            g_takeKeys = true;
-            g_takeUntil = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + 0.35;
+            g_takeKeys = !ui::overlay::touchOwned(); // [sa] worked by touch on the second screen: the game keeps its input
+            g_takeUntil = !g_takeKeys ? 0.0 : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + 0.35;
             if (g_stack.empty())
-                resetStack();
+                ui::tabmenu::reset(g_pages);
 
-            const Status s = readStatus();
-            std::vector<Row> rows;
-            Level *lv = &g_stack.back();
-            buildRows(*lv, rows, s);
-            keepSel(*lv, rows); // [sa] a row added above the selection does not move it
-            const Level *frameLv = lv; // the page the keys start on (below: after a hover-opened page is set aside)
+            g_pages.status = readStatus();
             // [uipolish2] `trainer goto A/B/C` (tests): from the main page, open the pages by their names
             {
                 std::string path;
@@ -2001,9 +993,11 @@
                 }
                 if (!path.empty())
                 {
+                    const Status &s = g_pages.status;
+                    std::vector<Row> rows;
                     g_stack.resize(1);
                     g_stack[0].sel = 0;
-                    lv = &g_stack.back();
+                    Level *lv = &g_stack.back();
                     buildRows(*lv, rows, s);
                     size_t pos = 0;
                     while (pos < path.size() && path != "/")
@@ -2015,7 +1009,7 @@
                         pos = e + 1;
                         bool found = false;
                         for (size_t i = 0; i < rows.size(); ++i)
-                            if (((rows[i].kind == Row::Sub && rows[i].enter) || rows[i].open) && lower(rows[i].label).rfind(want, 0) == 0)
+                            if (((rows[i].kind == Row::Sub && rows[i].enter) || rows[i].open) && lower(gt::plainText(rows[i].label)).rfind(want, 0) == 0)
                             {
                                 lv->sel = static_cast<int>(i);
                                 if (rows[i].open) // [sa] a mod's row: its page
@@ -2028,7 +1022,7 @@
                         // [sa] no such page here: a category chip of that name (`trainer goto tuning/wheels` picks the Wheels chip)
                         if (const int ck = chipKindOf(*lv); !found && ck >= 0)
                             for (int c = 0; c < chipCount(ck); ++c)
-                                if (lower(chipName(ck, c)).rfind(want, 0) == 0)
+                                if (lower(gt::plainText(chipName(ck, c))).rfind(want, 0) == 0)
                                 {
                                     setChip(ck, c);
                                     lv->top = 0;
@@ -2041,254 +1035,5 @@
                     }
                 }
             }
-            int n = static_cast<int>(rows.size());
-            // the list follows the selection unless a drag scrolled it (g_follow); vr: the rows that fit on the screen
-            auto clampSel = [&] {
-                lv->sel = n ? std::clamp(lv->sel, 0, n - 1) : 0;
-                const PanelGeo pg = panelGeo(*lv, n);
-                if (pg.fs != g_pageFs) // Menu size changed (live): the pixel position means something else now
-                {
-                    g_pageFs = pg.fs;
-                    g_follow = true;
-                }
-                ui::list::ListView lview(bodyRect(pg), rowLayout(pg, rows), lv->scroll);
-                if (g_follow)
-                    lview.ensureVisible(lv->sel);
-                lview.clamp();
-                lv->top = lview.firstIndex();
-            };
-            {
-                // any navigation key brings the selection back into view
-                static const int kNav[] = {platform::KEY_DOWN, platform::KEY_UP, platform::KEY_WHEEL_DOWN, platform::KEY_WHEEL_UP, platform::KEY_PAGE_DOWN,
-                                           platform::KEY_PAGE_UP, platform::KEY_LEFT, platform::KEY_RIGHT, platform::KEY_TAB, platform::KEY_ENTER,
-                                           platform::KEY_BACKSPACE, kPadUp, kPadDown, kPadLeft, kPadRight, kPadSouth, kPadEast, kPadL1, kPadR1, kPadL2, kPadR2, kPadSelect};
-                for (int k : kNav)
-                    if (g_keys.now[k])
-                        g_follow = true;
-            }
-            clampSel();
-            // [exit] Start (a pad's, or the touch controls' pause button in a menu) closes the whole menu from any page
-            if (g_keys.edge(kPadStart) || ui::overlay::keys().start)
-            {
-                closeMenu();
-                ui::overlay::closed();
-                return;
-            }
-            // [sa] pad navigation (ui/pad_nav_core.h): L1 / R1 = the previous / next tab from anywhere (the first row of the new page), Select = the
-            // tab list; ui.pad_nav off keeps L1 / R1 for the categories
-            if (ui::padnav::navOn())
-            {
-                const int tabDir = (g_keys.edge(kPadR1) ? 1 : 0) - (g_keys.edge(kPadL1) ? 1 : 0);
-                if (tabDir != 0 || (g_keys.edge(kPadSelect) && !g_nav.railFocus()))
-                {
-                    if (tabDir != 0)
-                    {
-                        const bool wasRail = g_nav.railFocus();
-                        g_nav.step(tabDir);
-                        if (!wasRail)
-                            g_nav.focusContent();
-                    }
-                    else
-                        g_nav.focusRail();
-                    g_helpCard.open = false;
-                    resetStack();
-                    g_follow = true;
-                    lv = &g_stack.back();
-                    buildRows(*lv, rows, s);
-                    n = static_cast<int>(rows.size());
-                    clampSel();
-                    drawShell(rows, *lv, n, s);
-                    return;
-                }
-            }
-            if (g_nav.railFocus()) // [sa] the tab list has the keys
-            {
-                g_helpCard.open = false;
-                railKeys();
-                pointerFrame(lv, rows, n, s);
-                if (!g_open)
-                    return;
-                if (g_navGen != g_nav.generation()) // another tab: its first page
-                {
-                    resetStack();
-                    g_follow = true;
-                }
-                lv = &g_stack.back();
-                buildRows(*lv, rows, s);
-                n = static_cast<int>(rows.size());
-                clampSel();
-                drawShell(rows, *lv, n, s);
-                return;
-            }
-
-            // [sa] cascading pages: a page the mouse's hover opened stays in view, but the keys work on the page under it; it comes
-            // back after the keys unless they moved that page's selection, opened or closed a page
-            std::vector<Level> peeks;
-            const size_t keyDepth = activeDepth();
-            if (g_stack.size() > keyDepth)
-            {
-                peeks.assign(g_stack.begin() + static_cast<std::ptrdiff_t>(keyDepth), g_stack.end());
-                g_stack.resize(keyDepth);
-                lv = &g_stack.back();
-                buildRows(*lv, rows, s);
-                n = static_cast<int>(rows.size());
-                clampSel();
-            }
-            const int selBefore = lv->sel;
-            frameLv = lv;
-            const bool cascadeKeys = cascade().on;
-
-            {
-                // [sa] the help card (ui/help_card.h): Tab / Triangle, where the page does not use them for its categories
-                const int hck = chipKindOf(*lv);
-                const bool kHelp = (hck < 0 && g_keys.edge(platform::KEY_TAB)) || (hck != PK_Mod && g_keys.edge(kPadNorth));
-                ui::helpcard::onKey(g_helpCard, selHelpBlock(*lv, rows, panelGeo(*lv, n)), kHelp);
-            }
-            const bool helpWasOpen = g_helpCard.open; // Back closes the card first
-            const bool dnKey = g_keys.repeat2(platform::KEY_DOWN, kPadDown), upKey = g_keys.repeat2(platform::KEY_UP, kPadUp);
-            if (helpWasOpen)
-            {
-                // [sa] the open help card scrolls on every input: Up / Down / D-pad, PgUp / PgDn, the right stick (the wheel and a drag: pointerFrame)
-                const float step = ui::theme::bodySize(1.0f) * 1.3f;
-                g_helpCard.scroll = std::max(0.0f, g_helpCard.scroll + (dnKey ? step : 0.0f) - (upKey ? step : 0.0f));
-                if (g_keys.edge(platform::KEY_PAGE_DOWN))
-                    g_helpCard.scroll += step * 6.0f;
-                if (g_keys.edge(platform::KEY_PAGE_UP))
-                    g_helpCard.scroll = std::max(0.0f, g_helpCard.scroll - step * 6.0f);
-                if (platform::gamepadConnected())
-                    g_helpCard.scroll = std::max(0.0f, g_helpCard.scroll + platform::gamepadAxis(platform::AXIS_RIGHT_Y) * step * 0.4f);
-            }
-            if (dnKey && n && !helpWasOpen)
-                lv->sel = lv->sel + 1 >= n ? 0 : lv->sel + 1;
-            if (upKey && n && !helpWasOpen)
-                lv->sel = lv->sel <= 0 ? n - 1 : lv->sel - 1;
-            if (g_keys.edge(platform::KEY_WHEEL_DOWN) && n && !helpWasOpen) // the mouse wheel scrolls the list (no wrap; the help card: its text)
-                lv->sel = std::min(n - 1, lv->sel + 1);
-            if (g_keys.edge(platform::KEY_WHEEL_UP) && n && !helpWasOpen)
-                lv->sel = std::max(0, lv->sel - 1);
-            const int vr = panelGeo(*lv, n).fit;
-            const bool padPages = ui::padnav::navOn() && chipKindOf(*lv) < 0; // [sa] L2 / R2 page the list where the page has no category chips
-            if ((g_keys.edge(platform::KEY_PAGE_DOWN) || (padPages && g_keys.edge(kPadR2))) && n && !helpWasOpen)
-                lv->sel = std::min(n - 1, lv->sel + vr);
-            if ((g_keys.edge(platform::KEY_PAGE_UP) || (padPages && g_keys.edge(kPadL2))) && n && !helpWasOpen)
-                lv->sel = std::max(0, lv->sel - vr);
-            clampSel();
-            const int ck = chipKindOf(*lv);
-            const bool kLeft = g_keys.repeat2(platform::KEY_LEFT, kPadLeft), kRight = g_keys.repeat2(platform::KEY_RIGHT, kPadRight);
-            const bool padNav = ui::padnav::navOn();
-            const bool l1 = padNav ? g_keys.edge(kPadL2) : g_keys.edge(kPadL1), r1 = padNav ? g_keys.edge(kPadR2) : g_keys.edge(kPadR1); // [sa] L2 / R2 change the category; L1 / R1 switch the tab
-            // lists with chips: Left / Right, Tab / Shift+Tab and L1 / R1 change the category from any row (an empty list too), except
-            // that Left / Right adjust the number on the Model id / Ammo row (Tab, L1 and R1 still work there)
-            if (ck >= 0)
-            {
-                // [sa] cascading pages: on a row that opens a page (Weapons > Ammo set) Right opens it, the category stays
-                const bool onNumber = n && lv->sel < n && (rows[static_cast<size_t>(lv->sel)].left || rows[static_cast<size_t>(lv->sel)].right ||
-                                                           (cascadeKeys && ck != PK_Mod && rows[static_cast<size_t>(lv->sel)].kind == Row::Sub));
-                const bool shift = g_keys.now[platform::KEY_LEFT_SHIFT] || g_keys.now[platform::KEY_RIGHT_SHIFT];
-                const bool tab = g_keys.edge(platform::KEY_TAB);
-                int chipStep = 0;
-                // [sa] the Mods tab: Left / Right still switch the mod under the cursor (or go back to the tab list); the category is
-                // Triangle / T (Shift+T: back), as on the Mod Bay card page, and also Tab / Shift+Tab and L1 / R1
-                const bool modChips = ck == PK_Mod;
-                const bool tKey = modChips && g_keys.edge(platform::KEY_T), tri = modChips && g_keys.edge(kPadNorth);
-                if (l1 || (tab && shift) || (tKey && shift) || (!modChips && kLeft && !onNumber))
-                    chipStep = -1;
-                if (r1 || (tab && !shift) || (tKey && !shift) || tri || (!modChips && kRight && !onNumber))
-                    chipStep = 1;
-                if (chipStep)
-                {
-                    setChip(ck, currentChip(ck) + chipStep);
-                    lv->top = 0;
-                    lv->scroll = 0.0f;
-                    buildRows(*lv, rows, s);
-                    n = static_cast<int>(rows.size());
-                    lv->sel = firstRowAfterChip(*lv, rows);
-                    g_follow = true;
-                    clampSel();
-                }
-            }
-            // [sa] Play online: the keyboard types the friend's code on its row
-            if (lv->id == Lv::Online && n && lv->sel < n && rows[static_cast<size_t>(lv->sel)].label == "Friend's code")
-            {
-                for (int k = platform::KEY_A; k <= platform::KEY_Z; ++k)
-                    if (g_keys.edge(k))
-                        netCodeType((char)('A' + (k - platform::KEY_A)));
-                for (int k = platform::KEY_ZERO; k <= platform::KEY_NINE; ++k)
-                    if (g_keys.edge(k))
-                        netCodeType((char)('0' + (k - platform::KEY_ZERO)));
-                if (g_keys.edge(platform::KEY_BACKSPACE) && !g_netCode.empty())
-                {
-                    g_netCode.pop_back();
-                    if (!g_netCode.empty() && g_netCode.back() == '-')
-                        g_netCode.pop_back();
-                }
-            }
-            bool rightOpened = false;
-            if (n && lv->sel < n)
-            {
-                const Row &r = rows[static_cast<size_t>(lv->sel)];
-                if (kLeft && r.left)
-                    r.left();
-                if (kRight && r.right)
-                    r.right();
-                else if (kRight && cascadeKeys && ck != PK_Mod && r.kind == Row::Sub && r.enter) // [sa] cascading pages: Right opens the page beside, as in a desktop menu
-                {
-                    const std::function<void()> f = r.enter; // a copy: it may rebuild the rows
-                    f();
-                    rightOpened = true;
-                }
-            }
-            if (n && lv->sel < n)
-            {
-                const Row &r = rows[static_cast<size_t>(lv->sel)];
-                if (!rightOpened && (g_keys.edge2(platform::KEY_ENTER, kPadSouth) || g_keys.edge(platform::KEY_KP_ENTER)))
-                {
-                    const Level before = *lv;
-                    if (r.item >= 0)
-                        listEnter(before, r);
-                    else if (r.open)
-                        r.open();
-                    else if (r.enter)
-                        r.enter();
-                }
-            }
-            const bool backKey = g_keys.edge2(platform::KEY_BACKSPACE, kPadEast) || ui::overlay::keys().back || g_keys.edge(platform::KEY_ESCAPE) || ui::overlay::keys().esc;
-            const bool leftFree = kLeft && !(n && lv->sel < n && rows[static_cast<size_t>(lv->sel)].left); // Left with nothing to adjust
-            if (!peeks.empty() && g_open && !g_nav.railFocus() && g_stack.size() == keyDepth && lv == &g_stack.back() && lv->sel == selBefore && !leftFree && !backKey)
-            {
-                for (const Level &l : peeks) // nothing moved: the hover's page stays open beside
-                    g_stack.push_back(l);
-                lv = &g_stack.back();
-                buildRows(*lv, rows, s);
-                n = static_cast<int>(rows.size());
-            }
-            const Level *keyLv = lv;
-            pointerFrame(lv, rows, n, s);
-            // [sa] Left / D-pad left on a tab's first page with nothing to adjust: back to the tab list (one key, no Backspace needed)
-            if (g_open && lv == keyLv && g_stack.size() == 1 && (ck < 0 || ck == PK_Mod) && leftFree)
-                g_nav.focusRail();
-            else if (g_open && lv == keyLv && cascadeKeys && g_stack.size() > 1 && ck < 0 && leftFree && !rightOpened) // [sa] cascading pages: Left closes this page, the one left of it has the keys
-            {
-                g_stack.pop_back();
-                dropPeeks();
-            }
-            else if (g_open && backKey)
-            {
-                dropPeeks(); // [sa] a page the hover opened goes first, with the page under it
-                if (helpWasOpen && g_helpCard.open)
-                    g_helpCard.open = false; // [sa] the help card first
-                else if (g_stack.size() > 1)
-                    g_stack.pop_back();
-                else
-                    g_nav.focusRail(); // [sa] from a tab's first page: the tab list
-            }
-            if (!g_open)
-                return;
-            lv = &g_stack.back(); // a submenu may have been pushed / popped
-            buildRows(*lv, rows, s);
-            if (lv != frameLv) // [sa] back on a page whose rows may have changed meanwhile (a teleport's "recent" row)
-                keepSel(*lv, rows);
-            n = static_cast<int>(rows.size());
-            clampSel();
-            drawShell(rows, *lv, n, s);
+            ui::tabmenu::frame(g_pages);
         }

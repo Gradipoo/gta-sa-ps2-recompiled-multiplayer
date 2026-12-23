@@ -33,8 +33,14 @@ namespace ui::prompts
     // Where to find the report page, for the toasts: "F10" on a keyboard, "the menu's Tools tab" on a pad or touch screen.
     std::string reportPageWhere(Device d, const std::string &menuKey);
 
-    // Where the mod manager is, in a sentence on a keyboard: "F5 > Mods".
+    // Where the mod manager is, in a sentence on a keyboard: "F5 > Mods"; with the trainer menu switched off
+    // (ui.trainer_menu) its pages are not in the game: "the launcher".
     std::string modsKeyName();
+
+    // [sa] ui.trainer_menu: the player can open the trainer menu (F5, Insert, the pad chord, the touch button). The setting's
+    // onChange sets it (also once at start); the texts that point at F5 ask it, so nothing tells the player to press a dead key.
+    bool trainerMenuOn();
+    void setTrainerMenuOn(bool on);
 
     // Every list above, named, for the tests and `ui prompts`.
     struct Named

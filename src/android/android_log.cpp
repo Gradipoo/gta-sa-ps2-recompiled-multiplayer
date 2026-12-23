@@ -20,6 +20,7 @@ namespace sa_android
     namespace
     {
         const char *g_tag = "sa";
+        int g_keepRuns = 1;
         int g_readFd = -1;
         std::FILE *g_file = nullptr;  // files/logs/game.log, or null
         size_t g_fileBytes = 0;
@@ -89,7 +90,7 @@ namespace sa_android
             }
         }
 
-        // files/logs/game.log (SA_APP_DIR, set by SAActivity); the run before is kept as game.prev.log
+        // files/logs/game.log (SA_APP_DIR, set by SAActivity); the runs before are kept as game.prev.log, game.prev2.log, ...
         void openFile()
         {
             const char *app = sa_env::rawValue("SA_APP_DIR");
@@ -98,7 +99,10 @@ namespace sa_android
             const std::string dir = std::string(app) + "/logs";
             mkdir(dir.c_str(), 0700);
             const std::string path = dir + "/game.log";
-            std::rename(path.c_str(), (dir + "/game.prev.log").c_str());
+            const auto kept = [&](int i) { return dir + "/game.prev" + (i > 1 ? std::to_string(i) : std::string()) + ".log"; };
+            for (int i = g_keepRuns; i >= 2; --i)
+                std::rename(kept(i - 1).c_str(), kept(i).c_str());
+            std::rename(path.c_str(), kept(1).c_str());
             g_file = std::fopen(path.c_str(), "w");
             if (!g_file)
                 return;
@@ -112,13 +116,14 @@ namespace sa_android
 
     void setLineHook(void (*hook)(const char *line, size_t n)) { g_lineHook.store(hook, std::memory_order_release); }
 
-    void redirectStdioToLogcat(const char *tag)
+    void redirectStdioToLogcat(const char *tag, int keepRuns)
     {
         static bool done = false;
         if (done)
             return;
         done = true;
         g_tag = tag;
+        g_keepRuns = keepRuns;
         openFile();
         int fds[2];
         if (pipe(fds) != 0)

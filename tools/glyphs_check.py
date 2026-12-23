@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hidden check of the button prompts' device detection (src/game/sa_glyphs.cpp `frame`, docs/CONTROLS.md "Button prompts").
+"""Hidden check of the button prompts' device detection (src/core/input/prompt_device.cpp `frame`, docs/CONTROLS.md "Button prompts").
 
     python3 tools/glyphs_check.py --exe build/sa --iso build/iso/sa_usa_v103.iso --data <dir with cache/ mc0/ mc1/>
 

@@ -36,7 +36,7 @@ namespace gtasa::mods::conv
         constexpr uint32_t kMaxAnims = 1850;     // the game's animation table (0x66D040, 24-byte entries up to 0x677DB0)
         constexpr uint32_t kMaxSequences = 256;  // a skeleton has 32 bones; disc files have up to 33 sequences
         constexpr uint32_t kMaxFrames = 65535;
-        constexpr uint32_t kMaxFrameData = 16u << 20;
+        constexpr uint32_t kMaxFrameData = 0x7FFFFFFFu;
     }
 
     bool parseIfp(const uint8_t *d, size_t size, Ifp &out, std::string &err)
@@ -434,6 +434,60 @@ namespace gtasa::mods::conv
         if (any)
             data = std::move(out);
         return dropped;
+    }
+    bool padColEntry(std::vector<uint8_t> &data, size_t region)
+    {
+        size_t end = 0;
+        forEachColEntry(data, 8, [&](size_t p, uint64_t total) { end = p + static_cast<size_t>(total); });
+        constexpr size_t kRestAllowed = 0x800; // the game's own test: a rest under 2 KB is padding
+        if (end == 0 || region < data.size() || region - end < kRestAllowed)
+            return false;
+        data.resize(end);
+        data.resize(region, 0);
+        uint8_t *e = data.data() + end;
+        std::memcpy(e, "COL2", 4);
+        const uint32_t size = static_cast<uint32_t>(region - end - 8);
+        std::memcpy(e + 4, &size, 4);
+        std::memcpy(e + 8, "sa_padding", 10);
+        e[30] = e[31] = 0xFF; // model id: none
+        return true;
+    }
+    int lightUnlitCol(std::vector<uint8_t> &data)
+    {
+        int changed = 0;
+        forEachColEntry(data, 32, [&](size_t p, uint64_t total) {
+            uint8_t *e = data.data() + p;
+            if (std::memcmp(e, "COL2", 4) != 0 || total < 104)
+                return;
+            const uint64_t faces = le16(e + 76), first = 4ull + le32(e + 100), bytes = faces * kFace;
+            if (!faces || first + bytes > total)
+                return;
+            for (uint64_t i = 0; i < faces; ++i)
+                if (e[first + i * kFace + 7])
+                    return;
+            for (uint64_t i = 0; i < faces; ++i)
+                e[first + i * kFace + 7] = kUnlitFaceLight;
+            ++changed;
+        });
+        return changed;
+    }
+    std::vector<ColBounds> colEntryBounds(const std::vector<uint8_t> &data)
+    {
+        std::vector<ColBounds> out;
+        forEachColEntry(data, 32, [&](size_t p, uint64_t total) {
+            if (total < 72)
+                return;
+            float f[10];
+            std::memcpy(f, data.data() + p + 32, sizeof f);
+            ColBounds b;
+            b.name = colEntryName(data, p);
+            if (std::memcmp(data.data() + p, "COLL", 4) == 0) // version 1: radius, centre, min, max
+                b.box = {f[4], f[5], f[6], f[7], f[8], f[9], f[1], f[2], f[3], f[0]};
+            else
+                std::copy(f, f + 10, b.box.begin());
+            out.push_back(std::move(b));
+        });
+        return out;
     }
     std::vector<std::string> colEntryNames(const std::vector<uint8_t> &data)
     {

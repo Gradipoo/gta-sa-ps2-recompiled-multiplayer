@@ -97,7 +97,7 @@ jobs:
           $inc = @("-Isrc", "-Ithird_party/PS2Recomp/ps2xRuntime/include", "-Ithird_party/PS2Recomp/ps2xRuntime/src/lib/Kernel",
                    "-Ithird_party/PS2Recomp/ps2xIOP/include")
           $failed = 0
-          foreach ($f in "sa_net", "sa_portmap", "sa_coopprofile", "sa_networld", "sa_puppet") {
+          foreach ($f in "sa_net_crowd", "sa_spawnguard", "sa_physguard", "sa_limits", "sa_portmap", "sa_coopstory", "sa_coopmods", "sa_trashtalk", "sa_emotes", "sa_wingman", "sa_coop_bridge", "sa_puppet") { # [sa fork] while the old co-op modules are parked (SA_FORK_COOP)
             Write-Host "== src/game/$f.cpp"
             & $clang.FullName -std=c++20 -fsyntax-only -target x86_64-w64-mingw32 @inc "src/game/$f.cpp"
             if ($LASTEXITCODE -ne 0) { $failed++ }

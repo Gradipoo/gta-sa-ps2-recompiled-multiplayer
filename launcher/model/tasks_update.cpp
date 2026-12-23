@@ -10,6 +10,7 @@
 #include "os.h"
 #include "platform/platform.h"
 #include "system.h"
+#include "util/env.h"
 
 #include <chrono>
 #include <fstream>
@@ -30,6 +31,8 @@ namespace launcher
             return exe;
         }
 
+        bool appImage() { return sa_env::is1("SA_SYNC_INCREMENTAL"); } // tools/appimage/AppRun sets it
+
         fs::path noteFile(const App &app) { return app.gameBuild() / "update_result.json"; }
     }
 
@@ -45,7 +48,8 @@ namespace launcher
         m_updateJob->mode = UpdateJob::Mode::Facts;
         UpdateJob *job = m_updateJob.get();
         const fs::path where = root;
-        const bool bundled = !bundledSource.empty();
+        // an AppImage's source is a copy in the data home (root), which an update may replace like any other
+        const bool bundled = !bundledSource.empty() && !appImage();
         job->thread = std::thread([job, where, bundled] {
             updatejob::Events events;
             job->facts = updatejob::gatherFacts(where, bundled, events);
@@ -90,6 +94,7 @@ namespace launcher
         UpdateJob *job = m_updateJob.get();
         job->thread = std::thread([job, request] {
             updatejob::Events events;
+            events.eventPrefix = core::kGame.eventPrefix;
             events.cancel = &job->cancel;
             events.line = [job](const std::string &line) {
                 {
@@ -171,8 +176,10 @@ namespace launcher
             return false;
         }
         std::vector<std::string> argv = python;
-        argv.insert(argv.end(), {"-I", toolPath(root, "update_handoff.py"), "--pid", std::to_string(processId()), "--root", pathText(root), "--exe",
-                                 pathText(launcherTarget()), "--note", pathText(noteFile(*this))});
+        argv.insert(argv.end(), {"-I", "-X", "utf8", toolPath(root, "update_handoff.py"), "--pid", std::to_string(processId()), "--root", pathText(root), "--exe",
+                                 pathText(appImage() ? root / core::kGame.launcher : launcherTarget()), "--note", pathText(noteFile(*this)), "--build", toolPath(root, "build.py")});
+        if (appImage()) // the image's launcher is read-only: the new one is built into the source, the old one is the way back
+            argv.insert(argv.end(), {"--fallback", pathText(launcherTarget())});
         static std::unique_ptr<Process> helper; // outlives this launcher on purpose: it waits for it to end
         helper = std::make_unique<Process>();
         Process::Options options;

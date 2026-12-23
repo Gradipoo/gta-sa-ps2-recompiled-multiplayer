@@ -99,6 +99,12 @@ def main():
         p.click("folder", ["Choose a folder...", "#langslot5", "Add the language"], pick=one)
         check(os.path.isfile(os.path.join(p.langs, "SPANISH.GXT")), "a folder with one .gxt installs it (SPANISH.GXT)")
         os.remove(os.path.join(p.langs, "SPANISH.GXT"))
+        # a file called french.gxt goes to the French slot without a tap on it
+        named = os.path.join(work, "pack", "french.gxt")
+        tiny_gxt(named, b"~k~~PED_SPRINT~\0")
+        p.click("named", ["Choose a text file...", "Add the language"], pick=named)
+        check(os.path.isfile(os.path.join(p.langs, "FRENCH.GXT")), "french.gxt picks the French slot by itself")
+        os.remove(os.path.join(p.langs, "FRENCH.GXT"))
         # 5. a name written by hand shows in the list; Remove clears the slot
         with open(os.path.join(p.langs, "names.ini"), "w", encoding="utf-8") as f:
             f.write("GERMAN=Português\n")

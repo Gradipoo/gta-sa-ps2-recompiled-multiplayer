@@ -23,6 +23,7 @@ namespace touch
     {
         Mode mode = Mode::Auto;
         float opacity = 0.65f;
+        float topOpacity = 1.0f; // the top row's
         bool haptics = true;
         bool touchPrimary = false; // a phone / tablet: the top row is always there (no F2 key)
         bool look = true;          // a drag on a free part of the screen turns the camera (contexts with "look")
@@ -46,6 +47,8 @@ namespace touch
         void setSchema(const Schema *schema);
         // Lays out again when the screen, the hand or the editor's moves changed.
         void setScreen(const Screen &screen);
+        // [sa] TOUCHICONS: on foot, whether the get-in button has a use; false hides it unless it is held or AIM is
+        void setEnterWanted(bool wanted);
         void setEdits(const Edits &edits);
         const Edits &edits() const { return m_edits; }
         void setOffsets(const std::vector<float> &offsets); // 2 per group, units (the groups' moves only)
@@ -110,10 +113,21 @@ namespace touch
         void setSnap(bool on) { m_snap = on; }
         bool snap() const { return m_snap; }
         bool editDragging() const { return m_editDragging; }
+        bool editPinching() const { return m_pinchA >= 0; }
+        bool editHeld() const; // a finger is on the picked control
+        bool selectionChanged() const; // the selection was moved, resized or switched off
         void selectNone() { m_editGroup = m_editControl = -1; }
         void select(int control); // as a tap on it
         // The selection's size (1 = as laid out): set, or scaled by a factor (both clamped to 0.5..2).
         float selectionSize() const;
+        // The picked control is past the schema's controls: a top button (the index after them), -1 else.
+        int editTop() const { return m_schema && m_editControl >= static_cast<int>(m_schema->controls.size()) ? m_editControl - static_cast<int>(m_schema->controls.size()) : -1; }
+        bool editsGroup() const { return m_editControl < 0 || (m_editWhole && m_editGroup >= 0); } // what a change goes to
+        Box editBox() const;         // the selection's place (not valid: nothing picked)
+        std::string editName() const;
+        // The picked button switched off or on. False: refused, Start and the gear cannot both go (nothing would open a menu).
+        bool selectionOff() const;
+        bool toggleSelection();
         void setSelectionSize(float size);
         void resetSelection();       // the selection back home, at its laid-out size
         bool takeOffsetsChanged();   // the edits changed (a drag or pinch ended, a size step): to save
@@ -136,7 +150,8 @@ namespace touch
         void releaseControls();
         bool editDown(int slot, float x, float y);
         void normalizeOffsets();
-        Adjust &selected();
+        Adjust &selected(Edits &e);
+        Adjust &selected() { return selected(m_edits); }
         int lookFingers() const;
 
         const Schema *m_schema = nullptr;

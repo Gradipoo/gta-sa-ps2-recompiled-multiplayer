@@ -21,7 +21,11 @@ SA_TEX_ARENA=0
 - It works the same on Windows, macOS, Linux, Android and iOS. `env.txt` lives where `sa.ini` lives (the data folder, or next to the
   game in an older layout). `SA_ENV_FILE=<path>` uses another file.
 
-The switches themselves are described next to the feature they change; `docs/PS2RECOMP_PATCHES.md` lists each one with what it does.
+The switches themselves are described next to the feature they change; `docs/SA_PATCHES.md` (San Andreas' own) and `docs/PS2RECOMP_PATCHES.md` (the runtime and the shared code) list each one with what it does.
+
+**Bully** reads the same file (`env.txt` in its data folder next to `settings.json`; `BULLY_ENV_FILE=<path>` uses another one) and also
+takes `BULLY_*` names; `BULLY_DATA_DIR` and `BULLY_ENV_FILE` cannot be set there. Its Overrides page lists a few of its own switches
+(skip the movies, timing fixes, drawing from the game's models).
 
 ## In the game: F2 > System > Advanced > Overrides
 
@@ -34,8 +38,8 @@ that have no row are edited in the file; the page says how many such lines it ho
 
 `sa.ini` only needs the values that differ from the default, but older builds also wrote values that happened to equal the default
 of their time. When a default changes, such a line would keep the player on the old value without them ever having chosen it.
-Version 4 handles the Game memory setting: a `game.ram_mb=128` from a file made before version 4 is removed, so a computer with 8 GB
-of RAM or more starts with the new 256 MB default (a phone's default is still 128 MB). Any other value (32, 64, 256) is a choice and
+Version 4 handles the Game memory setting: a `game.ram_mb=128` from a file made before version 4 is removed, so the game
+starts with the new 256 MB default. Any other value (32, 64, 256) is a choice and
 stays, as does Model memory.
 
 - Before the file is rewritten, the old one is copied to `sa.ini.bak`, and the game logs which lines it dropped.

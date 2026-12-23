@@ -9,6 +9,7 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_model_origin.h"
+#include "game/sa_net.h"
 #include "game/sa_trainer.h"
 #include "ps2_runtime.h"
 #include "game/sa_trainer_lists.h"
@@ -165,6 +166,7 @@ namespace gtasa::aimbar
             out.health = 0.0f;
         if (!std::isfinite(out.armour))
             out.armour = 0.0f;
+        net::playerCondition(ped, out.health, out.maxHealth, out.armour); // another player in multiplayer: their own health, not their copy's
         out.dead = out.health < 0.5f;
         // where the model comes from (sa_model_origin.h; a ped's .dff in an img is not looked at here)
         const modelorigin::Origin o = modelorigin::originOf(modelorigin::Kind::Ped, out.model, false);
@@ -217,7 +219,8 @@ namespace gtasa::aimbar
             const uint32_t ped = pool.objs + i * kPedSize;
             if (ped == player || !inRam(ped, kPedSize) || (g_only.load() && ped != g_only.load()))
                 continue;
-            const float hp = rdf(ped + kPedHealth);
+            float hp = rdf(ped + kPedHealth), full = 0.0f, armour = 0.0f;
+            net::playerCondition(ped, hp, full, armour);
             if (!(hp >= 0.5f))
                 continue; // dead (or garbage)
             float p[3];
@@ -381,6 +384,19 @@ namespace gtasa::aimbar
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         const float a = s.alpha * s.alpha * (3.0f - 2.0f * s.alpha); // eased fade
         auto col = [&](int r, int g, int b, float al) { return IM_COL32(r, g, b, static_cast<int>(std::clamp(al * a, 0.0f, 1.0f) * 255.0f)); };
+        // [sa] AIMSTYLE (controls.aim_bar_style 1): instead of a bar a small arrow over the head, its colour the target's health
+        // (green full, yellow half, red low: the colours of the game's own lock-on marker), smaller for a ped farther away
+        if (settings::value("controls.aim_bar_style") == 1)
+        {
+            const float f = std::clamp(s.frac, 0.0f, 1.0f);
+            const int r = static_cast<int>(255.0f * std::clamp(2.0f * (1.0f - f), 0.0f, 1.0f));
+            const int g = static_cast<int>(255.0f * std::clamp(2.0f * f, 0.0f, 1.0f));
+            const float sz = std::max(w * 0.14f * std::clamp(10.0f / std::max(rep.info.distance, 1.0f), 0.55f, 1.0f), 7.0f), ty = yb - h * 0.5f;
+            const ImVec2 p0(cxp - sz, ty - sz * 1.6f), p1(cxp + sz, ty - sz * 1.6f), p2(cxp, ty);
+            dl->AddTriangleFilled(ImVec2(p0.x - edge, p0.y - edge), ImVec2(p1.x + edge, p1.y - edge), ImVec2(p2.x, p2.y + edge * 1.5f), col(0, 0, 0, 0.85f));
+            dl->AddTriangleFilled(p0, p1, p2, col(r, g, 30, 1.0f));
+            return;
+        }
         // armour above the health bar (as the HUD shows it above), only when there is some
         if (s.armour > 0.01f)
         {

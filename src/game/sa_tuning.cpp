@@ -62,11 +62,7 @@ namespace gtasa::tuning
             return v;
         }
         uint32_t rd8(uint32_t a) { return static_cast<uint32_t>(sa_guest::rd8(a)); } // unsigned, as before
-        void wr8(uint32_t a, uint8_t v)
-        {
-            if (ram() && inRam(a, 1))
-                ram()[a] = v;
-        }
+        using sa_guest::wr8;
         using sa_str::fmt; // printf into a std::string (util/strfmt.h); fmt<256>: this file's old buffer, longer text is cut as before
         void toast(const std::string &t) { trainer::notify(t); }
 
@@ -194,7 +190,7 @@ namespace gtasa::tuning
 
         void post(std::function<trainer::GuestStep(uint32_t, uint32_t, int)> fn)
         {
-            if (!trainer::postGuest(std::move(fn)))
+            if (!trainer::postGuest(std::move(fn), true)) // true: the garage counts (docs/ACHIEVEMENTS.md "What counts")
                 toast("Tuning: the game is busy, try again");
         }
         trainer::GuestStep finish(std::string m = "ok")

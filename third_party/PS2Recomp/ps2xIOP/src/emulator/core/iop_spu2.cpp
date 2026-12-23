@@ -432,6 +432,7 @@ namespace ps2x::iop::detail
             const uint32_t index = (reg - 0x2E0u) / 4u;
             uint32_t &addr = index == 0u ? c.esa : c.revbAddr[index - 1u];
             addr = (reg & 2u) != 0u ? setLow(addr, value) : setHigh(addr, value);
+            c.revbRelSize = 0u;
             if (index == 0u)
                 c.revbPos = 0; // writing ESA restarts the buffer
             return;
@@ -653,6 +654,9 @@ namespace ps2x::iop::detail
         }
     }
 
+    static const bool g_traceStats = std::getenv("PS2X_TRACE_SPU2") != nullptr;
+    static bool traceStats() { return g_traceStats; } // [sa] the correlation sums of reportStats, three doubles a voice and sample
+
     int32_t IopSpu2::voiceSample(Core &c, uint32_t coreIndex, uint32_t voiceIndex)
     {
         Voice &v = c.voices[voiceIndex];
@@ -771,9 +775,23 @@ namespace ps2x::iop::detail
         if (c.esa < c.eea)
         {
             const uint32_t size = c.eea - c.esa + 1u;
-            auto at = [&](uint32_t reg, uint32_t back = 0u) {
-                const uint32_t rel = (c.revbPos + c.revbAddr[reg]) % size;
-                return (c.esa + (rel + size - back % size) % size) & kAddrMask;
+            // [sa] the divisions once per change of the work area, not ~20 per sample: (pos + a) % size with both below size.
+            // (writing ESA sets revbPos to 0, a new EEA may leave it behind the end)
+            if (c.revbRelSize != size)
+            {
+                for (uint32_t i = 0; i < 22u; ++i)
+                    c.revbRel[i] = c.revbAddr[i] % size;
+                c.revbRelSize = size;
+            }
+            const uint32_t base = c.revbPos < size ? c.revbPos : c.revbPos % size;
+            auto at = [&](uint32_t reg, uint32_t back = 0u) { // back < size, or 1
+                uint32_t rel = base + c.revbRel[reg];
+                if (rel >= size)
+                    rel -= size;
+                if (back >= size)
+                    back %= size;
+                rel = rel >= back ? rel - back : rel + size - back;
+                return (c.esa + rel) & kAddrMask;
             };
             auto rd = [&](uint32_t a) { return static_cast<int32_t>(static_cast<int16_t>(m_ram[a])); };
             const bool write = (c.attr & 0x80u) != 0u;
@@ -794,11 +812,11 @@ namespace ps2x::iop::detail
             wr(mDiff, diff);
             int32_t out = mul15(vol[1], rd(at(4 + side))) + mul15(vol[2], rd(at(6 + side))) + mul15(vol[3], rd(at(12 + side))) +
                           mul15(vol[4], rd(at(14 + side)));
-            const uint32_t apf1 = at(18 + side), apf1Src = at(18 + side, c.revbAddr[0]);
+            const uint32_t apf1 = at(18 + side), apf1Src = at(18 + side, c.revbRel[0]);
             const int32_t a1 = out - mul15(vAPF1, rd(apf1Src));
             wr(apf1, a1);
             out = mul15(clamp16(a1), vAPF1) + rd(apf1Src);
-            const uint32_t apf2 = at(20 + side), apf2Src = at(20 + side, c.revbAddr[1]);
+            const uint32_t apf2 = at(20 + side), apf2Src = at(20 + side, c.revbRel[1]);
             const int32_t a2 = out - mul15(vAPF2, rd(apf2Src));
             wr(apf2, a2);
             out = mul15(clamp16(a2), vAPF2) + rd(apf2Src);
@@ -851,9 +869,12 @@ namespace ps2x::iop::detail
                     v.dbgPeak = std::max<int32_t>(v.dbgPeak, std::max(std::abs(l), std::abs(r)));
                     v.dbgSamplePeak = std::max<int32_t>(v.dbgSamplePeak, std::abs(s));
                 }
-                m_stats.voiceLL += static_cast<double>(l) * l;
-                m_stats.voiceRR += static_cast<double>(r) * r;
-                m_stats.voiceLR += static_cast<double>(l) * r;
+                if (traceStats()) // [sa] (was: always)
+                {
+                    m_stats.voiceLL += static_cast<double>(l) * l;
+                    m_stats.voiceRR += static_cast<double>(r) * r;
+                    m_stats.voiceLR += static_cast<double>(l) * r;
+                }
                 const uint32_t bit = 1u << vi;
                 if (c.vmixL & bit)
                     dryL += l;
@@ -893,9 +914,12 @@ namespace ps2x::iop::detail
                 // (no sweep mode), as PCSX2 has it
                 const int32_t l = (inL * static_cast<int16_t>(c.bvolL)) >> 15;
                 const int32_t r = (inR * static_cast<int16_t>(c.bvolR)) >> 15;
-                m_stats.admaLL += static_cast<double>(inL) * inL;
-                m_stats.admaRR += static_cast<double>(inR) * inR;
-                m_stats.admaLR += static_cast<double>(inL) * inR;
+                if (traceStats())
+                {
+                    m_stats.admaLL += static_cast<double>(inL) * inL;
+                    m_stats.admaRR += static_cast<double>(inR) * inR;
+                    m_stats.admaLR += static_cast<double>(inL) * inR;
+                }
                 if (c.mmix & 0x80u)
                     mixL += l;
                 if (c.mmix & 0x40u)
@@ -997,7 +1021,7 @@ namespace ps2x::iop::detail
 
     void IopSpu2::reportStats()
     {
-        static const bool trace = std::getenv("PS2X_TRACE_SPU2") != nullptr;
+        const bool trace = traceStats();
         uint32_t active = 0;
         for (const Core &c : m_cores)
             for (const Voice &v : c.voices)
@@ -1044,9 +1068,12 @@ namespace ps2x::iop::detail
             int16_t l = 0, r = 0;
             mixOne(l, r);
             m_stats.peak = std::max<int32_t>(m_stats.peak, std::max(std::abs(l), std::abs(r)));
-            m_stats.outLL += static_cast<double>(l) * l;
-            m_stats.outRR += static_cast<double>(r) * r;
-            m_stats.outLR += static_cast<double>(l) * r;
+            if (traceStats())
+            {
+                m_stats.outLL += static_cast<double>(l) * l;
+                m_stats.outRR += static_cast<double>(r) * r;
+                m_stats.outLR += static_cast<double>(l) * r;
+            }
             if ((++m_stats.frames % (48000u * 5u)) == 0u)
                 reportStats();
             if (m_voiceLog && (m_nextSampleCycle / kCyclesPerSample) % 4800u == 0u)

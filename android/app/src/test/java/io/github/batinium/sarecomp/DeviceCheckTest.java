@@ -89,6 +89,11 @@ public final class DeviceCheckTest {
                 "Mali no push: no custom driver advice for a Mali");
         check(!r.blocksPlay(), "Mali no push: plays");
         check(all(r).contains("Custom GPU drivers are for Adreno only"), "Mali: Adreno-only note");
+        check(all(r).contains("one Mali-G52 phone has run the game, at about 5 frames per second")
+                        && !all(r).contains("not yet tested on a real phone"),
+                "Mali: the note says one G52 ran it, not 'untested'\n" + all(r));
+        check(pd != null && pd.detail.contains("one Mali-G52 phone has run the game with it") && !pd.detail.contains("not been tested"),
+                "Mali no push: the fallback has run once");
 
         // Adreno without push descriptors: the custom driver is suggested
         r = DeviceCheck.evaluate(phone("Adreno (TM) 650", DeviceCheck.VENDOR_QUALCOMM, 1, 3, swap));
@@ -231,7 +236,7 @@ public final class DeviceCheckTest {
                 + "[x] content://com.android.providers.downloads.documents/document/42\n"
                 + "[x] files at /data/user/0/io.github.batinium.sarecomp/files/pack\n"
                 + "[x] mail someone@example.com\n";
-        String rep = DeviceReport.report(p, r, "what: The graphics could not start\nwhy: vkCreateDevice failed", log);
+        String rep = DeviceReport.report("GTA San Andreas Recompiled", p, r, "what: The graphics could not start\nwhy: vkCreateDevice failed", log);
         check(rep.contains("Adreno (TM) 740") && rep.contains(push) && rep.contains("Verdict: WARN"), "report: GPU and verdict");
         check(!rep.contains("Download") && !rep.contains("my games") && !rep.contains("document/42")
                 && !rep.contains("someone@") && !rep.contains("io.github.batinium.sarecomp/files"), "report: scrubbed\n" + rep);

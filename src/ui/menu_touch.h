@@ -29,6 +29,9 @@ namespace ui::touchmenu
         float cx() const { return (x0 + x1) * 0.5f; }
         float cy() const { return (y0 + y1) * 0.5f; }
     };
+    // A menu's list on the screen, from the menu's measures: x0, w, by (where the rows begin), rowH, shown (rows).
+    template <class Geo>
+    Rect listWindow(const Geo &g) { return {g.x0, g.by, g.x0 + g.w, g.by + g.rowH * static_cast<float>(g.shown)}; }
 
     // One pointer (a finger, or the mouse's left button) over one menu: taps, drags and the scroll they make.
     class Gesture
@@ -136,7 +139,7 @@ namespace ui::touchmenu
     // Mod Bay, green for CLEO). `ImU32` is a 32-bit colour.
     void drawArrow(const Rect &r, bool right, uint32_t accent, bool enabled, bool selected);
     void drawSwitch(const Rect &r, bool on, uint32_t accent, bool locked);
-    void drawGo(const Rect &r, uint32_t accent, const char *label = "Go");
+    void drawGo(const Rect &r, uint32_t accent, const char *label = "Go"); // the label is shown in the menu language
     // The header's back (`back`: shown) and close buttons, square, at the header's left and right; their rects out.
     // headerRects only places them (for the hit test before drawing), headerButtons places and draws them. headerButtons
     // also draws the menu size buttons (A- A+) left of the close button and works them itself (a tap, a click, or L3 / R3 on

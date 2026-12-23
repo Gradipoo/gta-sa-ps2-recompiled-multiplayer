@@ -47,11 +47,13 @@
 // SA_STREAM_HEADROOM=0 lets the budget fill the heap as before,
 // SA_DRAWDIST_GUARD=0 turns the guard off, SA_ALPHA_LIST=n sizes the transparent entity list (200 = the game's; 1000 by
 // default since more distance means more foliage in it). Control channel: `drawdist` (state and counters), `drawdist reset` (clear the maxima).
+#include "game/sa_ramview.h"
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/atomic_util.h" // [sa] storeZero / atomicMax (the counters of the state line)
 #include "game/sa_drawdist.h"
-#include "game/sa_hook.h" // [sa] sa_hook::replace
+#include "game/sa_lodcheck.h" // [sa] `lodcheck`: drawn buildings without ground
+#include "core/guest/hook.h" // [sa] core::hook::replace
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
 #include "game/sa_texarena.h"
@@ -64,6 +66,7 @@
 #include "util/settings_rows.h" // settings::Rows
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "ui/gametext.h"
 
 #include <algorithm>
 #include <array>
@@ -104,7 +107,7 @@ namespace gtasa::drawdist
         constexpr int kAlphaListGame = 200;
         constexpr int kRwInstancesGame = 1000;
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origConstruct = nullptr, g_origAddEntity = nullptr, g_origAddLod = nullptr,
                                        g_origFarClip = nullptr, g_origBehind = nullptr, g_origListInit = nullptr,
                                        g_origListInsert = nullptr, g_origRemoveLru = nullptr, g_origMakeSpace = nullptr,
@@ -181,6 +184,12 @@ namespace gtasa::drawdist
                 return h;
             return g_streamCapOn.load() && limits::heapBytes() >= 96u * 1048576u ? 24 : 4;
         }
+        // [sa] The PS2's own heap (Game memory 32 MB) has no headroom to keep: with the game's 13.2 MB of models about 1.6-2 MB stays
+        // free. Keeping 4 MB free there dropped models the game had just loaded, every frame (4257 evictions in 3169 frames, models
+        // 16 s late, holes in the road). So on that heap nothing is dropped for headroom while the stream is within the game's own
+        // budget; the game makes room itself as on the PS2. SA_PS2_HEADROOM=1: the old rule.
+        const bool g_ps2Headroom = sa_env::is1("SA_PS2_HEADROOM");
+        bool withinPs2Budget(uint32_t used);
         std::atomic<uint32_t> g_heapFree{0}, g_heapLargest{0}, g_budgetTarget{0}, g_cappedFrames{0};
         std::atomic<int> g_extraMb{0};     // graphics.model_memory: MB added to the game's streaming budget
         // [sa] Model memory, what is really used: the setting is a request. The effective extra is min(max(setting, auto raise), what the
@@ -206,11 +215,25 @@ namespace gtasa::drawdist
         std::atomic<uint32_t> g_reqNew{0}, g_reqDone{0}, g_reqDropped{0}, g_latMaxFrames{0}, g_pendNow{0}, g_oldestPendFrames{0};
         std::atomic<uint64_t> g_latSumFrames{0}, g_latSumMs{0};
         std::atomic<uint32_t> g_latMaxMs{0};
+        // [sa] How long each model has been asked for without a break and is still missing: a request that is made and dropped every frame never
+        // shows as waiting above (the map stayed its far version, the ground had holes). `drawdist` starved=<now>/<most>
+        struct Asked
+        {
+            uint32_t frame = 0, sinceMs = 0; // the last request, the first of this row of requests
+        };
+        std::vector<Asked> g_asked(kScanIds);
+        constexpr uint32_t kAskedGapFrames = 30u, kStarvedMs = 5000u, kStarvedMany = 10u;
+        std::atomic<uint32_t> g_starved{0}, g_starvedMax{0};
+        uint32_t steadyMs() { return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
         std::atomic<int> g_resVeh{0}, g_resPed{0}, g_resMdl{0}, g_resTxd{0}, g_pendVeh{0}, g_pendPed{0}, g_pendMdl{0}, g_pendTxd{0};
         uint32_t g_gameBudget = 0;         // the game's own ms_memoryAvailable (set once at start-up)
         uint32_t g_written = 0;            // what this wrote last (0: nothing)
         std::atomic<uint32_t> g_budgetNow{0};
         int g_alphaListSize = 1000; // SA_ALPHA_LIST (entries of m_alphaEntityList; 200 = the game's)
+        bool withinPs2Budget(uint32_t used)
+        {
+            return !g_ps2Headroom && limits::extraHeapBytes() == 0u && g_gameBudget > 0u && used <= g_gameBudget;
+        }
         bool g_alphaExtra = true;   // SA_ALPHA_EXTRA=0: keep underwater (100) and list3 (50) at game size
         int g_rwInstancesSize = 8000; // SA_RW_INSTANCES (entries of ms_rwObjectInstances; 0 or 1000 = the game's 1000)
         std::atomic<int> g_alphaUsed{0}, g_maxAlphaUsed{0}, g_alphaCap{kAlphaListGame};
@@ -480,6 +503,49 @@ namespace gtasa::drawdist
             ctx->pc = ret; // return to the caller (RemoveModel)
         }
 
+        // [sa] A model that stands in two collision files (a mod's copy of an interior file next to the disc's, props in two packs):
+        // CFileLoader::LoadCollisionFile 0x3C78A0 reads it into the model's CColModel again and stores the new pointer over the old one, so
+        // the data of the first file is lost, and RemoveCol only frees the models whose slot is the file's own. With the True Definitive
+        // Edition inside the Four Dragons Casino this was 57 MB of lost blocks (heap tag 0xC) in 10 s, then 133 MB and a full heap. Now the
+        // old data is freed first, as CColStore::RemoveCol does. SA_COL_RELOAD_FREE=0: the old way.
+        const bool g_colReloadFree = sa_env::defaultOn("SA_COL_RELOAD_FREE");
+        PS2Runtime::RecompiledFunction g_origColParse2 = nullptr, g_origColParse1 = nullptr;
+        EntryCall g_ecColParse2{::gtasa::addr::worldrender::drawdist::kFnColFileParse2}, g_ecColParse1{::gtasa::addr::worldrender::drawdist::kFnColFileParse1};
+        std::atomic<uint32_t> g_colParsed{0}, g_colReloaded{0};
+        uint32_t g_colSlotParsed[::gtasa::wideids::kColSlots] = {}, g_colSlotReloaded[::gtasa::wideids::kColSlots] = {}; // models read per file (`streamwhy`)
+        // false: cut short, the hook returns at once
+        bool freeOldCollision(EntryCall &ec, int colReg, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const bool again = ec.resumed(ctx);
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if (ra != kRaColFileParse2 && ra != kRaColFileParse1) // only a collision file of the map; cars have their own loader
+                return true;
+            const uint32_t col = GPR_U32(ctx, colReg);
+            const uint32_t slot = GPR_U32(ctx, 22); // LoadCollisionFile keeps it in $s6
+            if (!again)
+            {
+                g_colParsed.fetch_add(1, std::memory_order_relaxed);
+                if (slot < ::gtasa::wideids::kColSlots)
+                    ++g_colSlotParsed[slot];
+            }
+            if (!inRam(col, 0x30) || !rd32(col + 0x2Cu))
+                return true;
+            g_colReloaded.fetch_add(1, std::memory_order_relaxed);
+            if (slot < ::gtasa::wideids::kColSlots)
+                ++g_colSlotReloaded[slot];
+            return !g_colReloadFree || !g_fnColRemoveVolumes || ec.call(g_fnColRemoveVolumes, kFnColRemoveVolumes, col, rdram, ctx, runtime, nullptr);
+        }
+        PS2_GUEST_CC void colParse2Hook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (freeOldCollision(g_ecColParse2, 6, rdram, ctx, runtime))
+                g_origColParse2(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void colParse1Hook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (freeOldCollision(g_ecColParse1, 5, rdram, ctx, runtime))
+                g_origColParse1(rdram, ctx, runtime);
+        }
+
         // false: a call was cut short (ec.call): the hook returns at once
         bool evictForHeadroom(EntryCall &ec, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime,
                               uint32_t targetBudget, uint32_t minFreeBytes, int maxEvict, bool allowBehind, uint32_t &evicted, bool *lruEmpty = nullptr)
@@ -494,7 +560,7 @@ namespace gtasa::drawdist
             {
                 const bool haveFree = limits::heapFreeNow(heapFree, heapLargest);
                 const bool overBudget = targetBudget > 0 && rd32(kMemUsed) > targetBudget;
-                const bool underHeadroom = haveFree && minFreeBytes > 0 && heapFree < minFreeBytes;
+                const bool underHeadroom = haveFree && minFreeBytes > 0 && heapFree < minFreeBytes && !withinPs2Budget(rd32(kMemUsed));
                 if (!overBudget && !underHeadroom)
                     break;
                 uint32_t v0 = 0;
@@ -508,7 +574,7 @@ namespace gtasa::drawdist
                 }
                 ++evicted;
             }
-            if (allowBehind && g_origBehind && minFreeBytes > 0 &&
+            if (allowBehind && g_origBehind && minFreeBytes > 0 && !withinPs2Budget(rd32(kMemUsed)) &&
                 limits::heapFreeNow(heapFree, heapLargest) && heapFree < minFreeBytes)
                 return ec.call(g_origBehind, kFnDeleteBehindCamera, minFreeBytes - heapFree, rdram, ctx, runtime, nullptr);
             return true;
@@ -536,7 +602,7 @@ namespace gtasa::drawdist
             const bool haveFree = limits::heapFreeNow(heapFree, heapLargest);
             const bool forced = g_pressureForce.load() > 0 && g_pressureForce.fetch_sub(1) > 0;
             const bool over = forced || (budget > 0 && used > budget);
-            const bool low = haveFree && minFree > 0 && heapFree < minFree;
+            const bool low = haveFree && minFree > 0 && heapFree < minFree && !withinPs2Budget(used);
             if (!over && !low)
                 return true;
             const uint32_t n = g_pressureFrames.fetch_add(1) + 1;
@@ -647,7 +713,7 @@ namespace gtasa::drawdist
             if (!g_loggedBudget && g_gameBudget > 0)
             {
                 g_loggedBudget = true;
-                std::fprintf(stderr, "[sa-drawdist] model memory: %s\n", modelMemoryNote().c_str());
+                std::fprintf(stderr, "[sa-drawdist] model memory: %s\n", ui::gametext::plainText(modelMemoryNote()).c_str());
             }
             return finished;
         }
@@ -816,9 +882,18 @@ namespace gtasa::drawdist
             if (g_frameNo % 20u == 0u && g_ram && inRam(kStreamInfo, kScanIds * 12u))
             {
                 int rv = 0, rp = 0, rm = 0, rt = 0, pv = 0, pp = 0, pm = 0, pt = 0;
+                uint32_t starved = 0;
+                const uint32_t ms = steadyMs();
                 for (uint32_t id = 0; id < kScanIds; ++id)
                 {
                     const uint32_t st = g_ram[kStreamInfo + 12u * id + 6u] & 7u;
+                    if (Asked &a = g_asked[id]; a.frame)
+                    {
+                        if (st == 1u || g_frameNo - a.frame > kAskedGapFrames)
+                            a.frame = 0;
+                        else if (ms - a.sinceMs > kStarvedMs)
+                            ++starved;
+                    }
                     if (st == 0u)
                         continue;
                     const bool loaded = st == 1u;
@@ -830,6 +905,18 @@ namespace gtasa::drawdist
                         (loaded ? rp : pp)++;
                     else
                         (loaded ? rm : pm)++;
+                }
+                g_starved.store(starved);
+                static uint32_t many = 0; // scans in a row
+                static bool told = false;
+                many = starved >= kStarvedMany ? many + 1u : 0u;
+                if (many >= 10u && starved > g_starvedMax.load())
+                    g_starvedMax.store(starved);
+                if (many >= 10u && !std::exchange(told, true))
+                {
+                    const std::string what = std::to_string(starved) + " models have been asked for over 5 seconds and do not load (blurry buildings, missing ground)";
+                    std::fprintf(stderr, "[sa-drawdist] %s\n", what.c_str());
+                    gtasa::diag::health::error("drawdist", what);
                 }
                 g_resVeh.store(rv);
                 g_resPed.store(rp);
@@ -962,6 +1049,7 @@ namespace gtasa::drawdist
             g_lodMult.store(rdf(kLodDistMult));
             if (g_popOn.load())
                 popFrame();
+            ::gtasa::lodcheck::frame(); // [sa] answers a waiting `lodcheck` from the finished lists
             g_frames.fetch_add(1);
         }
 
@@ -1015,12 +1103,32 @@ namespace gtasa::drawdist
             }
         }
 
+        // [sa] SA_FOLIAGE_WATCH=1 (issue 58): one line for every time the heap is full or things behind the camera go: who asked, how much, what is free
+        const bool g_askLog = sa_env::is1("SA_FOLIAGE_WATCH");
+        bool isCallSite(uint32_t ra);
+        void askLine(const char *what, R5900Context *ctx)
+        {
+            uint32_t fr = 0, largest = 0, links = 0, who[4] = {};
+            limits::heapFreeNow(fr, largest);
+            for (uint32_t l = rd32(kRwInstances + 8u); l && l != kRwInstances + 0xCu && links < 9000u; l = rd32(l + 8u))
+                ++links;
+            int n = 0;
+            for (uint32_t i = 0; i < 160u && n < 4; ++i)
+                if (const uint32_t w = rd32(GPR_U32(ctx, 29) + i * 4u); w >= kAllocatorCodeEnd && isCallSite(w))
+                    who[n++] = w;
+            std::fprintf(stderr, "[sa-watch] %s frame %u ra %08x arg %d s0 %x s1 %x s2 %x used %u of %u heap free %u largest %u instances %u callers %08x %08x %08x %08x\n",
+                         what, g_frameNo, GPR_U32(ctx, 31), static_cast<int>(GPR_U32(ctx, 4)), GPR_U32(ctx, 16), GPR_U32(ctx, 17), GPR_U32(ctx, 18),
+                         rd32(kMemUsed), rd32(kMemAvailable), fr, largest, links, who[0], who[1], who[2], who[3]);
+        }
+
         // [sa] counters only: who asked for space (the budget before a load, or operator new with the heap full)
         PS2_GUEST_CC void makeSpaceHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const bool heap = GPR_U32(ctx, 31) < kAllocatorCodeEnd;
             (heap ? g_makeSpaceHeap : g_makeSpaceStream).fetch_add(1);
             g_inHeapMakeSpace = heap;
+            if (g_askLog && heap)
+                askLine("ask", ctx);
             g_origMakeSpace(rdram, ctx, runtime);
             g_inHeapMakeSpace = false;
         }
@@ -1034,25 +1142,48 @@ namespace gtasa::drawdist
         struct HeapEv
         {
             uint32_t kind, a, b, ra, frame, c;
+            uint32_t who[4]; // [sa] SA_HEAPCHECK only: the return addresses above the allocator (call sites found on the stack)
         };
-        constexpr uint32_t kEvN = 1024u;
+        constexpr uint32_t kEvN = 16384u;
+        bool isCallSite(uint32_t ra);
         HeapEv g_ev[kEvN];
         uint32_t g_evAt = 0;                  // game thread
         std::atomic<uint32_t> g_heapChecks{0}, g_heapBad{0};
         bool g_heapReported = false;
-        void evPush(uint32_t kind, uint32_t a, uint32_t b, uint32_t ra, uint32_t c = 0)
+        void evPush(uint32_t kind, uint32_t a, uint32_t b, uint32_t ra, uint32_t c = 0, const R5900Context *ctx = nullptr)
         {
-            g_ev[g_evAt++ % kEvN] = {kind, a, b, ra, g_frameNo, c};
+            HeapEv &e = g_ev[g_evAt++ % kEvN];
+            e = {kind, a, b, ra, g_frameNo, c, {}};
+            if (ctx && g_heapCheckEvery > 0)
+                for (uint32_t i = 0, n = 0; i < 160u && n < 4u; ++i)
+                    if (const uint32_t w = rd32(GPR_U32(ctx, 29) + i * 4u); w >= kAllocatorCodeEnd && isCallSite(w))
+                        e.who[n++] = w;
         }
         const char *evName(uint32_t k) { return k == 1 ? "free" : k == 2 ? "move" : k == 3 ? "exhausted" : k == 4 ? "alloc(size,ret)" : k == 5 ? "moved-to(newsize)" : k == 6 ? "cdread(dest,bytes,ra,lsn)" : "?"; }
+        void evLine(const HeapEv &e)
+        {
+            std::fprintf(stderr, "[sa-heap]   f%u %s a=0x%08x b=0x%08x ra=0x%08x c=0x%x by %08x %08x %08x %08x\n", e.frame, evName(e.kind), e.a, e.b, e.ra, e.c, e.who[0], e.who[1],
+                         e.who[2], e.who[3]);
+        }
         void evDump(uint32_t n)
         {
             const uint32_t have = std::min(g_evAt, kEvN);
             std::fprintf(stderr, "[sa-heap] last %u events (oldest first):\n", std::min(n, have));
             for (uint32_t i = std::min(n, have); i > 0; --i)
+                evLine(g_ev[(g_evAt - i) % kEvN]);
+        }
+        // [sa] everything the ring still knows about the place of one block: who had it, freed it, moved it
+        void evBlock(uint32_t blk)
+        {
+            std::fprintf(stderr, "[sa-heap] events that touched block 0x%08x (oldest first):\n", blk);
+            for (uint32_t i = std::min(g_evAt, kEvN); i > 0; --i)
             {
                 const HeapEv &e = g_ev[(g_evAt - i) % kEvN];
-                std::fprintf(stderr, "[sa-heap]   f%u %s a=0x%08x b=0x%08x ra=0x%08x c=0x%x\n", e.frame, evName(e.kind), e.a, e.b, e.ra, e.c);
+                const uint32_t pay = blk + 0x10u;
+                // an address with its size: alloc a = size, b = block; move a = old place, b = new place, c = size; free b = block, c = size
+                const bool hit = e.kind == 1u ? pay - e.b <= e.c : e.kind == 4u ? pay - e.b <= e.a : e.kind == 2u && (pay - e.a <= e.c || pay - e.b <= e.c);
+                if (hit)
+                    evLine(e);
             }
         }
         uint8_t rd8(uint32_t a) { return sa_guest::load<uint8_t>(g_ram, a & sa_guest::kKsegMask, inRam(a & sa_guest::kKsegMask, 1)); }
@@ -1198,6 +1329,7 @@ namespace gtasa::drawdist
                     for (uint32_t a = (fb & ~0xFu) - 0x20u; a < (fb & ~0xFu) + 0x50u; a += 16u)
                         std::fprintf(stderr, "[sa-heap]   %08x: %08x %08x %08x %08x\n", a, rd32(a), rd32(a + 4), rd32(a + 8), rd32(a + 12));
                     evDump(48);
+                    evBlock(fb);
                     evCovering(fb);
                 }
                 g_heapReported = true;
@@ -1259,7 +1391,7 @@ namespace gtasa::drawdist
                 probeAlloc(rdram, ctx, heap, size);
             if (g_paranoid && ctx->pc == ra && (heap == kMainHeapObj || heap == kSmallHeapObj))
             {
-                evPush(4, size, GPR_U32(ctx, 2), ra);
+                evPush(4, size, GPR_U32(ctx, 2), ra, 0, ctx);
                 const uint32_t v0 = GPR_U32(ctx, 2), sv = GPR_U32(ctx, 31);
                 (void)sv;
                 if (paranoid("after alloc", 5, ctx))
@@ -1270,7 +1402,7 @@ namespace gtasa::drawdist
         PS2_GUEST_CC void heapFreeCoreHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t heap = GPR_U32(ctx, 4), pay = GPR_U32(ctx, 5), ra = GPR_U32(ctx, 31);
-            evPush(1, heap, pay, ra);
+            evPush(1, heap, pay, ra, g_heapCheckEvery > 0 ? rd32(pay - 0x10u) : 0u, ctx);
             if (g_heapCheckEvery > 0 && !g_heapReported && (heap == kMainHeapObj || heap == kSmallHeapObj))
             {
                 const uint32_t hdr = pay - 0x10u, size = rd32(hdr);
@@ -1319,7 +1451,7 @@ namespace gtasa::drawdist
             const uint32_t nb = GPR_U32(ctx, 2);
             if (g_probe && nb != p && nb)
                 probeMove(p, nb);
-            evPush(2, p, nb, ra, oldSize | (rd32(nb - 0x10u) << 0 ? 0u : 0u));
+            evPush(2, p, nb, ra, oldSize, ctx);
             if (g_moveScan && nb != p && nb && g_pendMoves.size() < 64)
                 g_pendMoves.push_back({p, nb, oldSize, ra});
             if (nb != p)
@@ -1598,6 +1730,9 @@ namespace gtasa::drawdist
             auto idOf = [&](uint32_t node) { return node >= kStreamInfo ? (node - kStreamInfo) / 12u : 0xFFFFFFFFu; };
             const uint32_t sId = idOf(startNode), eId = idOf(endNode);
             line("memUsed=%.2fMB avail=%.2fMB start=0x%x(id %u) end=0x%x(id %u)", rd32(kMemUsed) / 1048576.0, rd32(kMemAvailable) / 1048576.0, startNode, sId, endNode, eId);
+            for (uint32_t s = 0; s < kColSlots; ++s) // collision files read: models parsed / read over data that was still there
+                if (g_colSlotReloaded[s] || g_colSlotParsed[s] > 400u)
+                    line("col slot %u: models read %u, over old data %u", s, g_colSlotParsed[s], g_colSlotReloaded[s]);
             std::vector<uint8_t> seen(kStreamIds, 0); // bit 1: on the next walk, bit 2: on the prev walk
             for (int dir = 0; dir < 2; ++dir)
             {
@@ -1879,6 +2014,7 @@ namespace gtasa::drawdist
                 };
                 std::map<uint32_t, CallerAcc> by1;
                 std::map<std::pair<uint32_t, uint32_t>, CallerAcc> by12;
+                std::map<std::pair<uint32_t, uint64_t>, CallerAcc> byTag; // (tag, ra0 << 32 | ra1)
                 uint64_t unknownBytes = 0, usedBytes = 0, freeBytes = 0;
                 uint32_t unknownN = 0, blocks = 0, usedN = 0, freeN = 0;
                 uint32_t b = start;
@@ -1910,6 +2046,11 @@ namespace gtasa::drawdist
                             unknownBytes += sz, ++unknownN;
                         else
                         {
+                            if (tag >= 7u && tag <= 0xDu) // [sa] COPLAND: the streamed tags (ms_memoryUsed) by caller pair
+                            {
+                                CallerAcc &ct = byTag[{tag, (static_cast<uint64_t>(it->second.ra[0]) << 32) | it->second.ra[1]}];
+                                ct.bytes += sz, ++ct.n, ct.biggest = std::max(ct.biggest, sz);
+                            }
                             CallerAcc &c1 = by1[it->second.ra[0]];
                             c1.bytes += sz, ++c1.n, c1.biggest = std::max(c1.biggest, sz);
                             CallerAcc &c2 = by12[{it->second.ra[0], it->second.ra[1]}];
@@ -1948,6 +2089,15 @@ namespace gtasa::drawdist
                 std::sort(o2.rbegin(), o2.rend());
                 for (size_t i = 0; i < o2.size() && i < 15; ++i)
                     line("heap_by_caller12 #%zu ra=%08x<-%08x %.2fMB n=%u", i + 1, o2[i].second.first, o2[i].second.second, o2[i].first / 1048576.0, by12[o2[i].second].n);
+                {
+                    std::vector<std::pair<uint64_t, std::pair<uint32_t, uint64_t>>> ot;
+                    for (auto &[k, c] : byTag)
+                        ot.push_back({c.bytes, k});
+                    std::sort(ot.rbegin(), ot.rend());
+                    for (size_t i = 0; i < ot.size() && i < 20; ++i)
+                        line("heap_stream_tag_by_caller #%zu tag=0x%x ra=%08x<-%08x %.2fMB n=%u biggest=%.3fMB", i + 1, ot[i].second.first, static_cast<uint32_t>(ot[i].second.second >> 32),
+                             static_cast<uint32_t>(ot[i].second.second), ot[i].first / 1048576.0, byTag[ot[i].second].n, byTag[ot[i].second].biggest / 1048576.0);
+                }
                 // ---- [sa] txd pixels: walk loaded CTxdStore dictionaries and sum RwRaster pixel/palette heap blocks
                 {
                     const uint32_t txdPool = rd32(kGp + 0x0F64u);
@@ -2049,6 +2199,7 @@ namespace gtasa::drawdist
             evDump(32);
             gtasa::diag::reportUnexpectedExit(msg);
             std::fflush(stderr);
+            gtasa::diag::finishCrashOutput();
             std::_Exit(3);
         }
         // [sa] The allocators (0x1005E0..0x101A00) retry forever: MakeSpaceFor, then after 10 tries this handler (it moves every building's
@@ -2089,6 +2240,8 @@ namespace gtasa::drawdist
                     if (g_heapCheckEvery > 0 && (g_exhaustedRun == 1u || g_exhaustedRun == 2u))
                         heapCheckNow("exhausted", false);
                 }
+                if (g_askLog)
+                    askLine("exhausted", ctx);
                 // escalation (SA_HEAPFREE=0 off): the allocator keeps asking after a few tries; drop the models behind the camera too (the game's own
                 // DeleteRwObjectsBehindCamera 0x2C5C20, what MakeSpaceFor falls back to), a bigger share each 4th call
                 if (g_heapEscalate && g_exhaustedRun >= 4u && (g_exhaustedRun & 3u) == 0u && g_origBehind && !g_ecExhausted.anyPending())
@@ -2202,6 +2355,10 @@ namespace gtasa::drawdist
             g_origRequestModel(rdram, ctx, runtime);
             if (id < kScanIds && g_ram && (g_ram[kStreamInfo + 12u * id + 6u] & 7u) == 2u)
             {
+                Asked &a = g_asked[id];
+                if (!a.frame || g_frameNo - a.frame > kAskedGapFrames)
+                    a.sinceMs = steadyMs();
+                a.frame = std::max(g_frameNo, 1u);
                 bool known = false;
                 for (const PendingReq &r : g_pending)
                     if (r.id == id)
@@ -2220,6 +2377,8 @@ namespace gtasa::drawdist
         PS2_GUEST_CC void behindCameraHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_behindCamera.fetch_add(1);
+            if (g_askLog)
+                askLine("behind", ctx);
             if (g_inHeapMakeSpace)
                 g_behindHeap.fetch_add(1);
             if (g_guardOn.load() && userLod() > 1.0f)
@@ -2233,10 +2392,11 @@ namespace gtasa::drawdist
 
         bool hook(PS2Runtime &runtime, uint32_t addr, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
         {
-            return sa_hook::replace(runtime, addr, fn, orig, "drawdist", "drawdist");
+            return core::hook::replace(runtime, addr, fn, orig, "drawdist", "drawdist");
         }
     }
 
+    int lodPercent() { return g_origConstruct ? std::clamp(g_lodPct.load(), kMinPercent, kMaxPercent) : 100; }
     void setLodPercent(int percent) { g_lodPct.store(std::clamp(percent, kMinPercent, kMaxPercent)); }
     void setFarPercent(int percent) { g_farPct.store(std::clamp(percent, kMinPercent, kMaxPercent)); }
     void setGuard(bool on) { g_guardOn.store(on); }
@@ -2248,7 +2408,8 @@ namespace gtasa::drawdist
 
     std::string modelMemoryNote()
     {
-        char b[360];
+        char b[360] = "";
+        std::string out;
         const int asked = g_extraMb.load(), cap = ramCapMb();
         const int wanted = std::max(asked, g_autoOn.load() ? g_autoMb.load() : 0);
         const bool running = g_frames.load() > 0 || g_loggedBudget;
@@ -2273,14 +2434,18 @@ namespace gtasa::drawdist
             std::snprintf(b, sizeof b, "Set +%d MB; the game raised it to +%d MB because streaming was memory-bound at this view distance. Budget %.1f MB, %.1f in use.",
                           asked, eff, budget, used);
         else
-            std::snprintf(b, sizeof b, "Using +%d MB. Budget %.1f MB, %.1f in use.", eff, budget, used);
-        std::string out = b;
+        {
+            char total[24], now[24];
+            std::snprintf(total, sizeof total, "%.1f", budget), std::snprintf(now, sizeof now, "%.1f", used);
+            out = ui::gametext::tagged("Using +{0} MB. Budget {1} MB, {2} in use.", {std::to_string(eff), total, now});
+        }
+        out += b;
         if (const double capMb = streamCapMb(); running && capMb > 0.0)
         {
             const int capExtra = static_cast<int>(capMb - g_gameBudget / 1048576.0);
-            char c[160];
-            std::snprintf(c, sizeof c, " The heap holds streaming up to %.1f MB (+%d MB) with %d MB kept free.", capMb, std::max(capExtra, 0), headroomMb());
-            out += c;
+            char most[24];
+            std::snprintf(most, sizeof most, "%.1f", capMb);
+            out += " " + ui::gametext::tagged("The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.", {most, std::to_string(std::max(capExtra, 0)), std::to_string(headroomMb())});
         }
         return out;
     }
@@ -2377,6 +2542,7 @@ namespace gtasa::drawdist
                         hook(runtime, kFnRemoveModel, &removeModelHook, g_origRemoveModel) &&
                         (!g_colRemoveOn || ((g_fnColRemoveVolumes = runtime.lookupFunction(kFnColRemoveVolumes)) != nullptr &&
                                             hook(runtime, kFnColStoreRemoveCol, &removeColHook, g_origRemoveCol))) &&
+                        hook(runtime, kFnColFileParse2, &colParse2Hook, g_origColParse2) && hook(runtime, kFnColFileParse1, &colParse1Hook, g_origColParse1) &&
                         hook(runtime, kFnRequestModel, &requestModelHook, g_origRequestModel) &&
                         ((g_alphaListSize == kAlphaListGame && !g_alphaExtra) || hook(runtime, kFnLinkListInit, &listInitHook, g_origListInit)) &&
                         (g_rwInstancesSize == kRwInstancesGame || hook(runtime, kFnOperatorNewArray, &newArrayHook, g_origNewArray));
@@ -2384,6 +2550,16 @@ namespace gtasa::drawdist
             !hook(runtime, kFnHeapLock, &heapLockHook, g_origHeapLock))
             runtime.replaceFunction(kFnHeapUnlock, g_origHeapUnlock); // both or neither
         gtasa::diag::addFreezeInfo([] { return heapLockText(); });
+        // [sa] a freeze in the allocator's own list walk (0x10D218 / 0x10D408 / 0x10E228) is a broken heap: name the blocks in the run log
+        gtasa::diag::addFreezeInfo([] {
+            const HeapWalk w = heapWalk(kMainHeapObj, "main", true);
+            if (w.bad)
+                evDump(48);
+            char b[200];
+            std::snprintf(b, sizeof b, "heap walk: %u problems, first at 0x%08x (blocks %u, free %u / %.2f MB, in the list %u, in the bins %u)\n", w.bad, w.firstBad, w.blocks,
+                          w.freeBlocks, w.freeBytes / 1048576.0, w.listBlocks, w.binBlocks);
+            return std::string(b);
+        });
         std::fprintf(stderr, "[sa-drawdist] %s: LOD distance %d%%, view distance %d%%, streaming guard %s, heap headroom %d MB (SA_STREAM_CAP=%d)\n",
                      ok ? "on" : "partly on", g_lodPct.load(), g_farPct.load(), g_guardOn.load() ? "on" : "off", headroomMb(), g_streamCapOn.load() ? 1 : 0);
 
@@ -2405,6 +2581,7 @@ namespace gtasa::drawdist
             }
             reply("error no frame within 20 s");
         });
+        ::gtasa::lodcheck::install();
         // streamwhy: what is loaded and why it stays (streamWhy; read on the control thread, works while the game thread is stuck)
         ps2control::addCommand("streamwhy", [](const std::string &, ps2control::Reply reply) { reply(g_ram ? streamWhy() : std::string("error no game yet")); });
         ps2control::addCommand("heapgiveup",[](const std::string &, ps2control::Reply reply) {
@@ -2419,7 +2596,7 @@ namespace gtasa::drawdist
                                      g_droppedEntities, g_droppedLods, g_behindCamera, g_guardSteps, g_maxAlphaUsed, g_alphaFull,
                                      g_alphaFullUw, g_lruRemoved, g_maxFading, g_makeSpaceStream, g_makeSpaceHeap, g_lruHeap,
                                      g_behindHeap, g_heapExhausted, g_cappedFrames, g_thrash, g_thrashSteps, g_reqNew, g_reqDone,
-                                     g_reqDropped, g_latSumFrames, g_latSumMs, g_latMaxFrames, g_latMaxMs, g_boundFrames);
+                                     g_reqDropped, g_latSumFrames, g_latSumMs, g_latMaxFrames, g_latMaxMs, g_boundFrames, g_starvedMax);
             }
             char buf[2000];
             std::snprintf(buf, sizeof(buf),
@@ -2442,20 +2619,21 @@ namespace gtasa::drawdist
             // [sa] thrash=<models asked for again within 30 frames of their LRU removal>/<guard steps it caused>/<on>
             std::snprintf(buf + n2, sizeof(buf) - n2, " thrash=%u/%u/%d", g_thrash.load(), g_thrashSteps.load(), g_thrashGuard.load() ? 1 : 0);
             // [sa] model memory: setting / auto raise / RAM-mode cap / effective extra (MB), frames memory-bound; streaming requests: new / loaded /
-            // dropped, latency request -> loaded (mean/max frames, mean/max ms), pending now and the oldest's age; residency (loaded+pending) of
+            // dropped, models missing for over 5 s though asked for all the time (now / most), latency request -> loaded (mean/max frames, mean/max ms), pending now and the oldest's age; residency (loaded+pending) of
             // vehicle / ped / other models and txds
             const size_t n3 = std::strlen(buf);
             const uint32_t done = g_reqDone.load();
             std::snprintf(buf + n3, sizeof(buf) - n3,
-                          " mm=%d/%d/%d/%d bound=%u auto=%d sreq=%u/%u/%u lat=%.1f/%u,%.0f/%ums pend=%u oldest=%u res_veh=%d+%d res_ped=%d+%d res_mdl=%d+%d res_txd=%d+%d",
+                          " mm=%d/%d/%d/%d bound=%u auto=%d sreq=%u/%u/%u starved=%u/%u lat=%.1f/%u,%.0f/%ums pend=%u oldest=%u res_veh=%d+%d res_ped=%d+%d res_mdl=%d+%d res_txd=%d+%d",
                           g_extraMb.load(), g_autoMb.load(), g_capMb.load(), g_effMb.load(), g_boundFrames.load(), g_autoOn.load() ? 1 : 0,
-                          g_reqNew.load(), done, g_reqDropped.load(), done ? static_cast<double>(g_latSumFrames.load()) / done : 0.0, g_latMaxFrames.load(),
+                          g_reqNew.load(), done, g_reqDropped.load(), g_starved.load(), g_starvedMax.load(), done ? static_cast<double>(g_latSumFrames.load()) / done : 0.0, g_latMaxFrames.load(),
                           done ? static_cast<double>(g_latSumMs.load()) / done : 0.0, g_latMaxMs.load(), g_pendNow.load(), g_oldestPendFrames.load(),
                           g_resVeh.load(), g_pendVeh.load(), g_resPed.load(), g_pendPed.load(), g_resMdl.load(), g_pendMdl.load(), g_resTxd.load(), g_pendTxd.load());
             // [sa] eviction calls made by the hooks (EntryCall): all / cut short by an EE checkpoint and resumed / cut short and dropped (SA_EVICT_RESUME=0)
             const size_t n4 = std::strlen(buf);
-            std::snprintf(buf + n4, sizeof(buf) - n4, " evict_calls=%u evict_cut=%u evict_dropped=%u evict_thrown=%u resume=%d colremove=%u/%u/%d pressure=%u/%u/%d", g_evictCalls.load(), g_evictCut.load(),
+            std::snprintf(buf + n4, sizeof(buf) - n4, " evict_calls=%u evict_cut=%u evict_dropped=%u evict_thrown=%u resume=%d colremove=%u/%u/%d colparse=%u/%u/%d pressure=%u/%u/%d", g_evictCalls.load(), g_evictCut.load(),
                           g_evictDropped.load(), g_evictThrown.load(), g_evictResume ? 1 : 0, g_colRemoveCalls.load(), g_colFreed.load(), g_colRemoveOn ? 1 : 0,
+                          g_colParsed.load(), g_colReloaded.load(), g_colReloadFree ? 1 : 0,
                           g_pressureFrames.load(), g_pressureBehind.load(), g_pressureOn.load() ? 1 : 0);
             reply(buf);
         });
@@ -2518,39 +2696,37 @@ namespace gtasa::drawdist
         using settings::Type;
         const std::vector<settings::Choice> choices = settings::distanceSteps("100% (original)");
         const settings::Rows imageDistance{"Image", "Distance"}; // util/settings_rows.h
-        settings::Spec s = imageDistance.spec("graphics.lod_distance", "Detail distance",
-                                              "How far buildings and objects keep full detail. Costs memory.",
-                                              Type::Choice);
-        s.choices = choices;
-#if defined(__ANDROID__) || defined(SA_IOS)
-        s.defaultValue = 100;
-#else
-        s.defaultValue = 125; // [sa] defaults.version 3: a computer starts a little past the PS2 (100 percent)
-        s.legacyDefault = 100;
-        s.changedIn = 3;
-#endif
-        s.env = "SA_LOD_DIST";
-        s.onChange = [](int v) { setLodPercent(v); };
-        settings::add(s);
-
-        s = imageDistance.spec("graphics.view_distance", "View distance",
-                               "How far you can see. Costs frame rate.",
-                               Type::Choice);
-        s.choices = choices;
-#if defined(__ANDROID__) || defined(SA_IOS)
-        s.defaultValue = 100;
-#else
-        s.defaultValue = 125; // [sa] defaults.version 3: a computer starts a little past the PS2 (100 percent)
-        s.legacyDefault = 100;
-        s.changedIn = 3;
-#endif
-        s.env = "SA_VIEW_DIST";
-        s.onChange = [](int v) { setFarPercent(v); };
-        settings::add(s);
+        // [sa] One row for the three below it (they are under Graphics > Advanced): its value is worked out from theirs, nothing of
+        // its own is saved. Foliage distance is a share of the detail distance, so 100 makes the trees go as far as the buildings.
+        {
+            static const char *const kLod = "graphics.lod_distance", *const kView = "graphics.view_distance", *const kPlants = "graphics.foliage_distance";
+            settings::Spec s = imageDistance.spec("graphics.draw_distance", "Draw distance",
+                                                  "How far you see the world in full detail. Farther costs frame rate.", Type::Choice,
+                                                  settings::look::kPhone ? 100 : 125);
+            s.choices = {{"Original (PS2)", 100}, {"Normal", 125}, {"Far", 200}, {"Very far", 300}};
+            s.transient = true;
+            s.derived = [] {
+                const int v = settings::value(kLod);
+                const bool step = v == 100 || v == 125 || v == 200 || v == 300;
+                return step && settings::value(kView) == v && settings::value(kPlants) == 100 ? v : 0; // 0: values of the player's own
+            };
+            s.displayValue = [](int v) { return std::string(v == 0 ? TR_NOOP("Custom") : ""); };
+            s.onChange = [](int v) {
+                settings::set(kLod, v);
+                settings::set(kView, v);
+                settings::set(kPlants, 100);
+            };
+            settings::add(std::move(s));
+        }
+        // [sa] defaults.version 3: a computer starts at 125 percent, a little past the PS2 (settings/look.cpp, the look table)
+        imageDistance.lookRow("graphics.lod_distance", "Detail distance", "How far buildings and objects keep full detail. Costs memory.",
+                              choices, [](int v) { setLodPercent(v); });
+        imageDistance.lookRow("graphics.view_distance", "View distance", "How far you can see. Costs frame rate.",
+                              choices, [](int v) { setFarPercent(v); });
 
         // [sa] default: what the heap has room for (+24 MB with System > Memory and limits > Game memory 64 MB: 8 MB of the 55.3 MB heap stayed
         // free with the budget full, LOD distance 300%, the HD vehicle pack; above +6 MB needs the 64 MB heap)
-        s = imageDistance.spec("graphics.model_memory", "Model memory",
+        settings::Spec s = imageDistance.spec("graphics.model_memory", "Model memory",
                                "Memory for buildings, trees and cars. More means less pop-in.",
                                Type::Choice, limits::defaultExtraModelMemoryMb(), "SA_MODEL_MEM");
         s.choices = {{"Original (PS2)", 0}, {"+2 MB", 2},   {"+4 MB", 4},   {"+6 MB", 6},   {"+8 MB", 8},

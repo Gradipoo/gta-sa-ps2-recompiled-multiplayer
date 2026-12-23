@@ -50,17 +50,9 @@ import java.util.Locale;
 
 import static io.github.batinium.sarecomp.TouchLayout.*;
 
+import io.github.batinium.recomp.NativeBridge;
+
 final class TouchControls extends View {
-    // native side (src/android/touch_controls.cpp)
-    static native void nativeSetPad(boolean on, int buttons, float lx, float ly, float rx, float ry, float lt, float rt);
-    static native void nativeLook(float dx, float dy);
-    static native boolean nativeLookWanted();
-    static native boolean nativeRealGamepad();
-    static native void nativeToggleMenu();
-    static native void nativeToggleTrainer();
-    static native int nativeGameState();
-    static native void nativeUseNativeControls(boolean on);
-    static native void nativeSyncPrefs(int mode, int size, int opacity, boolean haptics, float[] groupOffsets);
 
     /** The retired Java overlay instead of the native controls (a fallback; no UI, set the preference by hand) */
     static boolean javaFallback(Context c) {
@@ -126,7 +118,7 @@ final class TouchControls extends View {
         if (!editor) {
             nativeMode = !javaFallback(c);
             try {
-                nativeUseNativeControls(nativeMode);
+                NativeBridge.useNativeControls(nativeMode);
             } catch (UnsatisfiedLinkError e) {
                 Log.w("sa", "touch controls: " + e);
                 nativeMode = false;
@@ -150,7 +142,7 @@ final class TouchControls extends View {
             offsets[2 * g + 1] = prefs.getFloat("group" + g + "_y", 0f);
         }
         try {
-            nativeSyncPrefs(prefs.getInt("mode", 0), prefs.getInt("size", DEFAULT_SIZE), prefs.getInt("opacity", DEFAULT_OPACITY),
+            NativeBridge.syncPrefs(prefs.getInt("mode", 0), prefs.getInt("size", DEFAULT_SIZE), prefs.getInt("opacity", DEFAULT_OPACITY),
                     prefs.getBoolean("haptics", true), offsets);
         } catch (UnsatisfiedLinkError e) {
             Log.w("sa", "touch controls: " + e);
@@ -179,9 +171,9 @@ final class TouchControls extends View {
         @Override
         public void run() {
             try {
-                int s = nativeGameState();
+                int s = NativeBridge.gameState();
                 if ((pollCount++ & 1) == 0) {
-                    boolean pad = nativeRealGamepad();
+                    boolean pad = NativeBridge.realGamepad();
                     if (pad != realPad) {
                         realPad = pad;
                         if (visibleNow())
@@ -336,7 +328,7 @@ final class TouchControls extends View {
         }
         boolean look;
         try {
-            look = nativeLookWanted();
+            look = NativeBridge.lookWanted();
         } catch (UnsatisfiedLinkError e) {
             look = false;
         }
@@ -382,7 +374,7 @@ final class TouchControls extends View {
             lastX[id] = x;
             lastY[id] = y;
             if (dx != 0 || dy != 0)
-                nativeLook(dx, dy);
+                NativeBridge.look(dx, dy);
         } else if (h >= 0) {
             Control k = controls[h];
             if (k.shape == DPAD) {
@@ -440,10 +432,10 @@ final class TouchControls extends View {
                         releaseControls();
                     break;
                 case TOP_SETTINGS:
-                    nativeToggleMenu();
+                    NativeBridge.toggleMenu();
                     break;
                 case TOP_TRAINER:
-                    nativeToggleTrainer();
+                    NativeBridge.toggleTrainer();
                     break;
                 default:
                     break; // pause / camera: held as Start / Select while touched (sendPad)
@@ -520,7 +512,7 @@ final class TouchControls extends View {
             bits |= SELECT;
         boolean on = visibleNow();
         try {
-            nativeSetPad(on, bits & 0x3FFF, stickX, stickY, 0f, 0f, (bits & L2) != 0 ? 1f : 0f, (bits & R2) != 0 ? 1f : 0f);
+            NativeBridge.setPad(on, bits & 0x3FFF, stickX, stickY, 0f, 0f, (bits & L2) != 0 ? 1f : 0f, (bits & R2) != 0 ? 1f : 0f);
         } catch (UnsatisfiedLinkError e) {
             Log.w("sa", "touch controls: " + e);
         }

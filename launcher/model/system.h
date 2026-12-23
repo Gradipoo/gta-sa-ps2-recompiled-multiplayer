@@ -39,6 +39,7 @@ namespace launcher
     void openUrl(const std::string &url);
     std::string systemLanguage();                         // the OS's language as a code ("en-US", "es", "pt_BR"); "en" when unknown
     bool copyText(const std::string &utf8);               // the clipboard (a report's path or summary)
+    std::string pasteText();                              // the clipboard's text ("" when it holds none): the text fields' Paste
     void openFile(const std::filesystem::path &file);     // its default program (a log in a text editor)
     // Windows: a .lnk at `link`. Linux: a .desktop entry at `link` (its folder: the Desktop) and in the applications
     // menu, with the launcher's icon

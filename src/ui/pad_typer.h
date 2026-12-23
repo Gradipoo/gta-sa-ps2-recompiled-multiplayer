@@ -36,5 +36,5 @@ namespace ui::padtype
     // A pad is in use and has no keyboard: typing goes through the picker.
     bool padActive();
     // The picker: a row of characters around the chosen one and its button hints; ends at yBottom, width w.
-    void draw(const Typer &typer, ImDrawList *dl, ImFont *font, float fs, float x, float yBottom, float w, bool pathPrompt);
+    float draw(const Typer &typer, ImDrawList *dl, ImFont *font, float fs, float x, float yBottom, float w, bool pathPrompt);
 }

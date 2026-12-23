@@ -1,8 +1,8 @@
-// The phone / tablet mod installer (src/game/sa_mod_install.h) on a computer: zips and folders made here, installed into a
+// The phone / tablet mod installer (src/core/mods/mod_install.h) on a computer: zips and folders made here, installed into a
 // temporary mods folder, the result checked. Run by tools/mod_install_check.py. No game, no SDL, no phone.
-#include "game/sa_mod_external.h"
-#include "game/sa_mod_install.h"
-#include "game/sa_mod_install_zlib.h"
+#include "core/mods/mod_external.h"
+#include "core/mods/mod_install.h"
+#include "core/mods/mod_install_zlib.h"
 #include "../test_files.h"
 #include "util/bytes.h" // putLe16 / putLe32
 #include "util/file_io.h"
@@ -19,7 +19,7 @@
 #include <vector>
 
 namespace fs = std::filesystem;
-namespace mi = gtasa::modinstall;
+namespace mi = core::modinstall;
 
 static int g_fail = 0, g_pass = 0;
 #define CHECK(cond, what)                                                                         \
@@ -92,7 +92,7 @@ static const std::string kElf = std::string("\x7F" "ELF\x02\x01\x01", 7) + std::
 static mi::Options opts()
 {
     mi::Options o;
-    o.inflate = mi::inflateZlib;
+    o.inflate = mi::inflateZipEntry;
     return o;
 }
 static size_t modCount(const fs::path &root)
@@ -163,44 +163,30 @@ int main()
     CHECK(modCount(root) == before && noStaging(root), "refused installs leave no folder behind");
     // 4. sizes
     {
-        mi::Options o = opts();
-        o.limits.maxFileBytes = 1000;
-        writeZip(in / "big.zip", {{"car/infernus.dff", kDff + std::string(2000, 'x'), true}});
-        mi::Result r = mi::install(in / "big.zip", root, o);
-        CHECK(!r.ok && r.message.find("larger than") != std::string::npos, ("one file too big: " + r.message).c_str());
-        o = opts();
-        o.limits.maxTotalBytes = 3000;
-        writeZip(in / "big2.zip", {{"car/a.dff", std::string(2000, 'a')}, {"car/b.dff", std::string(2000, 'b')}});
-        r = mi::install(in / "big2.zip", root, o);
-        CHECK(!r.ok && r.message.find("unpacks to more than") != std::string::npos, ("total too big: " + r.message).c_str());
-        o = opts();
-        o.limits.maxEntries = 2;
-        writeZip(in / "many.zip", {{"car/a.dff", "a"}, {"car/b.dff", "b"}, {"car/c.dff", "c"}});
-        r = mi::install(in / "many.zip", root, o);
-        CHECK(!r.ok && r.message.find("entries") != std::string::npos, ("too many entries: " + r.message).c_str());
-        // a zip bomb: a huge ratio
-        writeZip(in / "bomb.zip", {{"car/a.dff", std::string(40u << 20, '\0'), true}});
-        r = mi::install(in / "bomb.zip", root, opts());
-        CHECK(!r.ok && r.message.find("ratio") != std::string::npos, ("zip bomb: " + r.message).c_str());
-        // a folder over the limit
-        writeFile(in / "bigdir" / "a.dff", std::string(2000, 'a'));
-        o = opts();
-        o.limits.maxFileBytes = 1000;
-        r = mi::install(in / "bigdir", root, o);
-        CHECK(!r.ok && r.message.find("larger than") != std::string::npos, ("folder file too big: " + r.message).c_str());
+        // no limit but the disk; an entry gets the bytes it says and no more
+        writeZip(in / "zeros.zip", {{"zeros/a.dff", std::string(40u << 20, '\0'), true}});
+        const mi::Result z = mi::install(in / "zeros.zip", root, opts());
+        CHECK(z.ok && fs::file_size(root / "zeros" / "a.dff") == 40u << 20, ("a file that packs very well is no reason to refuse: " + z.message).c_str());
+        fs::remove_all(root / "zeros");
+#ifndef _WIN32
+        setenv("SA_MODS_FREE_BYTES", "30000000", 1);
+        const mi::Result full = mi::install(in / "zeros.zip", root, opts());
+        unsetenv("SA_MODS_FREE_BYTES");
+        CHECK(!full.ok && full.message.find("not enough disk space") == 0, ("a full disk is said: " + full.message).c_str());
+#endif
     }
     CHECK(modCount(root) == before && noStaging(root), "refused (size) installs leave nothing");
-    // 5. file types: native code refuses the install, PC plugins are skipped, a damaged entry refuses
+    // 5. file types: programs of any kind are left out, the rest installs; a damaged entry refuses
     {
-        writeZip(in / "so.zip", {{"car/infernus.dff", kDff}, {"car/libhook.so", kElf}});
+        writeZip(in / "so.zip", {{"so/infernus.dff", kDff}, {"so/libhook.so", kElf}, {"so/classes.dex", "dex\n035"}, {"so/data.dat", kElf}});
         mi::Result r = mi::install(in / "so.zip", root, opts());
-        CHECK(!r.ok && r.message.find("native code") != std::string::npos, (".so refused: " + r.message).c_str());
-        writeZip(in / "dex.zip", {{"car/infernus.dff", kDff}, {"car/classes.dex", "dex\n035"}});
-        r = mi::install(in / "dex.zip", root, opts());
-        CHECK(!r.ok, ".dex refused");
+        CHECK(r.ok && fs::exists(root / "so" / "infernus.dff"), ("a mod with programs in it installs: " + r.message).c_str());
+        CHECK(!fs::exists(root / "so" / "libhook.so") && !fs::exists(root / "so" / "classes.dex") && !fs::exists(root / "so" / "data.dat"), "but not the programs, by name or by content");
+        CHECK(r.message.find("3 phone / computer program files not installed") != std::string::npos, r.message.c_str());
+        fs::remove_all(root / "so");
         writeZip(in / "elf.zip", {{"car/infernus.dff", kElf}});
         r = mi::install(in / "elf.zip", root, opts());
-        CHECK(!r.ok && r.message.find("native code") != std::string::npos, "an ELF named .dff is refused");
+        CHECK(!r.ok && r.message.find("program") != std::string::npos, ("nothing but a program: " + r.message).c_str());
         writeZip(in / "crc.zip", {{"car/infernus.dff", kDff, true, false, true}});
         r = mi::install(in / "crc.zip", root, opts());
         CHECK(!r.ok && r.message.find("checksum") != std::string::npos, ("bad checksum refused: " + r.message).c_str());
@@ -221,13 +207,13 @@ int main()
         CHECK(!r.ok, "a missing file");
         writeFile(in / "pack.7z", "7z\xBC\xAF\x27\x1C");
         r = mi::install(in / "pack.7z", root, opts());
-        CHECK(!r.ok && r.message.find("unpacker") != std::string::npos && noStaging(root), ("a .7z that is not an archive: refused, with a reason: " + r.message).c_str());
+        CHECK(!r.ok && r.message.find("damaged") != std::string::npos && noStaging(root), ("a .7z that is not an archive: refused, with a reason: " + r.message).c_str());
         writeFile(in / "tool.exe", "MZ");
         r = mi::install(in / "tool.exe", root, opts());
         CHECK(!r.ok, "a single .exe is not a mod");
         writeFile(in / "libx.so", kElf);
         r = mi::install(in / "libx.so", root, opts());
-        CHECK(!r.ok && r.message.find("native code") != std::string::npos, "a single .so is refused");
+        CHECK(!r.ok && r.message.find("program") != std::string::npos, "a single .so is refused");
     }
     // 6. single files: CLEO into cleo/, Lua into scripts/main.lua, a model as its own mod; and a picked name without extension
     {
@@ -308,17 +294,9 @@ int main()
         CHECK(!mi::remove(root, "modloader", err), "the modloader folder itself is not a mod");
         CHECK(mi::remove(root, "Bike", err) && !fs::exists(root / "Bike"), "remove a mod installed from a modloader/ layout");
     }
-    // ---- RAR archives: the external unpacker path (sa_mod_external.h) ----
+    // ---- RAR archives: the external unpacker path (core/mods/mod_external.h) ----
     {
-        namespace me = gtasa::modext;
-        CHECK(me::isLibarchiveFilterText("Parsing filters is unsupported."), "libarchive's RAR filter error is recognised");
-        CHECK(!me::isLibarchiveFilterText("Block checksum error"), "other libarchive errors are not mistaken for it");
-        CHECK(me::isFilterError(me::filterError("Car/x.dff")), "the game's filter error maps back");
-        CHECK(!me::isFilterError("damaged archive (a): Truncated"), "a damaged archive is not a filter error");
-        const std::string nt = me::noToolMessage("this RAR uses a compression filter the built-in unpacker cannot read");
-        CHECK(nt.find("brew install unar") != std::string::npos && nt.find("winget install 7zip.7zip") != std::string::npos &&
-                  nt.find("sudo apt install unar") != std::string::npos && nt.find("zip") != std::string::npos,
-              ("no-tool message has the fix for every OS: " + nt).c_str());
+        namespace me = core::modext;
         const auto v = me::argvFor({"7zz", "/usr/bin/7zz"}, "/in/a b;rm -rf.rar", "/out dir");
         CHECK(v.size() >= 9 && v[0] == "/usr/bin/7zz" && v[v.size() - 2] == "--" && v.back() == "/in/a b;rm -rf.rar" &&
                   std::find(v.begin(), v.end(), "-o/out dir") != v.end(),
@@ -334,30 +312,28 @@ int main()
         if (fixture)
         {
             const fs::path rroot = rbase / "data" / "mods";
-            const bool tools = !me::findTools().empty();
-            const mi::Result r = mi::install(fixture, rroot, opts());
-            if (tools)
-            {
-                CHECK(r.ok, ("a RAR installs with an installed unpacker: " + r.message).c_str());
-                CHECK(r.ok && readFile(rroot / "Tiny Car" / "readme.txt") == "hello\n", "the RAR's files are in the mod folder");
-                CHECK(r.ok && fs::exists(rroot / "Tiny Car" / "car.dff"), "the RAR's model is in the mod folder");
-                CHECK(noStaging(rroot), "staging removed after a RAR install");
-            }
-            else
-            {
-                CHECK(!r.ok && r.message.find("unar") != std::string::npos, ("no unpacker: the message says what to install: " + r.message).c_str());
-                std::printf("mod_install_check: no unar / 7z / unrar / bsdtar here: the RAR fixture is checked for its message only\n");
-            }
-            // SA_MODS_EXTERNAL=0: no tool is run, the message with the fix
+            const auto installed = [&](const fs::path &where, const char *how) {
+                const mi::Result r = mi::install(fixture, where, opts());
+                CHECK(r.ok, (std::string("a RAR installs with ") + how + ": " + r.message).c_str());
+                CHECK(r.ok && readFile(where / "Tiny Car" / "readme.txt") == "hello\n", "the RAR's files are in the mod folder");
+                CHECK(r.ok && fs::exists(where / "Tiny Car" / "car.dff"), "the RAR's model is in the mod folder");
+                CHECK(noStaging(where), "staging removed after a RAR install");
+            };
+            installed(rroot, me::findTools().empty() ? "the built-in reader" : "an installed unpacker");
+            // SA_MODS_EXTERNAL=0: no tool is run, as on a phone
 #if defined(_WIN32)
             _putenv_s("SA_MODS_EXTERNAL", "0");
 #else
             setenv("SA_MODS_EXTERNAL", "0", 1);
 #endif
             const fs::path rroot2 = rbase / "off" / "mods";
-            const mi::Result off = mi::install(fixture, rroot2, opts());
-            CHECK(!off.ok && off.message.find("no other unpacker was found") != std::string::npos && modCount(rroot2) == 0 && noStaging(rroot2),
-                  ("SA_MODS_EXTERNAL=0 gives the message and installs nothing: " + off.message).c_str());
+            installed(rroot2, "the built-in reader");
+            if (slip)
+            {
+                const mi::Result r = mi::install(slip, rroot2, opts());
+                CHECK(!r.ok && r.message.find("unsafe path") != std::string::npos && modCount(rroot2) == 1 && noStaging(rroot2),
+                      ("a ../ name in a RAR is refused by the built-in reader: " + r.message).c_str());
+            }
 #if defined(_WIN32)
             _putenv_s("SA_MODS_EXTERNAL", "1");
 #else
@@ -413,7 +389,7 @@ int main()
     {
         const fs::path r = base / "failed" / "mods", a = r / "_install" / "car.rar";
         writeFile(a, "Rar!first");
-        const std::string why = "this RAR uses a compression filter the built-in unpacker cannot read (x.dff). Unpack it";
+        const std::string why = mi::unpackProblem({sa_util::unarc::Code::Unsupported, "this .rar uses a rare filter that cannot be unpacked here"});
         CHECK(mi::inboxFailure(r, a).empty(), "nothing recorded at first");
         mi::inboxMarkFailed(r, a, why + "\nsecond line");
         CHECK(mi::inboxFailure(r, a) == why + " second line", "the reason is kept, on one line");
@@ -429,11 +405,41 @@ int main()
         CHECK(items.size() == 1 && mi::inboxFinish(r, items[0], false, err), "the item moves away");
         writeFile(a, "Rar!another file");
         CHECK(mi::inboxFailure(r, a).empty(), "a finished item leaves no record");
-        CHECK(mi::cannotUnpackHere(why) && mi::cannotUnpackHere("rar archives need libarchive (not found)") && !mi::cannotUnpackHere("no mod files found"),
+        CHECK(mi::cannotUnpackHere(why) && !mi::cannotUnpackHere("no mod files found") && !mi::cannotUnpackHere("the archive is damaged. Download it again"),
               "which messages mean: nothing here unpacks it");
+        mi::inboxMarkFailed(r, a, "this RAR uses a compression filter the built-in unpacker cannot read (x.dff). Unpack it");
+        CHECK(mi::inboxFailure(r, a).empty(), "what an older version could not unpack gets another try");
+        mi::inboxForget(r, "car.rar");
+        const std::string locked = mi::failureToast(std::string(90, 'n') + ".rar", mi::unpackProblem({sa_util::unarc::Code::Password, "the archive is protected with a password"}));
+        CHECK(locked.size() <= 120 && locked.find("has a password. Repack it as a .zip without one") != std::string::npos, ("the toast names the password: " + locked).c_str());
+        const std::string part = mi::failureToast("a.part1.rar", mi::unpackProblem({sa_util::unarc::Code::Parts, "this is one part of an archive that was split into several files"}));
+        CHECK(part.size() <= 120 && part.find("only one of several parts") != std::string::npos, ("the toast names the parts: " + part).c_str());
         const std::string toast = mi::failureToast(std::string(90, 'n') + ".rar", why);
-        CHECK(toast.size() <= 120 && toast.find("as a .zip on a computer.") != std::string::npos, ("a long name keeps the advice: " + toast).c_str());
+        CHECK(toast.size() <= 120 && toast.find("Repack it as a .zip") != std::string::npos, ("a long name keeps the advice: " + toast).c_str());
         CHECK(mi::failureToast("a.zip", std::string(300, 'e')).size() <= 120, "any other reason is cut to fit the toast");
+    }
+    // Install Creator installers (made by tools/clickteam_fixture.py): read as archives, never run
+    if (const char *fx = std::getenv("MOD_INSTALL_CLICKTEAM"))
+    {
+        const fs::path in = fx, r = base / "installer" / "mods";
+        const mi::Result good = mi::install(in / "good.exe", r, opts());
+        CHECK(good.ok && good.mods.size() == 1, ("the installer installs as one mod: " + good.message).c_str());
+        const fs::path mod = r / "good";
+        for (const char *f : {"data/handling.cfg", "data/carcols.dat", "data/gta.dat", "models/car.dff", "models/car.txd", "models/gta3.img", "text/american.gxt"})
+            CHECK(readFile(mod / f) == readFile(in / "expect" / f) && !readFile(mod / f).empty(), f);
+        CHECK(!fs::exists(mod / "D3D9.dll"), "PC programs are not written");
+        CHECK(good.message.find("PC plugin") != std::string::npos, "and are counted");
+        for (const char *bad : {"slip.exe", "dots.exe", "absolute.exe", "rooted.exe", "outside.exe", "huge.exe", "bomb.exe", "short.exe", "elf.exe", "notone.exe", "cut.exe", "corrupt.exe"})
+        {
+            const mi::Result b = mi::install(in / bad, r, opts());
+            CHECK(!b.ok, (std::string("refused: ") + bad).c_str());
+        }
+        CHECK(!fs::exists(base / "installer" / "evil.dat") && !fs::exists(r / "evil.dat") && !fs::exists(r / ".staging"), "nothing escaped or stayed");
+        fs::create_directories(r);
+        fs::copy_file(in / "good.exe", r / "Some Mod.exe");
+        fs::copy_file(in / "notone.exe", r / "game.exe");
+        const std::vector<mi::InboxItem> items = mi::inboxScan(r, 0);
+        CHECK(items.size() == 1 && items[0].name == "Some Mod.exe", "the inbox takes an installer, not another program");
     }
     CHECK(readFile(base / "data" / "mc0" / "save.bin") == "SAVE", "saves untouched");
     CHECK(readFile(root / "Other" / "bobcat.dff") == kDff, "other mods untouched");

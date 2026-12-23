@@ -125,6 +125,11 @@ def named_addresses(index):
     return out
 
 
+def is_byte_size(value_text):
+    """`1u << 20` and `64 * 1024 * 1024` are KB / MB sizes; nobody writes a guest address that way"""
+    return re.search(r"<<\s*[1-3]0\b|\b1024\b", value_text or "") is not None
+
+
 def counted_name(f, lang):
     """the clone gate's same-name rule counts this function (free function, not an entry point)"""
     if f["kind"] != "function" or f["name"] in fh.CONVENTIONAL or f["name"].startswith("operator"):
@@ -132,8 +137,8 @@ def counted_name(f, lang):
     return not (lang == "py" and (f.get("ntok", 0) < 25 or len(f["name"]) < 4))
 
 
-def check_function(index, rel, lang, d, f, cache, marker):
-    """-> (fails, infos) for one new function"""
+def check_function(index, rel, lang, d, f, cache, marker, hints=True):
+    """-> (fails, infos) for one new function; hints=False leaves out the similar / closest hints (slow, never a failure)"""
     fails, infos = [], []
     name = f["name"]
     home = ci.HELPER_HOME.get(name)
@@ -151,6 +156,12 @@ def check_function(index, rel, lang, d, f, cache, marker):
         if same and not (home == rel):
             fails.append("same body (%d normalized tokens) as %s: a renamed copy, call it" %
                          (f["ntok"], ", ".join("%s:%d %s()" % (r, g["line"], g["name"]) for r, g in same[:4])))
+    if marker and fails:
+        infos.insert(0, "dup-ok marker: %s" % marker)
+        infos += ["(skipped by the marker) " + x for x in fails]
+        fails = []
+    if not hints:
+        return fails, infos
     codes = fh.func_codes(d, f)
     sim = fh.similar_bodies(index, codes, lang, SIMILAR, 3, cache=cache,
                             skip=lambda r, g: (r == rel and g["line"] == f["line"]) or g.get("body_hash") == f.get("body_hash"))
@@ -170,10 +181,6 @@ def check_function(index, rel, lang, d, f, cache, marker):
             break
     if tops:
         infos.append("closest by name: " + "; ".join(tops))
-    if marker and fails:
-        infos.insert(0, "dup-ok marker: %s" % marker)
-        infos += ["(skipped by the marker) " + x for x in fails]
-        fails = []
     return fails, infos
 
 
@@ -185,7 +192,7 @@ def marker_at(text_lines, a, b):
     return ""
 
 
-def run(root=ROOT, base=None, committed=False, index=None, files=None):
+def run(root=ROOT, base=None, committed=False, index=None, files=None, hints=True):
     """-> {"base", "items": [{kind, path, name, fails, infos}], "fails": n}"""
     base = base or merge_base(root)
     index = index if index is not None else ci.load(root)
@@ -204,7 +211,10 @@ def run(root=ROOT, base=None, committed=False, index=None, files=None):
         for f in funcs:
             g = next((x for x in d["funcs"] if x["qual"] == f["qual"] and x["line"] == f["line"]), f)
             mk = marker_at(tl, g.get("head_line", g["line"]), g["line"] + 1)
-            fails, infos = check_function(index, rel, lang, d if g is not f else new, g, cache, mk)
+            if not mk:  # an overload: one note for the name covers them (check_duplicates reports a name once per file)
+                mk = next((m for x in d["funcs"] if x["qual"] == g["qual"] and x is not g
+                           for m in [marker_at(tl, x.get("head_line", x["line"]), x["line"] + 1)] if m), "")
+            fails, infos = check_function(index, rel, lang, d if g is not f else new, g, cache, mk, hints)
             items.append({"kind": "function", "path": "%s:%d" % (rel, f["line"]), "name": f["qual"], "fails": fails, "infos": infos})
         for c in consts:
             fails, infos = [], []
@@ -213,7 +223,7 @@ def run(root=ROOT, base=None, committed=False, index=None, files=None):
                 differs = e.get("value") is not None and c.get("value") is not None and e["value"] != c["value"]
                 infos.append("%ssame name: %s:%d %s" % ("!! other value: " if differs else "", e["file"], e["line"], e["sig"][:100]))
             v = c.get("value")
-            if v is not None and ci.ADDR_LO <= v < ci.ADDR_HI and rel not in cd.ADDRESS_HOMES:
+            if v is not None and ci.ADDR_LO <= v < ci.ADDR_HI and rel not in cd.ADDRESS_HOMES and not is_byte_size(c["value_text"]):
                 hits = [x for x in names.get(v, []) if x[0] != c["name"] or x[1] != rel]
                 if hits:
                     msg = "0x%08X is already named %s" % (v, ", ".join("%s (%s:%d)" % h for h in hits[:3]))
@@ -232,7 +242,7 @@ def run(root=ROOT, base=None, committed=False, index=None, files=None):
                 else:
                     infos.append("unnamed: look it up (tools/guestfn.py %s), add it to src/game/sa_addr.h with its source" % key)
             if bad:
-                (fails if rel.startswith(cd.ADDRESS_SCOPE) else infos).append(bad)
+                (fails if rel.startswith(cd.ADDRESS_SCOPE) and not marker_at(tl, ln, ln + 1) else infos).append(bad)
             items.append({"kind": "address", "path": "%s:%d" % (rel, ln), "name": key, "fails": fails, "infos": infos})
     return {"base": base, "items": items, "fails": sum(1 for i in items if i["fails"])}
 
@@ -248,7 +258,7 @@ def main():
     ap.add_argument("files", nargs="*", help="only these files (relative to the root)")
     a = ap.parse_args()
     root = os.path.abspath(a.root)
-    r = run(root, a.base, a.committed, files=a.files or None)
+    r = run(root, a.base, a.committed, files=a.files or None, hints=a.json or not a.quiet)
     if a.json:
         print(json.dumps(r, indent=1))
         return 1 if r["fails"] else 0

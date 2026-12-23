@@ -1,8 +1,9 @@
 // [sa] See sa_puppet.h. Addresses: SLUS_209.46 v1.03 (disassembly of CPlayerPed::SetupPlayerPed 0x1A06E0).
 #include "game/sa_puppet.h"
+#include "game/sa_fork.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_keygen.h"
 #include "game/sa_lookgate.h"
 #include "game/sa_networld.h"
@@ -286,10 +287,10 @@ namespace gtasa::puppet
             // Temporarily hide by=2 so 0x19D2C0 calls SetPedState(0) instead of SetPedState(0x37 = PEDSTATE_DEAD)
             rdram[(ped + kCreatedBy) & sa_guest::kKsegMask] = 1u;
             {
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                 g_origFlagToDestroy(rdram, ctx, runtime);
                 if (!g_checkpointUnwind && ctx->pc != ra)
-                    sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+                    core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             }
             rdram[(ped + kCreatedBy) & sa_guest::kKsegMask] = (uint8_t)kCreatedByMission;
             rdram[(ped + 0x1Du) & sa_guest::kKsegMask] = (uint8_t)((rdram[(ped + 0x1Du) & sa_guest::kKsegMask] & ~0x08u) | (prevFlags1D & 0x08u));
@@ -342,7 +343,7 @@ namespace gtasa::puppet
                 return;
             int n = 0;
             for (size_t i = 0; i < sizeof(kFlagWriters) / sizeof(kFlagWriters[0]); ++i)
-                n += sa_hook::tryReplace(runtime, kFlagWriters[i], flagWriterHook, g_flagOrig[i]) ? 1 : 0;
+                n += core::hook::tryReplace(runtime, kFlagWriters[i], flagWriterHook, g_flagOrig[i]) ? 1 : 0;
             std::fprintf(stderr, "[puppet] SA_PUPPET_REMOVELOG: %d flag writers wrapped"  "\n", n);
         }
 
@@ -357,7 +358,7 @@ namespace gtasa::puppet
             g_origInfo(rdram, ctx, runtime);
             if (info != ::gtasa::addr::kPlayersPed || g_checkpointUnwind)
                 return;
-            // TREEFLICK (sa_hook::finishGuestCall): player 1's Process can come back here before it has finished (pc inside a
+            // TREEFLICK (core::hook::finishGuestCall): player 1's Process can come back here before it has finished (pc inside a
             // callee, e.g. 0x18DB14 at sp 0x0FFFFCA0) with its frames below entry.sp still live. The puppets' runs below would
             // overwrite them (its saved ra -> 0, a jump to 0 once the scheduler resumes it: the main thread goes dormant), so it
             // runs on to its end first; cut short, the scheduler finishes it and the puppets wait for the next frame.
@@ -367,7 +368,7 @@ namespace gtasa::puppet
                 const uint32_t n = g_infoUnfinished.fetch_add(1, std::memory_order_relaxed) + 1;
                 std::fprintf(stderr, "[puppet] CPlayerInfo::Process returned unfinished (pc=0x%08x sp=0x%08x, #%u): finishing it before the puppets\n",
                              ctx->pc, GPR_U32(ctx, 29), n);
-                if (!sa_hook::finishGuestCall(entryRa, rdram, ctx, runtime))
+                if (!core::hook::finishGuestCall(entryRa, rdram, ctx, runtime))
                 {
                     std::fprintf(stderr, "[puppet] CPlayerInfo::Process finish cut short (pc=0x%08x, #%u): the scheduler finishes it, puppets skip this frame\n", ctx->pc, n);
                     return;
@@ -393,10 +394,10 @@ namespace gtasa::puppet
                 SET_GPR_U32(c, 31, ::gtasa::addr::kTrainerReturnPad);
                 cc.pc = kFnPlayerInfoProcess;
                 {
-                    sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                    core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                     g_origInfo(rdram, &cc, runtime);
                     if (!g_checkpointUnwind && cc.pc != ::gtasa::addr::kTrainerReturnPad)
-                        sa_hook::finishGuestCall(::gtasa::addr::kTrainerReturnPad, rdram, &cc, runtime);
+                        core::hook::finishGuestCall(::gtasa::addr::kTrainerReturnPad, rdram, &cc, runtime);
                 }
                 if (g_checkpointUnwind || cc.pc != ::gtasa::addr::kTrainerReturnPad)
                     g_infoCut.fetch_add(1, std::memory_order_relaxed);
@@ -442,10 +443,10 @@ namespace gtasa::puppet
             rmWatch(rdram, p->ped, "before its vehicle's ProcessControl");
             Swap swap(rdram, *p, false);
             const uint32_t ra = GPR_U32(ctx, 31);
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             orig(rdram, ctx, runtime);
             if (!g_checkpointUnwind && ctx->pc != ra)
-                sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+                core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             g_vehSwaps.fetch_add(1, std::memory_order_relaxed);
             rmWatch(rdram, p->ped, "after its vehicle's ProcessControl");
         }
@@ -462,6 +463,15 @@ namespace gtasa::puppet
         }
         uint32_t pedHandle(uint32_t ped) { return handle(::gtasa::addr::kPedPoolPtr, kPedPoolSize, ped); }
         uint32_t vehHandle(uint32_t veh) { return handle(::gtasa::addr::kVehPoolPtr, kVehPoolSize, veh); }
+        // [sa fork] a ped's script handle back to its address (0: not that ped any more)
+        uint32_t pedFromHandle(uint32_t h)
+        {
+            const uint32_t pool = r32(::gtasa::addr::kPedPoolPtr), objs = r32(pool), flags = r32(pool + 4), n = r32(pool + 8), slot = h >> 8;
+            if (!inRam(pool) || !objs || n > 0x10000u || slot >= n || ram()[flags + slot] != (h & 0xFFu))
+                return 0;
+            return objs + slot * kPedPoolSize;
+        }
+        uint16_t r16(uint32_t a) { return sa_guest::load<uint16_t>(ram(), a, sa_guest::inSpan(a, 2)); }
         // [sa] the car of that model nearest (x, y, z), within 6 m and not a wreck (a passenger whose driver is no player: a story
         // ride, an AI ped's car, as this game has it - the shared world's copy, the mission's own car); 0: none here
         uint32_t carNear(int16_t model, const float pos[3])
@@ -832,7 +842,7 @@ namespace gtasa::puppet
                 if (e.first == fn)
                     return;
             PS2Runtime::RecompiledFunction orig = nullptr;
-            if (sa_hook::replace(*g_runtime, fn, vehHook, orig, "puppet"))
+            if (core::hook::replace(*g_runtime, fn, vehHook, orig, "puppet"))
             {
                 g_vehOrig.push_back({fn, orig});
                 std::fprintf(stderr, "[puppet] vehicle class ProcessControl 0x%x hooked (vtable 0x%x)\n", fn, vt);
@@ -945,6 +955,15 @@ namespace gtasa::puppet
             }
         }
 
+        // [sa fork] peds of CJ's model that are not puppets (upstream's ghosts) dressed in a player's look (dressPed); g_mu
+        struct Dressed
+        {
+            uint32_t ped = 0;
+            Bones bones;
+            uint32_t hier = 0, clump = 0, findAt = 0, holder = 0;
+        };
+        std::vector<Dressed> g_dressed;
+
         // CJ's own proportions (the local player's starting look); found again when his clump changes
         Bones g_selfBones;
         uint32_t g_selfHier = 0, g_selfClump = 0, g_selfFindAt = 0, g_selfHolder = 0;
@@ -979,6 +998,9 @@ namespace gtasa::puppet
                     applyBones(rdram, h, p.bones), ++p.scaled;
             if (h == g_selfHier && !g_selfBones.empty())
                 applyBones(rdram, h, g_selfBones);
+            for (Dressed &d : g_dressed) // [sa fork] upstream's ghosts in a player's look
+                if (d.hier == h && !d.bones.empty())
+                    applyBones(rdram, h, d.bones);
         }
 
         struct Preset
@@ -1085,12 +1107,12 @@ namespace gtasa::puppet
                 rmWatch(rdram, ped, "before its ProcessControl");
                 Swap swap(rdram, *p, true);
                 // the whole update runs with the puppet's state swapped in: no EE checkpoint may cut it short (the scheduler
-                // would resume the rest later, after the swap back) - sa_hook::CheckpointDefer, as the foliage and LOS hooks do
+                // would resume the rest later, after the swap back) - core::hook::CheckpointDefer, as the foliage and LOS hooks do
                 const uint32_t ra = GPR_U32(ctx, 31);
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                 g_origProcess(rdram, ctx, runtime);
                 if (!g_checkpointUnwind && ctx->pc != ra)
-                    sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+                    core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             }
             if (g_checkpointUnwind)
                 g_unwound.fetch_add(1, std::memory_order_relaxed);
@@ -1290,7 +1312,7 @@ namespace gtasa::puppet
         bool rebuildMayRunNow()
         {
             const bool menuUp = inRam(::gtasa::addr::kMenuActive) && g_ram[::gtasa::addr::kMenuActive] != 0;
-            return sa_lookgate::rebuildMayRun(sa_overlays::activeName(), menuUp);
+            return sa_lookgate::rebuildMayRun(sa_overlays::sceneName(), menuUp);
         }
         // key: -1 the local CJ's look, -2 its character, else the puppet's ped; done runs when the look is finally applied (or with
         // false when a newer one for the same key replaces it)
@@ -1308,7 +1330,7 @@ namespace gtasa::puppet
             }
             if (replaced)
                 replaced();
-            std::fprintf(stderr, "[puppet] %s held back while %s is loaded (%zu waiting, #%u)\n", what, sa_overlays::activeName().c_str(), waiting,
+            std::fprintf(stderr, "[puppet] %s held back while %s is loaded (%zu waiting, #%u)\n", what, sa_overlays::sceneName().c_str(), waiting,
                          g_looksHeld.fetch_add(1, std::memory_order_relaxed) + 1);
         }
         // a trainer frame callback (game thread, before the job queue): the held-back looks posted again once a rebuild may run
@@ -1609,6 +1631,16 @@ namespace gtasa::puppet
             Later later;
             {
                 std::lock_guard<std::mutex> lock(g_mu);
+                for (auto it = g_dressed.begin(); it != g_dressed.end();) // [sa fork] ghosts in a player's look: their hierarchy
+                {
+                    if (!inRam(it->ped) || r16(it->ped + 0x22u) != 0 || !pedHandle(it->ped))
+                    {
+                        it = g_dressed.erase(it);
+                        continue;
+                    }
+                    resolveHierarchy(it->ped, it->clump, it->hier, it->findAt, it->holder);
+                    ++it;
+                }
                 for (Puppet &p : g_puppets)
                 {
                     followWeapon(p, later);
@@ -1954,6 +1986,7 @@ namespace gtasa::puppet
         return std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(g_lastCarChange.load(std::memory_order_relaxed)));
     }
 
+#if SA_FORK_COOP // [sa fork] on upstream's multiplayer sa_coop_bridge.cpp answers these from its ghosts
     bool isPlayerEntity(uint32_t ent)
     {
         std::lock_guard<std::mutex> lock(g_mu);
@@ -1970,6 +2003,7 @@ namespace gtasa::puppet
             return 0;
         return pedHandle(g_puppets[(size_t)index].ped);
     }
+#endif
 
     void setCar(int index, const NetCar *car, bool driverIsMe, int driverPuppet)
     {
@@ -2008,6 +2042,87 @@ namespace gtasa::puppet
                 return true;
         }
         return rebuildPuppet(index, [c](uint8_t *dst) { std::memcpy(dst, c.data(), kClothesDescSize); }, nullptr);
+    }
+
+    // [sa fork] See sa_puppet.h dressPed. CClothes::RebuildPlayer reads ped->m_pPlayerData->m_pPedClothesDesc: for the call the ped's
+    // player data points at Players[1] + 4 (as a puppet's does), whose desc pointer (+8) points at a buffer inside Players[1] itself
+    // (+0x100, 0x78 bytes: the slot is unused while one player plays), and the slot is put back afterwards, as rebuildPuppet does.
+    bool dressPed(int32_t handle, const uint8_t clothes[kClothesDescSize], int character, std::function<void(bool)> done)
+    {
+        std::vector<uint8_t> c(clothes, clothes + kClothesDescSize);
+        Bones bones;
+        if (character >= 0 && character < (int)characters().size())
+            if (const Preset *pr = findPreset(characters()[character].preset))
+                bones = pr->bones;
+        return gtasa::trainer::postGuest([=](uint32_t, uint32_t, int stage) {
+            gtasa::trainer::GuestStep gs;
+            uint8_t *rd = g_ram;
+            static uint8_t saveInfo[kPlayerInfoSize];
+            static uint32_t saveStats[2], savePed = 0, saveData = 0;
+            constexpr uint32_t kDescAt = kPlayers1 + 0x100u, kPedData = 0x4B8u;
+            static_assert(0x100u + kClothesDescSize <= kPlayerInfoSize, "the desc must fit in the slot");
+            const uint32_t ped = pedFromHandle(static_cast<uint32_t>(handle));
+            if (stage == 0)
+            {
+                if (!inRam(ped) || r16(ped + 0x22u) != 0) // gone, or not CJ's model (a ghost with a skin)
+                {
+                    if (done)
+                        done(false);
+                    return gs;
+                }
+                if (!rebuildMayRunNow())
+                {
+                    holdLook(0x100000000ll | static_cast<uint32_t>(handle), [handle, c, character, done] { dressPed(handle, c.data(), character, done); }, done, "player look");
+                    return gs;
+                }
+                std::memcpy(saveInfo, rd + kPlayers1, kPlayerInfoSize);
+                std::memcpy(saveStats, rd + kStatFat, 4);
+                std::memcpy(saveStats + 1, rd + kStatMuscle, 4);
+                std::memcpy(rd + kDescAt, c.data(), kClothesDescSize);
+                const uint32_t descAt = kDescAt;
+                std::memcpy(rd + kPlayers1 + kInfoClothesDesc, &descAt, 4);
+                std::memcpy(rd + kStatFat, c.data() + 0x70u, 4);
+                std::memcpy(rd + kStatMuscle, c.data() + 0x74u, 4);
+                savePed = ped, saveData = r32(ped + kPedData);
+                const uint32_t data = kPlayers1 + 4u;
+                std::memcpy(rd + ped + kPedData, &data, 4);
+                gs.done = false;
+                gs.addr = kFnRebuildPlayer;
+                gs.a[0] = ped, gs.a[1] = 0;
+                return gs;
+            }
+            if (inRam(savePed))
+                std::memcpy(rd + savePed + kPedData, &saveData, 4);
+            std::memcpy(rd + kPlayers1, saveInfo, kPlayerInfoSize);
+            std::memcpy(rd + kStatFat, saveStats, 4);
+            std::memcpy(rd + kStatMuscle, saveStats + 1, 4);
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                g_dressed.erase(std::remove_if(g_dressed.begin(), g_dressed.end(), [&](const Dressed &d) { return d.ped == savePed || !inRam(d.ped) || r16(d.ped + 0x22u) != 0; }), g_dressed.end());
+                if (!bones.empty())
+                    g_dressed.push_back({savePed, bones});
+            }
+            std::fprintf(stderr, "[puppet] player look on ped %08x (character %d)\n", savePed, character);
+            savePed = 0;
+            if (done)
+                done(true);
+            return gs;
+        });
+    }
+    void undressPed(int32_t handle)
+    {
+        const uint32_t ped = pedFromHandle(static_cast<uint32_t>(handle));
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_dressed.erase(std::remove_if(g_dressed.begin(), g_dressed.end(), [&](const Dressed &d) { return d.ped == ped; }), g_dressed.end());
+    }
+    bool localLook(uint8_t clothes[kClothesDescSize], int &character)
+    {
+        std::lock_guard<std::mutex> lock(g_localMu);
+        if (!g_local.valid)
+            return false;
+        std::memcpy(clothes, g_local.clothes, kClothesDescSize);
+        character = g_local.character;
+        return true;
     }
 
     bool setSelfCharacter(int character, std::function<void(bool)> done)
@@ -2107,10 +2222,10 @@ namespace gtasa::puppet
     {
         g_ram = runtime.memory().getRDRAM();
         g_runtime = &runtime;
-        sa_hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
-        sa_hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
-        sa_hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
-        sa_hook::replace(runtime, kFnFlagToDestroy, flagToDestroyHook, g_origFlagToDestroy, "puppet");
+        core::hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
+        core::hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
+        core::hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
+        core::hook::replace(runtime, kFnFlagToDestroy, flagToDestroyHook, g_origFlagToDestroy, "puppet");
         hookFlagWriters(runtime);
         gtasa::trainer::addFrameCallback(drainLooks); // FREEZEA: held-back looks
         gtasa::trainer::addFrameCallback(gearFrame);  // [sa] weapons, phones, blips, the hospital step aside

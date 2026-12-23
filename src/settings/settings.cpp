@@ -25,12 +25,14 @@ namespace settings
         std::mutex g_mutex; // g_values (read from other threads)
         std::filesystem::path g_ini;
         bool g_keepFile = false; // keepFile()
+        std::function<void()> g_saver; // setSaver()
         std::unordered_set<std::string> g_overridden; // by their environment variable, at load()
         std::unordered_map<std::string, std::string> g_loaded; // every key = value of sa.ini at load()
         std::map<std::string, std::string> g_state;            // setState() values, written by save()
         int g_legacyFrom = -1; // the defaults.version of the sa.ini this run started from (-1: a new install, or already current)
         std::set<std::string> g_dropped; // keys dropped as an old default (Spec::staleDefault)
         bool g_backedUp = false;         // sa.ini.bak written this run
+        std::unordered_map<std::string, std::function<int()>> g_derived; // Spec::derived; filled by add() only
         bool g_marked = false; // load() has decided the first-install defaults once this run: a reload never redoes it
 
         bool valid(const Spec &s, int v)
@@ -53,6 +55,8 @@ namespace settings
         // Rewrites sa.ini: our keys updated in place, missing ones appended, every other line kept as it was.
         void save()
         {
+            if (g_saver)
+                return g_saver();
             if (g_ini.empty() || g_keepFile)
                 return;
             std::vector<std::string> lines;
@@ -137,6 +141,8 @@ namespace settings
             std::lock_guard<std::mutex> lock(g_mutex);
             g_values[spec.key] = spec.defaultValue;
         }
+        if (spec.derived)
+            g_derived[spec.key] = spec.derived;
         g_specs.push_back(std::move(spec));
     }
 
@@ -148,6 +154,23 @@ namespace settings
             if (s.key == key)
                 return &s;
         return nullptr;
+    }
+
+    bool changeSpec(const std::string &key, const std::function<void(Spec &)> &edit)
+    {
+        const auto it = g_index.find(key);
+        if (it == g_index.end())
+            return false;
+        Spec &s = g_specs[it->second];
+        const int before = s.defaultValue;
+        edit(s);
+        s.key = key;
+        if (s.defaultValue != before)
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_values[key] = s.defaultValue;
+        }
+        return true;
     }
 
     std::vector<std::string> pages()
@@ -184,6 +207,8 @@ namespace settings
 
     int value(const std::string &key)
     {
+        if (const auto d = g_derived.find(key); d != g_derived.end())
+            return d->second(); // before the lock: it reads other settings
         std::lock_guard<std::mutex> lock(g_mutex);
         auto it = g_values.find(key);
         return it != g_values.end() ? it->second : 0;
@@ -205,6 +230,12 @@ namespace settings
         const Spec &s = g_specs[it->second];
         if (!valid(s, v))
             return false;
+        if (s.derived) // nothing of its own to keep: onChange sets the settings it stands for
+        {
+            if (s.onChange && s.derived() != v)
+                s.onChange(v);
+            return true;
+        }
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (g_values[key] == v)
@@ -253,8 +284,9 @@ namespace settings
             }
         }
         auto take = [](const Spec &s, const std::string &text, const char *from) {
-            const int v = std::atoi(text.c_str());
-            if (!valid(s, v))
+            const std::optional<int> parsed = s.parse ? s.parse(text) : std::optional<int>(std::atoi(text.c_str())); // [sa] Spec::parse
+            const int v = parsed.value_or(0);
+            if (!parsed || !valid(s, v))
             {
                 std::fprintf(stderr, "[settings] %s: ignoring %s=%s\n", from, s.key.c_str(), text.c_str());
                 return;
@@ -313,12 +345,12 @@ namespace settings
                     onlyDisc = false;
                     break;
                 }
-            g_legacyFrom = (mark == found.end() && onlyDisc) || fileVersion >= kVersion ? -1 : fileVersion;
+            g_legacyFrom = profiles::legacyFromMark(mark != found.end(), fileVersion, onlyDisc);
         }
         if (g_legacyFrom >= 0 && fileVersion < kVersion)
         {
             for (const Spec &s : g_specs)
-                if (!s.transient && s.legacyDefault >= 0 && g_legacyFrom < s.changedIn && found.find(s.key) == found.end() &&
+                if (!s.transient && profiles::keepsLegacyDefault(s.legacyDefault, s.changedIn, g_legacyFrom) && found.find(s.key) == found.end() &&
                     g_dropped.count(s.key) == 0 && g_overridden.count(s.key) == 0 && valid(s, s.legacyDefault))
                 {
                     std::lock_guard<std::mutex> lock(g_mutex);
@@ -338,6 +370,9 @@ namespace settings
 
     std::filesystem::path iniPath() { return g_ini; }
     void keepFile() { g_keepFile = true; }
+    // dup-ok: the settings saver hook; the launcher one is for pack status
+    void setSaver(std::function<void()> save) { g_saver = std::move(save); }
+    bool hadOldFile() { return g_legacyFrom >= 0; }
     std::vector<std::string> droppedKeys() { return {g_dropped.begin(), g_dropped.end()}; }
     void commitMigration()
     {
@@ -364,10 +399,16 @@ namespace settings
         save();
     }
 
+    void seedState(const std::string &key, const std::string &text)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_loaded[key] = text;
+    }
+
     void applyAll()
     {
         for (const Spec &s : g_specs)
-            if (s.onChange && s.type != Type::Action)
+            if (s.onChange && s.type != Type::Action && !s.derived)
                 s.onChange(value(s.key));
     }
 

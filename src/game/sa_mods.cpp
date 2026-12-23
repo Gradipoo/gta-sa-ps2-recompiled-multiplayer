@@ -1,5 +1,7 @@
 // [sa] See sa_mods.h and docs/MODS.md.
+#include "game/sa_achievements.h" // [sa] modsChanged (the rules table)
 #include "game/sa_mods.h"
+#include "util/crc32.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_wideids.h" // [sa] wide ids: the model id count (15080 + W)
 #include "game/sa_cleo.h"
@@ -13,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,17 +23,22 @@
 #include <sstream>
 
 #include "game/sa_mod_formats.h"
+#include "game/sa_keygen.h" // uppercaseKey
 #include "game/sa_modconv.h"
 #include "game/sa_modmgr.h"
 #include "game/sa_mods_merge.h"
 #include "game/sa_hotreload_kinds.h" // [sa] which data files are read again while playing
-#include "game/sa_mod_install.h" // modmanager.ini: the one text form (managerIniText)
+#include "core/mods/mod_install.h" // modmanager.ini: the one text form (managerIniText)
+#include "core/mods/mod_status.h"  // accessRevoked, accessLine
 #include "util/kv.h"             // falsy / iniSections / splitLine: the shared key=value helpers
 #include "util/str.h"            // lower / trim: the shared string helpers
 #include "game/sa_mapmods.h"
+#include "core/text/gxt.h" // [sa] a PC text table in the languages folder
 #include "game/sa_imgtxd.h" // [sa] dictionaries read inside a mod's .img
+#include "game/sa_fxmod.h" // [sa] effects of mods (Effects Loader's layout)
 #include "game/sa_paintjobs.h"
 #include "runtime/ps2_control.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 namespace fs = std::filesystem;
 
@@ -42,8 +50,8 @@ namespace gtasa::mods
         // CStreamingInfo packs the position as size << 20 | offset: 20 bits of sectors from the archive start, 12 of size.
         constexpr uint32_t kMaxOffsetSectors = 0xFFFFF, kMaxSizeSectors = 4095;
         constexpr uint32_t kWindow = kMaxOffsetSectors + 1; // an archive's address space when it is moved
-        constexpr uint32_t kExtBudget = 65536, kFileBudget = 65536; // sectors (128 MB) for moved entries / for loose files
-        constexpr uint64_t kMaxFileBytes = 64ull * 1024 * 1024;
+        constexpr uint32_t kFileBudget = 4u * kWindow; // sectors (8 GB of addresses) for loose files behind the image
+        constexpr uint64_t kMaxFileBytes = 0x7FFFFFFFull; // the game's file sizes are signed 32-bit numbers
         constexpr const char *kArchives[2] = {"MODELS/GTA3.IMG", "MODELS/GTA3_1.IMG"}; // the second is the second-layer copy
 
         using sa_util::lower;
@@ -51,7 +59,7 @@ namespace gtasa::mods
         uint32_t sectorsOf(uint64_t bytes) { return static_cast<uint32_t>((bytes + kSector - 1) / kSector); }
 
         // [sa] new vehicles: the records of an IDE / data file, section by section (fields split at commas and blanks, '#' comments
-        // dropped). Section words: a line with one word and no comma; "end" closes the section.
+        // dropped). Section words: a line with one word (commas around it are padding); "end" closes the section.
         template <class Fn>
         void eachRecord(const std::vector<uint8_t> &bytes, Fn fn)
         {
@@ -59,12 +67,10 @@ namespace gtasa::mods
             auto flush = [&] {
                 std::vector<std::string> f;
                 std::string cur;
-                bool comma = false;
                 for (char c : line)
                 {
                     if (c == '#')
                         break;
-                    comma |= c == ',';
                     if (c == ' ' || c == '\t' || c == ',' || c == '\r')
                     {
                         if (!cur.empty())
@@ -78,7 +84,7 @@ namespace gtasa::mods
                 line.clear();
                 if (f.empty())
                     return;
-                if (f.size() == 1 && !comma && !std::isdigit(static_cast<unsigned char>(f[0][0])))
+                if (f.size() == 1 && !std::isdigit(static_cast<unsigned char>(f[0][0])))
                 {
                     section = lower(f[0]) == "end" ? std::string() : lower(f[0]);
                     return;
@@ -122,9 +128,10 @@ namespace gtasa::mods
                 while (!word.empty() && (word.back() == '\r' || word.back() == ' ' || word.back() == '\t'))
                     word.pop_back();
                 bool keep = true;
-                if (!inst && lower(word) == "inst")
+                const std::string first = lower(word.substr(0, word.find_first_of(" \t#,"))); // "inst // built by ..." and "inst,,,," are section lines too
+                if (!inst && first == "inst")
                     inst = true;
-                else if (inst && lower(word) == "end")
+                else if (inst && first == "end")
                     inst = false;
                 else if (inst && !word.empty() && std::isdigit(static_cast<unsigned char>(word[0])))
                 {
@@ -336,6 +343,16 @@ namespace gtasa::mods
         // 0x8923a0) reads each entry's body (size - 0x18 bytes) into a static buffer at 0x89BB80 without a bound check: the buffer is the
         // last 32768 bytes of the overlay's bss, the game heap follows at 0x8A5110 (a bigger entry overwrote the heap: the load
         // stopped at "Loading MODnnn.COL"). SA_MAPMODS_COL_MAX=n overrides
+        // [sa] a mod's collision as served: unlit entries get a light (SA_MODS_COL_LIGHT=0: as written), and the bounds of every
+        // entry are noted for sa_mapcol.cpp. Returns the number of entries lit.
+        int finishCol(std::vector<uint8_t> &data, std::unordered_map<uint32_t, std::array<float, 10>> &bounds)
+        {
+            for (const conv::ColBounds &b : conv::colEntryBounds(data))
+                bounds[keygen::uppercaseKey(b.name)] = b.box;
+            return sa_env::off("SA_MODS_COL_LIGHT") ? 0 : conv::lightUnlitCol(data);
+        }
+        std::string unlitNote(int n) { return std::to_string(n) + " collision entries had no light on any face: given a normal one"; }
+
         size_t colFileMaxEntry()
         {
             static const size_t v = [] {
@@ -487,6 +504,102 @@ namespace gtasa::mods
 
     // [sa] A European disc has TEXT/FRENCH.GXT ... that the USA disc lacks. A file with that name in the languages folder (or in
     // its TEXT sub folder) is served to the game as that disc file: same bytes, same table loader. Never replaces a disc file.
+    // A table of the PC version is converted on the way (sa_gxt.h: console buttons, the console's own texts from the disc's
+    // English table); the player's file stays as it is. SA_LANGUAGES_PC=0: served untouched, as before.
+    void ModDisc::addEffects(Snapshot &snap, const std::vector<std::pair<std::string, fs::path>> &fx) const // [sa]
+    {
+        const std::string kFxp = "MODELS/EFFECTS.FXP", kTxd = "MODELS/EFFECTS.TXD";
+        auto note = [&](const std::string &n) {
+            snap.newNotes.push_back("effects: " + n);
+            std::fprintf(stderr, "[mods] effects: %s\n", n.c_str());
+        };
+        auto base = [&](const std::string &key, std::vector<uint8_t> &out) { // a mod's whole copy, else the disc's
+            const auto f = snap.loose.find(key);
+            if (f != snap.loose.end() && f->second.data)
+            {
+                out = *f->second.data;
+                return true;
+            }
+            return discLooseFile(key, out);
+        };
+        std::vector<uint8_t> fxp, txd;
+        std::set<std::string> have;
+        if (!base(kFxp, fxp) || !base(kTxd, txd) || !sa::fxmod::dictionaryTextures(txd, have))
+            return note("the game's effects files were not found: " + std::to_string(fx.size()) + " effect file(s) not used");
+        std::vector<sa::fxmod::System> systems;
+        std::vector<sa::fxmod::NewTexture> textures;
+        std::set<std::string> made, missing, who;
+        for (const auto &[mod, file] : fx)
+        {
+            std::error_code se;
+            if (fs::file_size(file, se) > kMaxFileBytes || se)
+            {
+                note(mod + "/" + sa_util::u8(file.filename()) + ": not readable, not used");
+                continue;
+            }
+            std::ifstream in(file, std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::vector<sa::fxmod::System> found = sa::fxmod::systemsOf(text);
+            if (found.empty())
+                note(mod + "/" + sa_util::u8(file.filename()) + ": no FX_SYSTEM_DATA block with a NAME in it");
+            for (const sa::fxmod::System &sys : found)
+            {
+                // a later mod's system of the same name wins, like a later file in the plug-in's folder
+                systems.erase(std::remove_if(systems.begin(), systems.end(), [&](const sa::fxmod::System &o) { return lower(o.name) == lower(sys.name); }),
+                              systems.end());
+                systems.push_back(sys);
+                who.insert(mod);
+                for (const std::string &t : sa::fxmod::texturesOf(sys))
+                {
+                    if (have.count(t) || made.count(t))
+                        continue;
+                    bool got = false;
+                    std::error_code de;
+                    for (fs::directory_iterator d(file.parent_path(), de), dEnd; !de && d != dEnd && !got; d.increment(de))
+                    {
+                        const std::string leaf = lower(sa_util::u8(d->path().filename()));
+                        if (leaf != t + ".png" && leaf != t + ".dds" && leaf != t + ".tga")
+                            continue;
+                        std::ifstream pin(d->path(), std::ios::binary);
+                        const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(pin)), std::istreambuf_iterator<char>());
+                        core::rw::teximage::Image img;
+                        std::string err;
+                        if (!core::rw::teximage::decode(bytes.data(), bytes.size(), leaf, img, err))
+                        {
+                            note(mod + "/" + leaf + ": picture not read (" + err + ")");
+                            continue;
+                        }
+                        textures.push_back(sa::fxmod::fromImage(t, img));
+                        made.insert(t);
+                        got = true;
+                    }
+                    if (!got)
+                        missing.insert(t);
+                }
+            }
+        }
+        if (systems.empty())
+            return;
+        std::string out;
+        std::vector<std::string> replaced;
+        if (!sa::fxmod::mergeProject(std::string(fxp.begin(), fxp.end()), systems, out, replaced))
+            return note("MODELS/EFFECTS.FXP is not an effects list: the mods' effects are not used");
+        std::string err;
+        if (!textures.empty() && !sa::fxmod::addTextures(txd, textures, err))
+            return note("MODELS/EFFECTS.TXD: " + err + ": the mods' effects are not used");
+        std::string mods;
+        for (const std::string &m : who)
+            mods += (mods.empty() ? "" : "+") + m;
+        snap.loose[kFxp] = File{mods, fs::path(kFxp), std::make_shared<std::vector<uint8_t>>(out.begin(), out.end()), false};
+        if (!textures.empty())
+            snap.loose[kTxd] = File{mods, fs::path(kTxd), std::make_shared<std::vector<uint8_t>>(std::move(txd)), false};
+        std::string m;
+        for (const std::string &t : missing)
+            m += (m.empty() ? "" : ", ") + t;
+        note(std::to_string(systems.size()) + " effect(s) put into " + kFxp + " (" + std::to_string(replaced.size()) + " in place of the game's), " +
+             std::to_string(textures.size()) + " picture(s) into " + kTxd + (m.empty() ? std::string() : "; pictures not found, drawn without: " + m));
+    }
+
     void ModDisc::addLanguageTables(Snapshot &snap) const
     {
         std::error_code ec;
@@ -506,7 +619,7 @@ namespace gtasa::mods
                 bool done = false;
                 for (const fs::directory_entry &de : fs::directory_iterator(dir, ec))
                 {
-                    std::string leaf = de.path().filename().string();
+                    std::string leaf = sa_util::u8(de.path().filename());
                     for (char &c : leaf)
                         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
                     if (leaf != n || !de.is_regular_file(ec))
@@ -516,11 +629,28 @@ namespace gtasa::mods
                     // a GXT v4 table starts with its version word and "TABL"
                     if (bytes.size() < 16 || bytes.size() > kMaxFileBytes || std::memcmp(bytes.data() + 4, "TABL", 4) != 0)
                     {
-                        std::fprintf(stderr, "[sa-mods] languages: %s is not a GXT text table, ignored\n", de.path().string().c_str());
+                        std::fprintf(stderr, "[sa-mods] languages: %s is not a GXT text table, ignored\n", sa_util::u8(de.path()).c_str());
                         continue;
                     }
+                    const std::string raw(bytes.begin(), bytes.end());
+                    if (core::gxt::fromPc(raw) && sa_env::defaultOn("SA_LANGUAGES_PC"))
+                    {
+                        std::vector<uint8_t> english;
+                        if (IsoEntry a; m_iso.find("TEXT/AMERICAN.GXT", a)) // (without it discLooseFile would ask the snapshot being made)
+                            discLooseFile("TEXT/AMERICAN.GXT", english);
+                        std::string out, err;
+                        core::gxt::PcStats st;
+                        if (core::gxt::pcToConsole(raw, std::string(english.begin(), english.end()), out, st, err))
+                        {
+                            bytes.assign(out.begin(), out.end());
+                            std::fprintf(stderr, "[sa-mods] languages: %s is the PC version's: %d button prompts became console buttons, %d other ones are written as (name), %d texts only the console has are English\n",
+                                         n, st.mapped, st.generic, st.filled);
+                        }
+                        else
+                            std::fprintf(stderr, "[sa-mods] languages: %s cannot be converted (%s), served as it is\n", n, err.c_str());
+                    }
                     snap.loose[key] = File{"languages", de.path(), std::make_shared<const std::vector<uint8_t>>(std::move(bytes)), true};
-                    std::fprintf(stderr, "[sa-mods] languages: %s <- %s\n", key.c_str(), de.path().string().c_str());
+                    std::fprintf(stderr, "[sa-mods] languages: %s <- %s\n", key.c_str(), sa_util::u8(de.path()).c_str());
                     done = true;
                     break;
                 }
@@ -576,7 +706,8 @@ namespace gtasa::mods
         }
         if (m_arch.empty())
             return;
-        const uint8_t *p = m_iso.sectorPtr(m_arch[0].realLba);
+        std::vector<uint8_t> head;
+        const uint8_t *p = m_iso.view(static_cast<uint64_t>(m_arch[0].realLba) * kSector, 8, head);
         const uint32_t bytes = m_arch[0].bytes;
         if (!p || bytes < 16 || std::memcmp(p, "VER2", 4) != 0)
         {
@@ -629,7 +760,8 @@ namespace gtasa::mods
             IsoEntry e;
             if (!m_iso.find(k[0], e) || e.isDirectory || e.size < 16)
                 continue;
-            const uint8_t *p = m_iso.sectorPtr(e.lba);
+            std::vector<uint8_t> head;
+            const uint8_t *p = m_iso.view(static_cast<uint64_t>(e.lba) * kSector, 8, head);
             if (!p || std::memcmp(p, "VER2", 4) != 0)
                 continue;
             uint32_t n;
@@ -679,7 +811,8 @@ namespace gtasa::mods
     void ModDisc::loadDirectoryRecords()
     {
         auto le32 = [](const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; };
-        const uint8_t *pvd = m_iso.sectorPtr(16);
+        std::vector<uint8_t> pvdBytes, dirBytes;
+        const uint8_t *pvd = m_iso.view(16ull * kSector, kSector, pvdBytes);
         if (!pvd)
             return;
         struct Dir
@@ -693,7 +826,7 @@ namespace gtasa::mods
         {
             const Dir d = todo.back();
             todo.pop_back();
-            const uint8_t *base = m_iso.sectorPtr(d.lba);
+            const uint8_t *base = m_iso.view(static_cast<uint64_t>(d.lba) * kSector, d.size, dirBytes);
             if (!base || d.depth > 8 || static_cast<uint64_t>(d.lba) + sectorsOf(d.size) > m_iso.totalSectors())
                 continue;
             for (uint32_t pos = 0; pos < d.size;)
@@ -763,7 +896,7 @@ namespace gtasa::mods
         auto addMods = [&](const fs::path &base, bool alias) {
             for (const fs::directory_entry &d : fs::directory_iterator(base, ec))
             {
-                const std::string n = d.path().filename().string();
+                const std::string n = sa_util::u8(d.path().filename());
                 if (!d.is_directory(ec) || n.empty() || n[0] == '.' || n == "_install") // [sa] _install = the mods inbox
                     continue;
                 if (!alias && lower(n) == "modloader")
@@ -783,7 +916,7 @@ namespace gtasa::mods
         addMods(m_root, false);
         if (fs::is_directory(m_root / "modloader", ec))
             addMods(m_root / "modloader", true);
-        auto dirFor = [&](const std::string &n) { return dirOf.count(n) ? dirOf[n] : m_root / n; };
+        auto dirFor = [&](const std::string &n) { return dirOf.count(n) ? dirOf[n] : m_root / sa_util::pathOf(n); };
 
         // [sa] M3 load order. Priority 1..100 (default 50, higher wins, 0 = off), from (later overrides): the mod's own mod.ini
         // `priority=`, a modloader.ini dropped into the folder ([Profiles.<profile>.Priority] / IgnoreMods / IgnoreFiles), our
@@ -824,7 +957,7 @@ namespace gtasa::mods
         }
         // [sa] mod manager state (written by the in-game manager): overrides every other source
         std::unordered_map<std::string, int> managerOn; // lower-case mod name -> 0 / 1
-        std::unordered_map<std::string, std::string> managerAllow; // [sa] lower-case mod name -> "cleo_globals,..."
+        std::unordered_map<std::string, std::string> managerAllow; // [sa] lower-case mod name -> its [allow] line
         if (const fs::path st = m_root / "modmanager.ini"; fs::is_regular_file(st, ec))
         {
             auto sec = iniSections(st);
@@ -901,6 +1034,9 @@ namespace gtasa::mods
         const bool newObjects = useNewIds && mapmods::objectsEnabled();
         std::vector<std::pair<std::string, std::string>> newDataFiles;
         int newDataSeq = 0;
+        // [sa] effects of mods (sa_fxmod.h): (mod, .fxs file) in scan order; put into MODELS/EFFECTS.FXP / .TXD after the scan
+        const bool fxOn = sa::fxmod::effectsOn();
+        std::vector<std::pair<std::string, fs::path>> fxFiles;
         std::set<std::string> colNames; // lower-case model names the mods' COLFILE data has entries for
         for (const Entry &en : seq)
         {
@@ -945,119 +1081,200 @@ namespace gtasa::mods
                 std::string icon = one("icon");
                 std::error_code pe;
                 if (!icon.empty() && fs::is_regular_file(dirFor(name) / fs::u8path(icon), pe))
-                    mi.preview = (dirFor(name) / fs::u8path(icon)).string();
+                    mi.preview = sa_util::u8((dirFor(name) / fs::u8path(icon)));
                 else
                     for (const char *cand : {"preview.png", "icon.png", "preview.jpg", "preview.jpeg", "icon.jpg", "thumbnail.png"})
                         if (mi.preview.empty() && fs::is_regular_file(dirFor(name) / cand, pe))
-                            mi.preview = (dirFor(name) / cand).string();
+                            mi.preview = sa_util::u8((dirFor(name) / cand));
             }
             const std::vector<std::string> mergeOpt = iniValues(dirFor(name) / "mod.ini", "merge");
             const bool whole = !mergeOpt.empty() && sa_util::falsy(mergeOpt.back());
             // [sa] a mod that ships a whole disc archive (a PC gta3.img / player.img / gta_int.img / cutscene.img / cuts.img): its entries
-            // are unpacked once into <mod>/_unpacked_<name>/ and then go through the normal per-file matching (PC-format models,
-            // priority, conflicts). More than 2000 entries (a vanilla copy) is not unpacked unless mod.ini says img_full=1.
-            // SA_MODS_UNPACK_IMG=0: as before (not unpacked)
+            // go through the normal per-file matching (PC-format models, priority, conflicts), read where they are in the .img
+            // or unpacked once into <mod>/_unpacked_<name>/. Collision, animation and path-node entries equal to
+            // the disc's are left out. More than 2000 entries (a copy of the whole archive) is only used when mod.ini says
+            // img_full=1 (the Mod Bay asks). SA_MODS_UNPACK_IMG=0: archives are not looked into; SA_MODS_IMG_INPLACE=0: unpack
             std::map<std::string, std::string> imgNotes; // rel path of the archive -> what became of it
+            struct Slice                                 // an entry read in place, keyed by a path that is not on disk
+            {
+                fs::path img;
+                uint64_t offset = 0, length = 0;
+                int64_t stamp = 0;
+            };
+            std::map<fs::path, Slice> slices;
+            std::vector<fs::path> imgDirs; // the _unpacked_ folders that are not to be scanned (the entries are read in place)
             if (sa_env::defaultOn("SA_MODS_UNPACK_IMG") && mi.enabled)
             {
+                const bool inPlace = sa_env::defaultOn("SA_MODS_IMG_INPLACE");
                 const std::vector<std::string> full = iniValues(dirFor(name) / "mod.ini", "img_full");
                 const bool allowFull = !full.empty() && !sa_util::falsy(full.back());
                 std::vector<fs::path> imgs;
                 for (fs::recursive_directory_iterator it(dirFor(name), ec), endIt; !ec && it != endIt; it.increment(ec))
-                    if (it->is_regular_file(ec) && lower(it->path().extension().string()) == ".img" &&
-                        lower(it->path().parent_path().filename().string()).rfind("_unpacked_", 0) != 0)
+                    if (it->is_regular_file(ec) && lower(sa_util::u8(it->path().extension())) == ".img" &&
+                        lower(sa_util::u8(it->path().parent_path().filename())).rfind("_unpacked_", 0) != 0)
                     {
-                        const std::string l = lower(it->path().filename().string());
+                        const std::string l = lower(sa_util::u8(it->path().filename()));
                         if (l == "gta3.img" || l == "player.img" || l == "gta_int.img" || l == "cutscene.img" || l == "cuts.img")
                             imgs.push_back(it->path());
                     }
                 for (const fs::path &img : imgs)
                 {
-                    const std::string rel = img.lexically_relative(dirFor(name)).generic_string();
+                    const std::string rel = sa_util::u8Generic(img.lexically_relative(dirFor(name)));
                     std::ifstream in(img, std::ios::binary);
                     uint8_t hdr[8] = {};
                     in.read(reinterpret_cast<char *>(hdr), 8);
                     if (!in || std::memcmp(hdr, "VER2", 4) != 0)
                     {
-                        imgNotes[rel] = "IMG archive that is not the PC v2 layout: not unpacked";
+                        imgNotes[rel] = "IMG archive that is not the PC v2 layout: not used";
                         continue;
                     }
                     uint32_t count;
                     std::memcpy(&count, hdr + 4, 4);
-                    if (count > 2000 && !allowFull)
-                    {
-                        imgNotes[rel] = "whole-game IMG with " + std::to_string(count) + " entries (a vanilla copy would replace everything): not unpacked; mod.ini img_full=1 unpacks it, or switch it off";
-                        continue;
-                    }
                     if (count > 40000)
                     {
-                        imgNotes[rel] = "IMG with an impossible entry count: not unpacked";
+                        imgNotes[rel] = "IMG with an impossible entry count: not used";
                         continue;
                     }
-                    const fs::path outDir = img.parent_path() / ("_unpacked_" + lower(img.stem().string()));
+                    if (count > 2000)
+                    {
+                        mi.wholeImg = true;
+                        mi.wholeImgOn = allowFull;
+                        if (!allowFull)
+                        {
+                            imgNotes[rel] = "whole-game archive (" + std::to_string(count) + " entries): not used, the disc's models and textures stay. Choose \"Use whole archive\" for this mod to use it";
+                            continue;
+                        }
+                    }
+                    const uint64_t imgSize = fs::file_size(img, ec);
+                    const int64_t imgTime = static_cast<int64_t>(fs::last_write_time(img, ec).time_since_epoch().count());
+                    const fs::path outDir = img.parent_path() / sa_util::pathOf("_unpacked_" + lower(sa_util::u8(img.stem())));
                     const fs::path marker = outDir / ".unpacked";
-                    const std::string stamp = std::to_string(fs::file_size(img, ec)) + "/" + std::to_string(static_cast<long long>(fs::last_write_time(img, ec).time_since_epoch().count()));
+                    // "v2": a DFF behind a UV animation dictionary keeps its clump; entries equal to the disc's are left out
+                    const std::string stamp = "v2/" + std::to_string(imgSize) + "/" + std::to_string(imgTime);
                     std::string have;
+                    size_t written = 0, same = 0;
                     {
                         std::ifstream mk(marker);
                         std::getline(mk, have);
+                        mk >> written >> same;
                     }
-                    size_t written = 0;
-                    if (have != stamp)
+                    const bool unpacked = !inPlace && have == stamp;
+                    if (inPlace)
+                        imgDirs.push_back(outDir);
+                    if (!unpacked)
                     {
-                        fs::create_directories(outDir, ec);
+                        written = same = 0;
+                        if (fs::is_regular_file(marker, ec)) // our own copy: an older one, or no longer needed
+                            fs::remove_all(outDir, ec);
+                        if (!inPlace)
+                            fs::create_directories(outDir, ec);
                         struct E { uint32_t off; uint16_t s1, s2; char nm[24]; };
                         std::vector<E> dir(count);
                         in.read(reinterpret_cast<char *>(dir.data()), static_cast<std::streamsize>(count * sizeof(E)));
+                        if (!in)
+                        {
+                            imgNotes[rel] = "IMG archive with a cut directory: not used";
+                            continue;
+                        }
+                        std::set<std::string> names;
+                        std::vector<uint8_t> buf, disc;
+                        auto readAt = [&](uint64_t at, size_t n) {
+                            buf.resize(n);
+                            in.clear();
+                            in.seekg(static_cast<std::streamoff>(at));
+                            in.read(reinterpret_cast<char *>(buf.data()), static_cast<std::streamsize>(n));
+                            buf.resize(static_cast<size_t>(in.gcount()));
+                        };
                         for (const E &e : dir)
                         {
-                            std::string n(e.nm, strnlen(e.nm, 24));
-                            if (n.empty() || n.find('/') != std::string::npos || n.find('\\') != std::string::npos || n.find("..") != std::string::npos)
+                            const std::string n(e.nm, strnlen(e.nm, 24));
+                            if (n.empty() || n.find('/') != std::string::npos || n.find('\\') != std::string::npos || n.find(':') != std::string::npos ||
+                                n.find("..") != std::string::npos || !names.insert(lower(n)).second)
                                 continue;
-                            size_t bytes = static_cast<size_t>(e.s1 ? e.s1 : e.s2) * 2048u;
-                            if (!bytes || bytes > (96u << 20))
+                            const uint64_t bytes = static_cast<uint64_t>(e.s1 ? e.s1 : e.s2) * 2048u, at = static_cast<uint64_t>(e.off) * 2048u;
+                            if (!bytes || at >= imgSize)
                                 continue;
-                            std::vector<char> buf(bytes);
-                            in.clear();
-                            in.seekg(static_cast<std::streamoff>(e.off) * 2048);
-                            in.read(buf.data(), static_cast<std::streamsize>(bytes));
-                            size_t got = static_cast<size_t>(in.gcount());
-                            if (!got)
-                                continue;
-                            const std::string le = lower(fs::path(n).extension().string());
-                            uint32_t chunk;
-                            if ((le == ".dff" || le == ".txd") && got >= 12)
+                            uint64_t len = std::min(bytes, imgSize - at);
+                            const std::string ln = lower(n), le = formats::extensionOf(ln);
+                            if ((le == ".col" || le == ".ifp" || (le == ".dat" && ln.rfind("nodes", 0) == 0)) && discImgEntry(ln, disc, true))
                             {
-                                std::memcpy(&chunk, buf.data() + 4, 4);
-                                if (chunk + 12u <= got)
-                                    got = chunk + 12u;
+                                readAt(at, static_cast<size_t>(len));
+                                const size_t common = std::min(buf.size(), disc.size());
+                                auto zeros = [&](const std::vector<uint8_t> &v) { return std::all_of(v.begin() + static_cast<std::ptrdiff_t>(common), v.end(), [](uint8_t b) { return b == 0; }); };
+                                if (std::equal(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(common), disc.begin()) && zeros(buf) && zeros(disc))
+                                {
+                                    ++same;
+                                    continue;
+                                }
                             }
-                            std::ofstream out(outDir / n, std::ios::binary | std::ios::trunc);
-                            out.write(buf.data(), static_cast<std::streamsize>(got));
+                            if (le == ".dff" || le == ".txd") // cut the sector padding: the chunk's own size
+                            {
+                                readAt(at, static_cast<size_t>(std::min<uint64_t>(len, 1u << 16)));
+                                const size_t clump = le == ".dff" ? core::rw::pc::clumpStart(buf.data(), buf.size()) : 0;
+                                if (clump + 12 <= buf.size())
+                                {
+                                    uint32_t chunk;
+                                    std::memcpy(&chunk, buf.data() + clump + 4, 4);
+                                    if (static_cast<uint64_t>(clump) + chunk + 12u <= len)
+                                        len = static_cast<uint64_t>(clump) + chunk + 12u;
+                                }
+                            }
+                            if (inPlace)
+                                slices[outDir / sa_util::pathOf(n)] = Slice{img, at, len, imgTime};
+                            else
+                            {
+                                readAt(at, static_cast<size_t>(len));
+                                if (buf.empty())
+                                    continue;
+                                std::ofstream out(outDir / sa_util::pathOf(n), std::ios::binary | std::ios::trunc);
+                                out.write(reinterpret_cast<const char *>(buf.data()), static_cast<std::streamsize>(buf.size()));
+                            }
                             ++written;
                         }
-                        std::ofstream(marker) << stamp << "\n" << written << "\n";
+                        if (!inPlace)
+                            std::ofstream(marker) << stamp << "\n" << written << "\n" << same << "\n";
                     }
-                    else
-                    {
-                        std::ifstream mk(marker);
-                        std::string l1;
-                        std::getline(mk, l1);
-                        mk >> written;
-                    }
-                    imgNotes[rel] = "IMG archive of " + std::to_string(count) + " entries: unpacked into " + outDir.filename().string() + "/ (" + std::to_string(written) +
-                                    " files), they are matched like loose files; mod.ini ignorefiles or switching the mod off turns it off";
+                    imgNotes[rel] = "IMG archive of " + std::to_string(count) + " entries: " + std::to_string(written) + " used" +
+                                    (inPlace ? " (read from the archive)" : " (unpacked into " + sa_util::u8(outDir.filename()) + "/)") +
+                                    (same ? ", " + std::to_string(same) + " the same as the disc's left out" : "") +
+                                    "; mod.ini ignorefiles or switching the mod off turns it off";
                 }
             }
+            // [sa] a file of this mod, or an entry of its .img read in place
+            auto sliceOf = [&](const fs::path &f) -> const Slice * {
+                const auto it = slices.find(f);
+                return it == slices.end() ? nullptr : &it->second;
+            };
+            auto sizeOfFile = [&](const fs::path &f, std::error_code &e) -> uint64_t {
+                if (const Slice *s = sliceOf(f))
+                    return e.clear(), s->length;
+                return static_cast<uint64_t>(fs::file_size(f, e));
+            };
+            auto stampOfFile = [&](const fs::path &f, std::error_code &e) -> int64_t {
+                if (const Slice *s = sliceOf(f))
+                    return e.clear(), s->stamp;
+                const auto t = fs::last_write_time(f, e);
+                return e ? 0 : static_cast<int64_t>(t.time_since_epoch().count());
+            };
+            auto readWhole = [&](const fs::path &f, uint8_t *dst, uint64_t n) {
+                const Slice *s = sliceOf(f);
+                std::ifstream in(s ? s->img : f, std::ios::binary);
+                if (s)
+                    in.seekg(static_cast<std::streamoff>(s->offset));
+                return in && in.read(reinterpret_cast<char *>(dst), static_cast<std::streamsize>(n));
+            };
             std::vector<fs::path> files;
             for (fs::recursive_directory_iterator it(dirFor(name), ec), endIt; !ec && it != endIt; it.increment(ec))
-                if (it->is_regular_file(ec) && it->path().filename() != ".unpacked")
+                if (it->is_regular_file(ec) && it->path().filename() != ".unpacked" &&
+                    std::find(imgDirs.begin(), imgDirs.end(), it->path().parent_path()) == imgDirs.end())
                     files.push_back(it->path());
+            for (const auto &s : slices)
+                files.push_back(s.first);
             std::sort(files.begin(), files.end());
             {
                 std::vector<std::string> rels;
                 for (const fs::path &f : files)
-                    rels.push_back(f.lexically_relative(dirFor(name)).generic_string());
+                    rels.push_back(sa_util::u8Generic(f.lexically_relative(dirFor(name))));
                 mi.layout = layoutOf(rels);
             }
             std::vector<std::string> modIgnore = splitList(iniValues(dirFor(name) / "mod.ini", "ignorefiles"));
@@ -1070,15 +1287,15 @@ namespace gtasa::mods
             if (newObjects && mi.enabled)
                 for (const fs::path &f : files)
                 {
-                    const std::string l = lower(f.filename().string());
+                    const std::string l = lower(sa_util::u8(f.filename()));
                     if (l == "gtadat.txt" || l == "loader.txt")
                         haveDataList |= parseDataList(f, dataList);
                 }
             for (const fs::path &file : files)
             {
-                const std::string leaf = file.filename().string();
+                const std::string leaf = sa_util::u8(file.filename());
                 const std::string lleaf = lower(leaf);
-                const std::string rel = file.lexically_relative(dirFor(name)).generic_string();
+                const std::string rel = sa_util::u8Generic(file.lexically_relative(dirFor(name)));
                 if (leaf.empty() || leaf[0] == '.')
                     continue;
                 const std::string ext = formats::extensionOf(lleaf);
@@ -1089,7 +1306,7 @@ namespace gtasa::mods
                 fr.what = h ? h->what : "file";
                 {
                     std::error_code se;
-                    fr.bytes = fs::file_size(file, se);
+                    fr.bytes = sizeOfFile(file, se);
                 }
                 auto addReport = [&](FileStatus st, const std::string &detail) -> size_t {
                     fr.status = st;
@@ -1099,7 +1316,7 @@ namespace gtasa::mods
                 };
                 if (lleaf == "mod.ini" || lleaf == "mod.toml" || lleaf == "mod.json" || lleaf.rfind("readme", 0) == 0 || rel == "modloader.ini")
                     continue;
-                if (!mi.preview.empty() && fs::path(mi.preview) == file) // the mod's own preview picture is not a game file
+                if (!mi.preview.empty() && sa_util::pathOf(mi.preview) == file) // the mod's own preview picture is not a game file
                     continue;
                 if (!mi.enabled)
                 {
@@ -1138,12 +1355,48 @@ namespace gtasa::mods
                     addReport(FileStatus::Skipped, "named in an ignore list");
                     continue;
                 }
+                // [sa] effects of mods (sa_fxmod.h, Effects Loader's layout): an .fxs, and the pictures in its folder
+                if (fxOn && ext == ".fxs")
+                {
+                    fxFiles.emplace_back(name, file);
+                    addReport(FileStatus::Loaded, "effect: put into the game's effects list (MODELS/EFFECTS.FXP), the pictures it names into MODELS/EFFECTS.TXD; a restart applies it");
+                    continue;
+                }
+                if (fxOn && (ext == ".png" || ext == ".dds" || ext == ".tga"))
+                {
+                    bool besideFx = false;
+                    std::error_code de;
+                    for (fs::directory_iterator d(file.parent_path(), de), dEnd; !de && d != dEnd && !besideFx; d.increment(de))
+                        besideFx = lower(sa_util::u8(d->path().extension())) == ".fxs";
+                    if (besideFx)
+                    {
+                        addReport(FileStatus::Loaded, "picture of an effect beside it: a texture of MODELS/EFFECTS.TXD when an effect names it");
+                        continue;
+                    }
+                }
                 // [sa] compiled CLEO scripts run through the host CLEO layer (sa_cleo.h); SA_CLEO=0: reported as not loaded (old)
-                if (const std::string ext = lower(fs::path(leaf).extension().string());
+                if (const std::string ext = lower(sa_util::u8(sa_util::pathOf(leaf).extension()));
                     cleo::enabled() && (ext == ".cs" || ext == ".cs3" || ext == ".cs4" || ext == ".csa" || ext == ".csi"))
                 {
-                    addReport(FileStatus::Script, ext == ".csi" ? "CLEO script: started on request (cleo start)"
-                                                                : "CLEO script: runs through the CLEO layer (see cleo list)");
+                    std::string detail = ext == ".csi" ? "CLEO script: started on request (cleo start)" : "CLEO script: runs through the CLEO layer (see cleo list)";
+                    // [sa] the commands the script needs that this version does not run (cleo::missingCommands)
+                    {
+                        std::ifstream scriptIn(file, std::ios::binary);
+                        std::vector<uint8_t> bytes;
+                        if (scriptIn)
+                            bytes.assign(std::istreambuf_iterator<char>(scriptIn), std::istreambuf_iterator<char>());
+                        const std::vector<std::string> need = cleo::missingCommands(bytes);
+                        if (!need.empty())
+                        {
+                            detail += ". Needs commands this version does not have: ";
+                            for (size_t i = 0; i < need.size() && i < 8; ++i)
+                                detail += (i ? ", " : "") + need[i];
+                            if (need.size() > 8)
+                                detail += " and " + std::to_string(need.size() - 8) + " more";
+                            detail += " (the script stops at the first one it meets)";
+                        }
+                    }
+                    addReport(FileStatus::Script, detail);
                     continue;
                 }
                 // [sa] new IDs: an IMG archive the disc does not have (models/myths.img) becomes a new disc file the game loads through
@@ -1157,7 +1410,7 @@ namespace gtasa::mods
                     scriptImg = (nk == "DATA/SCRIPT/SCRIPT.IMG" || nk == "DATA/PATHS/CARREC.IMG") && sa_env::defaultOn("SA_MODS_SCRIPTIMG");
                 }
                 // [sa] texture dictionaries inside an archive the disc does not have (a texture pack's rosa_a.img): the ones that bear a disc
-                // dictionary's name, or all of them when the archive holds nothing else (or is too big for the new models below), are read
+                // dictionary's name, or all of them when the archive holds nothing else (or is too big to hold them in memory), are read
                 // in place by the host drawer and the texture mods, whatever the archive's size. SA_MODS_IMGTXD=0: not looked at
                 std::set<std::string> taken;
                 if (ext == ".img" && !scriptImg && !imgNotes.count(rel) && sa_env::defaultOn("SA_MODS_IMGTXD"))
@@ -1169,7 +1422,7 @@ namespace gtasa::mods
                     if (txdH && txdH->probe && txdH->hostDrawable && !m_iso.find(nk, de) && !m_iso.find("MODELS/" + IsoImage::normalizePath(leaf), de) &&
                         sa::imgtxd::readArchiveDirectory(file, dir))
                     {
-                        const bool tooBig = fr.bytes > (512ull << 20); // the limit of the new models' archive below
+                        const bool big = fr.bytes > (512ull << 20); // its models go on to the new ids below, its dictionaries stay in the archive
                         const bool onlyTxd = std::all_of(dir.begin(), dir.end(), [](const sa::imgtxd::Entry &x) { return formats::extensionOf(x.name) == ".txd"; });
                         std::error_code te;
                         const auto t = fs::last_write_time(file, te);
@@ -1182,7 +1435,7 @@ namespace gtasa::mods
                                 continue;
                             const auto bn = m_basenames.find(x.name);
                             const bool onDisc = m_imgByName.count(x.name) || sideOf(x.name) >= 0 || (bn != m_basenames.end() && bn->second.size() == 1);
-                            if (!onDisc && !onlyTxd && !tooBig)
+                            if (!onDisc && !onlyTxd && !big)
                                 continue;
                             std::vector<uint8_t> head;
                             if (!sa::imgtxd::readRange(in, x.offset, std::min<uint64_t>(x.bytes, 64), head) || txdH->probe(head).format != formats::Format::Pc)
@@ -1206,16 +1459,17 @@ namespace gtasa::mods
                             snap->pc[x.name] = std::move(pf);
                         }
                         const size_t left = dir.size() - taken.size();
-                        if (!taken.empty() && (onlyTxd || tooBig || !useNewIds))
+                        if (!taken.empty() && (onlyTxd || !useNewIds))
                         {
                             addReport(FileStatus::Loaded, "texture archive: " + std::to_string(matched) + " dictionaries replace the disc's textures by name, read from the archive" +
                                                               (others ? ", " + std::to_string(others) + " more hold shared textures" : "") +
-                                                              (left ? "; " + std::to_string(left) + " other entries (models ...) not loaded" + (tooBig ? ": the archive is over 512 MB" : "") : ""));
+                                                              (left ? "; " + std::to_string(left) + " other entries (models ...) not loaded" : ""));
                             ++mi.files;
                             continue;
                         }
                         if (!taken.empty())
-                            snap->newNotes.push_back(name + "/" + rel + ": " + std::to_string(matched) + " dictionaries replace the disc's textures by name, read from the archive");
+                            snap->newNotes.push_back(name + "/" + rel + ": " + std::to_string(matched) + " dictionaries replace the disc's textures by name, read from the archive" +
+                                                      (others ? ", " + std::to_string(others) + " more hold textures of its own models" : ""));
                     }
                 }
                 if (useNewIds && ext == ".img" && !scriptImg)
@@ -1224,29 +1478,23 @@ namespace gtasa::mods
                     if (key.rfind("MODELS/", 0) != 0)
                         key = "MODELS/" + IsoImage::normalizePath(leaf);
                     IsoEntry de;
-                    std::vector<newids::ImgItem> dir;
-                    auto bytes = std::make_shared<std::vector<uint8_t>>();
-                    std::error_code se;
-                    const uint64_t sz = fs::file_size(file, se);
-                    if (!m_iso.find(key, de) && key.size() <= 28 && !se && sz >= 8 && sz <= (512ull << 20))
+                    std::vector<sa::imgtxd::Entry> dir;
+                    if (!m_iso.find(key, de) && key.size() <= 28)
                     {
-                        bytes->resize(static_cast<size_t>(sz));
-                        std::ifstream in(file, std::ios::binary);
-                        if (in && in.read(reinterpret_cast<char *>(bytes->data()), static_cast<std::streamsize>(sz)) && newids::readImgDirectory(*bytes, dir))
+                        if (sa::imgtxd::readArchiveDirectory(file, dir)) // an archive of any size: entry by entry, never whole
                         {
+                            std::ifstream in(file, std::ios::binary);
                             ArchSrc a{key, name, file, {}};
-                            for (const newids::ImgItem &it : dir)
+                            for (const sa::imgtxd::Entry &it : dir)
                             {
-                                const std::string ln = lower(it.name);
+                                const std::string &ln = it.name;
                                 const std::string iext = formats::extensionOf(ln);
                                 // [sa] new objects: a collision file inside the archive (Pp.col) is loaded by a COLFILE line
                                 if (newObjects && iext == ".col" && it.offset > 0)
                                 {
-                                    const size_t cat = static_cast<size_t>(it.offset) * kSector;
-                                    const size_t cn = std::min<size_t>(static_cast<size_t>(it.sectors) * kSector, bytes->size() - std::min(cat, bytes->size()));
-                                    if (cn == 0 || cn > kMaxFileBytes)
+                                    std::vector<uint8_t> raw;
+                                    if (!sa::imgtxd::readRange(in, it.offset, it.bytes, raw))
                                         continue;
-                                    std::vector<uint8_t> raw(bytes->begin() + static_cast<std::ptrdiff_t>(cat), bytes->begin() + static_cast<std::ptrdiff_t>(cat + cn));
                                     auto colOut = std::make_shared<std::vector<uint8_t>>();
                                     conv::ColScan cs;
                                     std::string cerr;
@@ -1262,6 +1510,8 @@ namespace gtasa::mods
                                     const std::vector<std::string> big = conv::limitColEntries(*colOut, colFileMaxEntry()); // [sa] the game's COLFILE buffer
                                     for (const std::string &cn : conv::colEntryNames(*colOut))
                                         colNames.insert(lower(cn));
+                                    if (const int unlit = finishCol(*colOut, snap->colBounds))
+                                        snap->newNotes.push_back(key + "/" + it.name + ": " + unlitNote(unlit));
                                     if (!big.empty())
                                         snap->newNotes.push_back(key + "/" + it.name + ": " + std::to_string(big.size()) + " collision entries over " + std::to_string(colFileMaxEntry()) +
                                                                  " bytes left out (the game's COLFILE buffer): " + big[0] + (big.size() > 1 ? ", ..." : ""));
@@ -1273,15 +1523,10 @@ namespace gtasa::mods
                                                              " entries (" + std::to_string(cs.col3 + cs.col4) + " converted from COL3/4), COLFILE line");
                                     continue;
                                 }
-                                if ((iext != ".dff" && iext != ".txd") || it.name.size() > 23 || taken.count(ln))
+                                auto part = std::make_shared<std::vector<uint8_t>>();
+                                if ((iext != ".dff" && iext != ".txd") || it.name.size() > 23 || taken.count(ln) || !sa::imgtxd::readRange(in, it.offset, it.bytes, *part))
                                     continue;
-                                const size_t at = static_cast<size_t>(it.offset) * kSector;
-                                const size_t n = std::min<size_t>(static_cast<size_t>(it.sectors) * kSector, bytes->size() - std::min(at, bytes->size()));
-                                if (n == 0)
-                                    continue;
-                                auto part = std::make_shared<std::vector<uint8_t>>(bytes->begin() + static_cast<std::ptrdiff_t>(at),
-                                                                                    bytes->begin() + static_cast<std::ptrdiff_t>(at + n));
-                                a.items.push_back(NewSrc{it.name, ln, name, file, std::move(part), {}});
+                                a.items.push_back(NewSrc{it.asWritten, ln, name, file, std::move(part), {}});
                             }
                             fr.target = key;
                             const size_t ri = addReport(FileStatus::Loaded, "new archive " + key + ": " + std::to_string(a.items.size()) +
@@ -1369,21 +1614,25 @@ namespace gtasa::mods
                     if (!modelTxd && lleaf == "vehshare.txd") // the PC game's shared vehicle textures under their other name
                         modelTxd = true;
                 }
+                // [sa] the PC game's ground grass textures: on the disc they are two sheets of particle.txd (sa_texmod.cpp grassSheets)
+                if (lleaf == "plant1.txd" && looseKey.empty())
+                    modelTxd = true;
                 // [sa] M4: a .dff / .txd the disc does not have becomes a new archive entry (models of new ids, see docs/MODS.md)
                 // EXPERIMENTAL, off by default (SA_MODS_NEWENTRIES=1, gta3.img's directory has room for 12): superseded by new IDs below
                 bool isNew = false;
-                // [sa] new IDs: a loose .dff / .txd of a new name, kept for MODELS/MODADD.IMG if an IDE line names it or it is a ped
+                // [sa] new IDs: a loose .dff / .txd of a new name, kept for MODELS/MODADD.IMG if an IDE line names it or it is a ped;
+                // a loose .ifp of a new name becomes an animation block of its own (sa_newids.h, "animation blocks")
+                const bool newAnims = ext == ".ifp" && lleaf.size() <= 4 + newids::kMaxAnimBlockName && newids::animBlocksEnabled();
                 if (useNewIds && !isImg && !modelTxd && looseKey.empty() && lleaf.size() > 4 && lleaf.size() <= 23 &&
-                    (lleaf.compare(lleaf.size() - 4, 4, ".dff") == 0 || lleaf.compare(lleaf.size() - 4, 4, ".txd") == 0))
+                    (newAnims || lleaf.compare(lleaf.size() - 4, 4, ".dff") == 0 || lleaf.compare(lleaf.size() - 4, 4, ".txd") == 0))
                 {
                     std::error_code se;
-                    const uint64_t sz = fs::file_size(file, se);
+                    const uint64_t sz = sizeOfFile(file, se);
                     auto data = std::make_shared<std::vector<uint8_t>>();
                     if (!se && sz > 0 && sz <= kMaxFileBytes)
                     {
                         data->resize(static_cast<size_t>(sz));
-                        std::ifstream in(file, std::ios::binary);
-                        if (in && in.read(reinterpret_cast<char *>(data->data()), static_cast<std::streamsize>(sz)))
+                        if (readWhole(file, data->data(), sz))
                         {
                             fr.target = "MODELS/MODADD.IMG/" + lleaf;
                             const size_t ri = addReport(FileStatus::Unmatched, ext == ".txd" ? "no texture dictionary of this name on the PS2 disc, so it is not loaded (PC-only names such as effectsPC.txd, and .txd files a PC CLEO script loads itself, are not supported)"
@@ -1428,15 +1677,12 @@ namespace gtasa::mods
                 }
                 const std::string imgTarget = (side >= 0 ? m_side[size_t(side)].label : std::string("gta3.img")) + "/" + lleaf;
                 fr.target = isImg ? imgTarget : modelTxd ? std::string("host model drawer") : looseKey;
-                const uint64_t size = fs::file_size(file, ec);
-                // [sa] a retexture pack's PC texture dictionaries can be big (JeffersonRetextured: laeroads2s.txd 75 MB, jeffers4_lae.txd 121 MB,
-                // uncompressed). Skipped at 64 MB, the PC models that name them were drawn with no texture (grey roads and ground). A
-                // .txd / .dff may be up to 256 MB now (the mod manager's limit). SA_MODS_BIGPC=0: the old 64 MB limit for every file
-                static const bool bigPc = sa_env::defaultOn("SA_MODS_BIGPC");
-                const uint64_t maxBytes = bigPc && (ext == ".txd" || ext == ".dff") ? 256ull * 1024 * 1024 : kMaxFileBytes;
+                const uint64_t size = sizeOfFile(file, ec);
+                // [sa] only what the formats can say: a PC .txd / .dff (read by the host) has a 32-bit size, a file of the game's own 31 bits
+                const uint64_t maxBytes = ext == ".txd" || ext == ".dff" ? sa::imgtxd::kFormatMax : kMaxFileBytes;
                 if (ec || size == 0 || size > maxBytes)
                 {
-                    const std::string why = size > maxBytes ? "over " + std::to_string(maxBytes >> 20) + " MB" : "empty or unreadable";
+                    const std::string why = size > maxBytes ? "over " + std::to_string((maxBytes + 1) >> 30) + " GB, more than the format can hold" : "empty or unreadable";
                     logOut += "skip " + name + "/" + rel + " (" + why + ")\n";
                     addReport(FileStatus::Skipped, why + "; the disc's file stays");
                     continue;
@@ -1451,13 +1697,13 @@ namespace gtasa::mods
                 if (pcCacheOn && pcExt && (isImg || modelTxd || !looseKey.empty()) && h && h->hostDrawable && h->acceptPc)
                 {
                     std::error_code te;
-                    const auto t = fs::last_write_time(file, te);
+                    const int64_t t = stampOfFile(file, te);
                     if (!te)
                     {
-                        fileStamp = static_cast<int64_t>(t.time_since_epoch().count());
+                        fileStamp = t;
                         std::lock_guard<std::mutex> cl(pcAcceptMutex());
                         auto &cache = pcAcceptCache();
-                        if (auto ci = cache.find(file.string()); ci != cache.end() && ci->second.size == size && ci->second.stamp == fileStamp)
+                        if (auto ci = cache.find(sa_util::u8(file)); ci != cache.end() && ci->second.size == size && ci->second.stamp == fileStamp)
                         {
                             cachedNote = ci->second.note;
                             cachedPc = true;
@@ -1465,10 +1711,7 @@ namespace gtasa::mods
                     }
                 }
                 auto data = std::make_shared<std::vector<uint8_t>>(cachedPc ? 0 : static_cast<size_t>(size));
-                std::ifstream in;
-                if (!cachedPc)
-                    in.open(file, std::ios::binary);
-                if (!cachedPc && (!in || !in.read(reinterpret_cast<char *>(data->data()), static_cast<std::streamsize>(size))))
+                if (!cachedPc && !readWhole(file, data->data(), size))
                 {
                     logOut += "skip " + name + "/" + rel + " (read error, the disc file stays)\n";
                     addReport(FileStatus::Skipped, "read error");
@@ -1505,16 +1748,16 @@ namespace gtasa::mods
                             if (!cachedPc && pcCacheOn && pcExt && fileStamp != 0 && (isImg || modelTxd || !looseKey.empty()))
                             {
                                 std::lock_guard<std::mutex> cl(pcAcceptMutex());
-                                pcAcceptCache()[file.string()] = PcAccepted{size, fileStamp, note};
+                                pcAcceptCache()[sa_util::u8(file)] = PcAccepted{size, fileStamp, note};
                             }
                             if (isImg || modelTxd || !looseKey.empty()) // [sa] the host model drawer (sa_moddraw.h) reads them from the snapshot
                             {
                                 // the bytes are not kept: a pack holds hundreds of MB of PC models, read when first drawn
                                 PcFile pf{name, nullptr, file, size, 0, !isImg}; // [sa] cutscene.img models too
                                 std::error_code te;
-                                const auto t = fs::last_write_time(file, te);
-                                if (!te)
-                                    pf.stamp = static_cast<int64_t>(t.time_since_epoch().count());
+                                pf.stamp = stampOfFile(file, te);
+                                if (const Slice *s = sliceOf(file))
+                                    pf.path = s->img, pf.offset = s->offset, pf.length = s->length;
                                 snap->pc[lleaf] = std::move(pf);
                             }
                             std::string logicNote; // [sa] CARLOGIC S2: a PC vehicle's logic stand-in is served as the disc entry (SA_CARLOGIC=0: not)
@@ -1527,13 +1770,17 @@ namespace gtasa::mods
                                 if (sa::carlogic::enabled() && it != m_imgByName.end() && static_cast<uint32_t>(it->second) < m_origCount && !m_arch.empty())
                                 {
                                     std::error_code te;
-                                    const auto t = fs::last_write_time(file, te);
+                                    const int64_t t = stampOfFile(file, te);
                                     sa::carlogic::Built lb = sa::carlogic::standInFor(
-                                        file.string(), size, te ? 0 : static_cast<int64_t>(t.time_since_epoch().count()), lleaf.substr(0, lleaf.size() - 4), name,
+                                        sa_util::u8(file), size, t, lleaf.substr(0, lleaf.size() - 4), name,
                                         [&](std::vector<uint8_t> &d) {
                                             const ImgEntry &ie = m_img[static_cast<size_t>(it->second)];
                                             d.resize(static_cast<size_t>(ie.sectors) * kSector);
                                             return m_iso.readBytes((static_cast<uint64_t>(m_arch[0].realLba) + ie.off) * kSector, d.size(), d.data());
+                                        },
+                                        [&](std::vector<uint8_t> &d) {
+                                            d.resize(static_cast<size_t>(size));
+                                            return readWhole(file, d.data(), size);
                                         });
                                     logicSeen.push_back(lb.info);
                                     if (lb.ok)
@@ -1656,6 +1903,12 @@ namespace gtasa::mods
                         }
                         else
                             convNote = "; " + std::to_string(cs.coll + cs.col2) + " entries (" + (cs.coll ? "COLL" : "COL2") + "), as they are";
+                        {
+                            auto lit = std::make_shared<std::vector<uint8_t>>(*data);
+                            if (const int unlit = finishCol(*lit, snap->colBounds))
+                                convNote += "; " + unlitNote(unlit);
+                            data = std::move(lit);
+                        }
                         logOut += "col " + name + "/" + rel + convNote.substr(1) + "\n";
                         if (newDataKind == "COLFILE") // [sa] new objects: the game's file buffer holds entries up to colFileMaxEntry() bytes
                         {
@@ -1671,6 +1924,20 @@ namespace gtasa::mods
                                     convNote += ", ...";
                             }
                         }
+                    }
+                }
+                if (ext == ".col" && isImg && !sa_env::off("SA_MODS_COL") && !sa_env::off("SA_MODS_COLPAD")) // [sa] no rest of 2 KB or more: padColEntry
+                {
+                    uint32_t cap = 0;
+                    if (side >= 0)
+                        cap = m_side[size_t(side)].entries[size_t(m_side[size_t(side)].byName.at(lleaf))].sectors;
+                    else if (const auto at = m_imgByName.find(lleaf); at != m_imgByName.end())
+                        cap = m_img[size_t(at->second)].sectors;
+                    auto padded = std::make_shared<std::vector<uint8_t>>(*data);
+                    if (conv::padColEntry(*padded, static_cast<size_t>(std::max(cap, sectorsOf(data->size()))) * kSector))
+                    {
+                        logOut += "col " + name + "/" + rel + " filled up to the disc entry's " + std::to_string(cap) + " sectors\n";
+                        data = std::move(padded);
                     }
                 }
                 File f{name, file, std::move(data), whole};
@@ -1765,21 +2032,12 @@ namespace gtasa::mods
                     m.missing.push_back(need);
             }
 
-        // [sa] permissions: a mod with CLEO scripts may need to write the game's script globals (docs/CLEO.md); granted by
-        // modmanager.ini [allow] or the mod's own mod.ini. SA_MODS_ALLOW=0: nothing is offered (mod.ini only, as before)
+        // [sa] script access: on for every mod until the player revokes it (core/mods/mod_status.h accessRevoked; docs/CLEO.md)
         for (ModInfo &m : snap->mods)
         {
-            const bool scripts = std::any_of(m.entries.begin(), m.entries.end(), [](const FileReport &f) {
-                return f.status == FileStatus::Script && f.detail.rfind("CLEO script", 0) == 0;
-            });
-            if (scripts)
-                m.wants.push_back("cleo_globals");
-            std::string granted = managerAllow.count(lower(m.name)) ? managerAllow[lower(m.name)] : std::string();
-            for (const std::string &v : iniValues(m.dir / "mod.ini", "permissions"))
-                granted += "," + lower(v);
-            for (const char *p : {"cleo_globals", "cleo_any", "cleo_memory", "native_any"})
-                if (granted.find(p) != std::string::npos)
-                    m.allowed.push_back(p);
+            m.hasScripts = std::any_of(m.entries.begin(), m.entries.end(), [](const FileReport &f) { return f.status == FileStatus::Script; });
+            const auto line = managerAllow.find(lower(m.name));
+            m.scriptAccess = line == managerAllow.end() || !core::modstatus::accessRevoked(line->second);
         }
 
         // [sa] new vehicles (docs/MODS_IDS.md "New vehicles"): the mods' `cars` lines with an id the disc's vehicles.ide does not
@@ -1904,6 +2162,7 @@ namespace gtasa::mods
         // can load (new objects: SA_MAPMODS_OBJECTS=0 leaves them out), and the archive build needs those ids
         mapmods::Remapper mapRm;
         std::set<std::string> objectTxds; // lower-case texture dictionary names of the new objects
+        std::set<std::string> servedTxds; // [sa] the .txd entries of the new archives (lower case, no extension)
         if (mapmods::enabled())
         {
             auto isMapKey = [](const std::string &k, const char *ext) {
@@ -1982,6 +2241,7 @@ namespace gtasa::mods
                 for (const mapmods::NewModel &nm : rm.newModels())
                     objectTxds.insert(nm.txd);
                 size_t files = 0;
+                uint32_t mapSum = 0;
                 for (auto &[key, cands] : looseCands)
                 {
                     const bool ide = isMapKey(key, ".IDE"), ipl = isMapKey(key, ".IPL");
@@ -1991,6 +2251,8 @@ namespace gtasa::mods
                     {
                         if (!c.data)
                             continue;
+                        if (ipl)
+                            mapSum += sa_util::crc32(c.data->data(), c.data->size());
                         auto out = std::make_shared<std::vector<uint8_t>>(ide ? rm.rewriteIde(c.mod, *c.data) : rm.rewriteIpl(c.mod, *c.data));
                         if (ipl && mapmods::Remapper::iplAlignEnabled())
                         {
@@ -2023,6 +2285,7 @@ namespace gtasa::mods
                                          std::to_string(rm.iplPlaceholder) + " left out");
                 for (const std::string &n : rm.notes)
                     snap->newNotes.push_back("map mods: " + n);
+                mapmods::setMapSum(mapSum);
                 mapmods::setModIplInstLines(rm.iplLines); // [sa] sa_limits.cpp: ptr node pools for the mods' IPLs
                 snap->placed = rm.placed; // [sa] Mod places page
                 mapRm = std::move(rm);
@@ -2061,6 +2324,28 @@ namespace gtasa::mods
                 for (int pass = 0; pass < 2; ++pass) // dff first, then the dictionaries of the chosen models
                     for (NewSrc &s : newLoose)
                     {
+                        if (s.lname.compare(s.lname.size() - 4, 4, ".ifp") == 0)
+                        {
+                            if (pass == 0)
+                                continue;
+                            FileReport &r = reportAt(s.report);
+                            if (const formats::Probe pr = formats::find(".ifp")->probe(*s.data); pr.format == formats::Format::Invalid)
+                            {
+                                r.status = FileStatus::Skipped;
+                                r.detail = pr.note + "; not loaded";
+                                snap->unmatched.push_back(s.mod + "/" + r.rel + " (" + pr.note + "; not loaded)");
+                                continue;
+                            }
+                            if (add.mod.empty())
+                                add.mod = s.mod;
+                            else if (add.mod.find(s.mod) == std::string::npos)
+                                add.mod += "+" + s.mod;
+                            r.status = FileStatus::Loaded;
+                            r.target = "MODELS/MODADD.IMG/" + s.lname;
+                            r.detail = "new animation file in MODELS/MODADD.IMG, for the scripts that ask for it by name";
+                            add.items.push_back(s);
+                            continue;
+                        }
                         const bool dff = s.lname.compare(s.lname.size() - 4, 4, ".dff") == 0;
                         if (dff != (pass == 0))
                             continue;
@@ -2210,7 +2495,7 @@ namespace gtasa::mods
                 // the PC file for the host drawer: written next to the mods (once: kept while its size matches), listed in snap->pc
                 auto cachePcFile = [&](const NewSrc &s) {
                     std::error_code ce;
-                    const fs::path dir = cacheDir / lower(fs::path(a.key).filename().string());
+                    const fs::path dir = cacheDir / lower(sa_util::u8(sa_util::pathOf(a.key).filename()));
                     fs::create_directories(dir, ce);
                     const fs::path pcPath = dir / s.lname;
                     if (fs::file_size(pcPath, ce) != s.data->size() || ce)
@@ -2238,6 +2523,25 @@ namespace gtasa::mods
                     }
                     const bool dff = s.lname.compare(s.lname.size() - 4, 4, ".dff") == 0;
                     const std::string base = baseOf(s.lname);
+                    if (s.lname.compare(s.lname.size() - 4, 4, ".ifp") == 0)
+                    {
+                        // [sa] an animation block of its own: the game finds it by the name in the file, which becomes the file's name
+                        conv::Ifp info;
+                        std::string err;
+                        if (base.size() > newids::kMaxAnimBlockName || snap->animPacks.size() >= newids::kMaxAnimBlocks || !newids::animBlocksEnabled() ||
+                            !conv::parseIfp(s.data->data(), s.data->size(), info, err))
+                        {
+                            snap->newNotes.push_back(a.key + "/" + s.name + ": skipped (" + (err.empty() ? "no room for another animation file" : err) + ")");
+                            continue;
+                        }
+                        auto named = std::make_shared<std::vector<uint8_t>>(*s.data);
+                        std::fill_n(named->begin() + 8, 24, uint8_t(0));
+                        std::copy(base.begin(), base.end(), named->begin() + 8);
+                        snap->animPacks[base] = static_cast<uint32_t>(info.anims.size());
+                        snap->newNotes.push_back(a.key + "/" + s.name + ": " + std::to_string(info.anims.size()) + " new animations");
+                        items.push_back(newids::BuildItem{s.name, std::move(named)});
+                        continue;
+                    }
                     if (!dff && skippedModels.count(base))
                     {
                         snap->newNotes.push_back(a.key + "/" + s.name + ": skipped (its model was)");
@@ -2279,8 +2583,12 @@ namespace gtasa::mods
                     if (pr.format == formats::Format::Pc && !dff && !dffBases.count(base) && !objectTxds.count(base))
                     {
                         // a PC dictionary no new model is named after (vehshare.txd of a tuning pack): a stand-in would only make an
-                        // unused slot; the IDE guard points such lines at a disc dictionary
-                        snap->newNotes.push_back(a.key + "/" + s.name + ": skipped (a PC-format dictionary without a new model of its name)");
+                        // unused slot; the IDE guard points such lines at a disc dictionary. The host drawer still looks in it for textures
+                        // that no other dictionary has (LODvegetation.txd of Proper Fixes: its far trees were solid shapes without it)
+                        const bool drawerOnly = base != "vehshare" && base != "vehicle" && !m_imgByName.count(s.lname) && !snap->pc.count(s.lname);
+                        if (drawerOnly)
+                            cachePcFile(s);
+                        snap->newNotes.push_back(a.key + "/" + s.name + ": " + (drawerOnly ? "textures only" : "skipped") + " (a PC-format dictionary without a new model of its name)");
                         continue;
                     }
                     if (pr.format == formats::Format::Pc && !dff && txdShare.count(base))
@@ -2333,6 +2641,8 @@ namespace gtasa::mods
                                 snap->newNotes.push_back(a.key + "/" + s.name + ": stand-in " + donor + " has no NOP to tag: the drawer may draw it for " + donor + " too");
                             donorOf[base] = donor;
                         }
+                        if (dff && core::rw::pc::clumpStart(s.data->data(), s.data->size()) > 0)
+                            snap->newNotes.push_back(a.key + "/" + s.name + ": it has a moving texture, which stands still here");
                         // the PC file for the host drawer: written next to the mods (the drawer reads models when first drawn)
                         cachePcFile(s);
                         snap->standIn[s.lname] = bytes;
@@ -2353,20 +2663,22 @@ namespace gtasa::mods
                         snap->newModels[m->second].hasTxd = true;
                     else
                         snap->newModels.push_back(nm);
+                    if (!dff)
+                        servedTxds.insert(base);
                     items.push_back(newids::BuildItem{s.name, std::move(served)});
                 }
                 if (items.empty())
                     continue;
                 auto bytes = std::make_shared<std::vector<uint8_t>>(newids::buildImg(items));
-                if (bytes->size() > kMaxFileBytes * 2)
+                if (bytes->size() > uint64_t(kWindow) * kSector)
                 {
-                    snap->newNotes.push_back(a.key + ": not loaded (" + std::to_string(bytes->size() >> 20) + " MB, over 128 MB)");
+                    snap->newNotes.push_back(a.key + ": not loaded (" + std::to_string(bytes->size() >> 20) + " MB: one archive holds up to 2 GB)");
                     continue;
                 }
                 snap->newNotes.push_back(a.key + " <- " + a.mod + ": " + std::to_string(items.size()) + " entries, " + std::to_string(bytes->size() >> 10) + " KB" +
                                          (txdShared ? ", " + std::to_string(txdShared) + " object dictionaries shared with the donor (no slot)" : "") +
                                          (pedTxdSkipped ? ", " + std::to_string(pedTxdSkipped) + " ped dictionaries without a stand-in (no texture dictionary slot each)" : ""));
-                snap->loose[a.key] = File{a.mod, a.file.empty() ? fs::path(a.key) : a.file, std::move(bytes), false};
+                snap->loose[a.key] = File{a.mod, a.file.empty() ? sa_util::pathOf(a.key) : a.file, std::move(bytes), false};
                 std::string line = "IMG " + a.key;
                 std::replace(line.begin(), line.end(), '/', '\\');
                 imgLines.push_back(line);
@@ -2590,7 +2902,7 @@ namespace gtasa::mods
                 FileReport &fr = reportOf(slots[i]);
                 fr.status = FileStatus::Merged;
                 fr.detail = std::string("merged into ") + key + " (" + merge::kindName(kind) + "): " + std::to_string(r.changed) + " lines changed, " +
-                            std::to_string(r.added) + " added" + (r.misfits ? ", " + std::to_string(r.misfits) + " misfit lines NOT applied (column count differs from the PS2 format)" : "") + (r.conflicts ? ", " + std::to_string(r.conflicts) + " conflicts (the later mod wins)" : "");
+                            std::to_string(r.added) + " added" + (r.misfits ? ", " + std::to_string(r.misfits) + " misfit lines NOT applied (the PS2 game cannot take them; see the guard lines)" : "") + (r.conflicts ? ", " + std::to_string(r.conflicts) + " conflicts (the later mod wins)" : "");
             }
             if (r.conflicts > 0)
             {
@@ -2613,6 +2925,31 @@ namespace gtasa::mods
                 out.write(reinterpret_cast<const char *>(data->data()), static_cast<std::streamsize>(data->size()));
             snap->loose[key] = File{who, cands.back().path, std::move(data), false};
         }
+        // [sa] texture dictionaries the game has no file for: the disc's parents (`txdp` lines) and the models' disc dictionaries stay
+        // (Remapper::dropMissingTxds; SA_MODS_TXD_GUARD=0: as shipped). Map files only: vehicles.ide / peds.ide are not looked at
+        if (mapmods::enabled() && sa_env::defaultOn("SA_MODS_TXD_GUARD"))
+            for (auto &[key, f] : snap->loose)
+            {
+                if (key.size() <= 4 || key.compare(key.size() - 4, 4, ".IDE") != 0 || key == "DATA/VEHICLES.IDE" || key == "DATA/PEDS.IDE" || !f.data)
+                    continue;
+                std::map<std::string, size_t> missing;
+                auto fixed = mapRm.dropMissingTxds(*f.data, [&](const std::string &t) { return m_imgByName.count(t + ".txd") || sideOf(t + ".txd") >= 0 || servedTxds.count(t); }, missing);
+                if (missing.empty())
+                    continue;
+                f.data = std::make_shared<std::vector<uint8_t>>(std::move(fixed));
+                size_t lines = 0;
+                std::string names;
+                for (const auto &[t, n] : missing)
+                {
+                    lines += n;
+                    names += (names.empty() ? "" : ", ") + t;
+                }
+                const std::string note = std::to_string(lines) + " lines use texture dictionaries the game has no file for (" + names + "): the disc's dictionaries stay";
+                snap->merges.push_back("  guard " + key + " (" + f.mod + "): " + note);
+                for (const Slot &sl : looseSlots[key]) // `mods report`: at the mods' files this one is made from
+                    if (FileReport &r = reportOf(sl); r.status != FileStatus::Overridden && r.status != FileStatus::Duplicate)
+                        r.detail += "; " + note;
+            }
         // [sa] PC map mods: IPL instances of models this game does not have are dropped (guardTextIpl)
         if (sa_env::defaultOn("SA_MODS_IPL_GUARD"))
         {
@@ -2640,6 +2977,27 @@ namespace gtasa::mods
                     std::fprintf(stderr, "[mods] %s: %d IPL instances of unknown models dropped\n", key.c_str(), dropped);
                 }
             }
+        }
+        // [sa] MAPSAVE: mark the IPL lines the disc does not have, after every other rewrite (sa_mapmods.h markSaveOrder)
+        if (mapmods::saveOrderEnabled())
+        {
+            mapmods::SaveOrder order;
+            for (auto &[key, f] : snap->loose)
+            {
+                if (key.size() <= 4 || key.compare(key.size() - 4, 4, ".IPL") != 0 || !f.data)
+                    continue;
+                std::vector<uint8_t> disc;
+                IsoEntry e;
+                const bool onDisc = m_iso.find(key, e) && e.size <= kMaxFileBytes;
+                if (onDisc)
+                {
+                    disc.resize(e.size);
+                    if (!m_iso.readBytes(static_cast<uint64_t>(e.lba) * kSector, e.size, disc.data()))
+                        continue;
+                }
+                f.data = std::make_shared<std::vector<uint8_t>>(mapmods::markSaveOrder(*f.data, onDisc ? &disc : nullptr, order));
+            }
+            mapmods::setSaveOrder(std::move(order));
         }
         // [sa] new IDs: gta.dat names the new archive (after its own IMG lines, so the disc's archives keep their numbers); an IMG
         // line for an archive neither the disc nor the mods have (a mod archive folded into MODELS/MODADD.IMG) is dropped: the game
@@ -2772,6 +3130,8 @@ namespace gtasa::mods
                     snap->newNotes.push_back("gta.dat: " + std::to_string(added) + " IMG line(s) added, " + std::to_string(dropped) + " dropped");
             }
         }
+        if (!fxFiles.empty())
+            addEffects(*snap, fxFiles);
         for (ModInfo &m : snap->mods)
         {
             m.files = 0;
@@ -2877,7 +3237,7 @@ namespace gtasa::mods
                         txd = t->second;
                 }
                 const uint32_t txdSectors = txd >= 0 ? m_img[txd].sectors : 0;
-                if (m_extNext + txdSectors + sectors > std::min<uint32_t>(kWindow, m_imgSectors + kExtBudget))
+                if (m_extNext + txdSectors + sectors > kWindow)
                     continue; // no room: stays in place (cut)
                 if (txd >= 0)
                 {
@@ -2940,7 +3300,7 @@ namespace gtasa::mods
                     liveWhy[idx] = "the game's streaming info cannot be updated now (no game-thread hook or streaming not up): restart to apply";
                 else if (maxSectors && std::max(sectors, txdSectors) > maxSectors)
                     liveWhy[idx] = "bigger than the game's streaming buffer, " + std::to_string(maxSectors) + " sectors (sized at boot from the biggest entry): restart to apply";
-                else if (m_extNext + txdSectors + sectors > std::min<uint32_t>(kWindow, m_imgSectors + kExtBudget))
+                else if (m_extNext + txdSectors + sectors > kWindow)
                     liveWhy[idx] = "no room left behind the archive: restart to apply";
                 if (liveWhy.count(idx))
                     continue;
@@ -2981,7 +3341,7 @@ namespace gtasa::mods
                       (initial ? "no room behind the archive" : why != liveWhy.end() ? why->second : "bigger than the entry the game knows: restart to apply") + ")";
                 ++truncated;
             }
-            log("img " + name + " <- " + f.mod + "/" + f.path.filename().string() + " (" + std::to_string(f.data->size()) + " bytes, " + how + ")");
+            log("img " + name + " <- " + f.mod + "/" + sa_util::u8(f.path.filename()) + " (" + std::to_string(f.data->size()) + " bytes, " + how + ")");
         }
         // 1b. [sa] entries of the other archives, in place (sizes were checked by the scan)
         snap->sideRepl.clear();
@@ -2992,7 +3352,7 @@ namespace gtasa::mods
                 continue;
             const ImgEntry &e = m_side[size_t(a)].entries[size_t(m_side[size_t(a)].byName.at(name))];
             snap->sideRepl.push_back({a, e.off, e.sectors, &f});
-            log(m_side[size_t(a)].label + " " + name + " <- " + f.mod + "/" + f.path.filename().string() + " (" + std::to_string(f.data->size()) + " bytes, in place)");
+            log(m_side[size_t(a)].label + " " + name + " <- " + f.mod + "/" + sa_util::u8(f.path.filename()) + " (" + std::to_string(f.data->size()) + " bytes, in place)");
         }
         std::sort(snap->sideRepl.begin(), snap->sideRepl.end(), [](const Snapshot::SideRepl &x, const Snapshot::SideRepl &y) {
             return x.archive != y.archive ? x.archive < y.archive : x.off < y.off;
@@ -3049,7 +3409,7 @@ namespace gtasa::mods
                 m_fileSlotOf[it->first] = static_cast<int>(m_fileSlots.size()) - 1;
                 m_fileNext += need;
             }
-            log("file " + it->first + " <- " + it->second.mod + "/" + it->second.path.filename().string() + " (" +
+            log("file " + it->first + " <- " + it->second.mod + "/" + sa_util::u8(it->second.path.filename()) + " (" +
                 std::to_string(it->second.data->size()) + " bytes, slot lba " + std::to_string(m_fileSlots[m_fileSlotOf[it->first]].lba) + ")");
             ++it;
         }
@@ -3063,6 +3423,8 @@ namespace gtasa::mods
             log("newids: " + n);
         if (!snap->newModels.empty() || initial)
             newids::publish(snap->newModels, snap->newNotes);
+        if (initial) // the archive's directory is read at start
+            newids::setAnimBlocks(snap->animPacks);
         m_snap = snap;
         ++m_gen;
         {
@@ -3095,8 +3457,10 @@ namespace gtasa::mods
             log(slog.substr(0, slog.size() - 1));
         std::string summary;
         adopt(snap, initial, summary);
+        if (!initial)
+            gtasa::achievements::modsChanged(); // [sa] an enabled mod that replaces handling / weapon / ped data locks the achievements session
         const auto ms = [](auto a, auto b) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count()); };
-        log("scan: " + summary + ", root " + m_root.string() + " [scan " + std::to_string(ms(t0, t1)) + " ms, adopt " +
+        log("scan: " + summary + ", root " + sa_util::u8(m_root) + " [scan " + std::to_string(ms(t0, t1)) + " ms, adopt " +
             std::to_string(ms(t1, std::chrono::steady_clock::now())) + " ms]");
         return "ok " + summary;
     }
@@ -3112,7 +3476,7 @@ namespace gtasa::mods
         }
         if (!snap)
             return "ok none";
-        std::string out = "ok root=" + m_root.string() + " reads=" + std::to_string(servedReads()) + (m_virtual ? " archives=moved" : "") + sa::imgmove::statusFields();
+        std::string out = "ok root=" + sa_util::u8(m_root) + " reads=" + std::to_string(servedReads()) + (m_virtual ? " archives=moved" : "") + sa::imgmove::statusFields();
         for (const ModInfo &m : snap->mods)
             out += " ;; mod " + m.name + (m.enabled ? "" : " (disabled: " + m.reason + ")") + " priority=" + std::to_string(m.priority) + " files=" + std::to_string(m.files);
         for (const std::string &m : snap->merges)
@@ -3170,6 +3534,12 @@ namespace gtasa::mods
         const ImgEntry &e = m_img[static_cast<size_t>(it->second)];
         out.resize(static_cast<size_t>(e.sectors) * kSector);
         return m_iso.readBytes((static_cast<uint64_t>(m_arch[0].realLba) + e.off) * kSector, out.size(), out.data());
+    }
+
+    bool ModDisc::isNewModel(const std::string &lowerName) const // [sa]
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_snap && m_snap->standIn.count(lowerName) != 0;
     }
 
     bool ModDisc::logicStandIn(const std::string &lowerName, std::vector<uint8_t> &out) const // [sa] CARLOGIC
@@ -3231,7 +3601,7 @@ namespace gtasa::mods
             out = *f->second.data;
             return true;
         }
-        if (!m_iso.find(normalizedPath, e) || e.isDirectory || e.size > (256u << 20))
+        if (!m_iso.find(normalizedPath, e) || e.isDirectory)
             return false;
         out.resize(e.size);
         return m_iso.readBytes(static_cast<uint64_t>(e.lba) * kSector, e.size, out.data());
@@ -3259,6 +3629,16 @@ namespace gtasa::mods
                 if (m.enabled)
                     out.push_back({m.name, m.dir});
         return out;
+    }
+
+    std::unordered_map<uint32_t, std::array<float, 10>> ModDisc::colBounds() const
+    {
+        std::shared_ptr<const Snapshot> snap;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            snap = m_snap;
+        }
+        return snap ? snap->colBounds : std::unordered_map<uint32_t, std::array<float, 10>>{};
     }
 
     std::map<std::string, mapmods::Remapper::ModPlaced> ModDisc::placements() const
@@ -3366,7 +3746,7 @@ namespace gtasa::mods
             std::ofstream out(path, std::ios::trunc);
             if (!out)
                 return false;
-            out << modinstall::managerIniText(st.enabled, st.priority, st.allow);
+            out << core::modinstall::managerIniText(st.enabled, st.priority, st.allow);
             return static_cast<bool>(out);
         }
     }
@@ -3382,35 +3762,17 @@ namespace gtasa::mods
         return writeState(path, st);
     }
 
-    bool ModDisc::setPermission(const std::string &mod, const std::string &perm, bool on)
+    bool ModDisc::setScriptAccess(const std::string &mod, bool on)
     {
         const std::vector<ModReport> rep = reports();
         if (std::none_of(rep.begin(), rep.end(), [&](const ModReport &m) { return m.name == mod; }))
             return false;
         const fs::path path = m_root / "modmanager.ini";
         ManagerState st = readState(path);
-        std::string cur;
-        size_t at = st.allow.size();
-        for (size_t i = 0; i < st.allow.size(); ++i)
-            if (lower(st.allow[i].first) == lower(mod))
-                cur = st.allow[i].second, at = i;
-        std::vector<std::string> parts;
-        {
-            std::stringstream ss(cur);
-            std::string t;
-            while (std::getline(ss, t, ','))
-                if (!trim(t).empty() && lower(trim(t)) != lower(perm))
-                    parts.push_back(trim(t));
-        }
-        if (on)
-            parts.push_back(perm);
-        std::string joined;
-        for (const std::string &t : parts)
-            joined += (joined.empty() ? "" : ",") + t;
-        if (at == st.allow.size())
-            st.allow.emplace_back(mod, joined);
-        else
-            st.allow[at].second = joined;
+        auto it = std::find_if(st.allow.begin(), st.allow.end(), [&](const auto &a) { return lower(a.first) == lower(mod); });
+        if (it == st.allow.end())
+            it = st.allow.insert(it, {mod, std::string()});
+        it->second = core::modstatus::accessLine(it->second, on);
         return writeState(path, st);
     }
 
@@ -3496,6 +3858,15 @@ namespace gtasa::mods
         lsn = e.lba;
         sizeBytes = e.size;
         return true;
+    }
+
+    std::string ModDisc::looseMod(const std::string &key) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_snap)
+            return {};
+        const auto f = m_snap->loose.find(key);
+        return f == m_snap->loose.end() ? std::string() : f->second.mod;
     }
 
     std::string ModDisc::looseFingerprint(const std::string &key) const
@@ -3682,7 +4053,7 @@ namespace gtasa::mods
                     touched = true;
                     if (m_logTrace)
                         std::fprintf(stderr, "[sa-mods] read %s sector %llu: %s in place\n", sa.label.c_str(),
-                                     (unsigned long long)((from - aLo) / kSector), r.file->path.filename().string().c_str());
+                                     (unsigned long long)((from - aLo) / kSector), sa_util::u8(r.file->path.filename()).c_str());
                 }
             }
         // 2. the ISO directories the game parses itself: records of moved / replaced files point at their virtual location
@@ -3781,4 +4152,9 @@ namespace gtasa::mods
             reply("error usage: mods list|reload|report [mod]|conflicts|enable NAME|disable NAME|up NAME|down NAME|install PATH|drop PATH|formats|ui open|close");
         });
     }
+}
+
+namespace sa::fxmod
+{
+    bool effectsOn() { return sa_env::defaultOn("SA_MODS_FX"); } // [sa] effects of mods (sa_fxmod.h); SA_MODS_FX=0: .fxs files are not used
 }

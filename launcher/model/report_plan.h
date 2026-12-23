@@ -33,7 +33,8 @@ namespace launcher::report
     struct Folders
     {
         fs::path root;        // the source: tools/ is in it (a computer)
-        fs::path build;       // sa.ini, launcher.ini, build_info.json
+        fs::path build;       // launcher.ini, build_info.json
+        fs::path settings;    // the game's settings file (sa.ini)
         fs::path logs, crashes, captures, screenshots, recordings, taskLogs, mods, memoryCard, reports;
         std::string version;  // the launcher's "0.1.0 abc1234"
     };

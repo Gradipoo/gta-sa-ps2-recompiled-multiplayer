@@ -105,4 +105,6 @@ namespace ui::unified
     // right of it, like a desktop menu's submenus. Hovering a page row opens it beside; the earlier pages stay usable. Default on;
     // SA_MENU_CASCADE=0 keeps one page at a time (and the compact rule above).
     bool cascadeMenus(bool touch);
+    // [sa fork] whether the menu being drawn can cascade (ui::tabmenu::Model::cascades; Bully's trainer cannot): set by the tab menu each frame
+    void setCascadeModel(bool can);
 }

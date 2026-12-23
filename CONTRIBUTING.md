@@ -9,6 +9,9 @@ changes are easiest to review.
   or decompile listings, no extracted assets, no screenshots of the game. Mods you want to discuss: link them, do not add them.
 - **One codebase for every platform:** gameplay, menus, input mapping, touch layouts and settings are written once, in C++, in
   `src/` and `launcher/` ([Platform rules](docs/PLATFORM_RULES.md)). `android/` and `ios/` are thin shims.
+- **One copy for both games:** San Andreas and Bully share everything that does not depend on one game. Use the other
+  game's code instead of writing your own; move it to a shared folder first if it sits in the other game's folder
+  ([Shared code](docs/SHARED_CODE.md)).
 - **Search before you write a helper or use a game address:** [Search before you write](docs/HELPERS.md)
   (`python3 tools/find_helper.py <words>`, `tools/guestfn.py`, `tools/guestfield.py`).
 - **Every new text a player sees** goes through `tr()` and needs a line in every language file (`launcher/lang/`,
@@ -23,15 +26,16 @@ Test what you changed, then stop: the smallest test first, a game run only when 
 1. **The gates** (about a minute, no game, no disc needed). One run, every gate in parallel, one line each:
 
    ```sh
-   sh tools/hooks/pre-merge-gates.sh              # duplicates, platform rules, docs, i18n, unit tests, old Python, env switches, shaders
+   sh tools/hooks/pre-merge-gates.sh              # duplicates, platform rules, docs, i18n, old Python, env switches, shaders
    sh tools/hooks/pre-merge-gates.sh --list       # the gate names and commands
    SA_GATES_ONLY="i18n docs" sh tools/hooks/pre-merge-gates.sh
+   sh tools/hooks/pre-merge-gates.sh --set merge  # every check that needs no disc; one whose files have not changed since it passed is left out
    python3 tools/install_hooks.py .               # optional: run the gates before every commit
    ```
 
    If your shell has no `python3` (Windows), run the commands of `--list` directly with `python`.
-2. **Unit tests for the Python tools:** `python3 -m unittest discover -s tests/tools -q`, and the tests in `tools/tests/`
-   (for example `python3 tools/tests/phone_abi_test.py`).
+2. **Unit tests for the Python tools:** `python3 -m unittest discover -s tests/tools -q`, or only the one you need
+   (for example `python3 -m unittest discover -s tests/tools -p test_i18n.py`).
 3. **Headless checks for C++ code:** each feature has a `tests/<name>/` program and a runner `tools/<name>_check.py` that
    builds it with your C++ compiler and runs it (for example `python3 tools/keymap_check.py`, `tools/touch_check.py`,
    `tools/pack_status_check.py`). A new feature needs one. On Windows put an llvm-mingw `bin` folder on `PATH` and set
@@ -44,7 +48,23 @@ Test what you changed, then stop: the smallest test first, a game run only when 
 
 Say in your pull request which of these you ran and what you skipped.
 
+## Looking for something to do?
+
+**Add a mod to the launcher's catalogue** you got working, or half working: one JSON file, no new release needed
+([Mod catalogue](docs/MOD_CATALOGUE.md)).
+
+**A game of your own for multiplayer** needs no build and no git: [Make a multiplayer mode](docs/MULTIPLAYER_MODES.md).
+
+[What we need people for](docs/TASKS.md): playing on your device, race tracks, languages, and hard problems for you and an AI agent. [Multiplayer](docs/MULTIPLAYER.md#open-tasks) has its own
+list, up to very large ones; ask before you start one of those.
+
+Working with an AI coding agent? Read [Contributing with an AI coding agent](docs/AI_CONTRIBUTING.md) first. It has a prompt to start from and what is
+not accepted.
+
 ## Pull requests
+
+Your change is released under the project's licence, GPL-3.0. Development happens in a private copy of this repository, so an accepted
+change is first tested there and may come back slightly adapted. Your name stays on it, and you are added to the README's contributors.
 
 Describe what changed and why, how you checked it, and which platforms you could not try. Keep commits small. Do not push
 generated files or build output.

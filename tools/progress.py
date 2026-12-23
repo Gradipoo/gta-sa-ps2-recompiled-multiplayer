@@ -14,6 +14,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EVENT_PREFIX = "@sa "
 
 
+def utf8_output():
+    """stdout / stderr in UTF-8 whatever the console's code page: the launcher reads UTF-8, and its PYTHONIOENCODING / PYTHONUTF8
+    do nothing under -I (isolated mode ignores PYTHON* variables). So a disc or a user's folder named with a character cp1252
+    lacks ("꞉") stopped a tool with a UnicodeEncodeError on Windows (issue 62). errors="replace": printing a name never stops one."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=stream is sys.stdout or None)
+
+
 def json_progress():
     """SA_PROGRESS=json: the launcher reads `@sa {...}` lines."""
     return os.environ.get("SA_PROGRESS") == "json"

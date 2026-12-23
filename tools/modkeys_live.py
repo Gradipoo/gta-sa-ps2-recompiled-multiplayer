@@ -29,6 +29,13 @@ def page_labels(reply):
     return [p.split("\t")[1] for p in reply.split("\x1e")[1:] if p.count("\t") >= 2]
 
 
+def rows_of(g):
+    """The visible page's labels (`trainer rows` is answered for the frame after the first ask, so it is asked twice)."""
+    g.send("trainer rows")
+    time.sleep(0.3)
+    return page_labels(g.send("trainer rows"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     gamectl.add_hidden_args(ap, 49400, mods=True)

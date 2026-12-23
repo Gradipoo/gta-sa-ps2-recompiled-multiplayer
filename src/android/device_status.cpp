@@ -32,6 +32,7 @@ namespace sa_android
 {
     namespace
     {
+        AppTexts g_texts;
         std::atomic<const char *> g_step{"starting"};
         std::atomic<uint64_t> g_presented{0};
         std::mutex g_mutex; // g_gpu, g_degraded, the report
@@ -167,6 +168,8 @@ namespace sa_android
         }
     }
 
+    void setAppTexts(const AppTexts &texts) { g_texts = texts; }
+
     uint64_t presentedFrames() { return g_presented.load(std::memory_order_relaxed); }
 
     void rendererFailed(const std::string &what, const std::string &why)
@@ -183,7 +186,7 @@ namespace sa_android
         const std::string message = what + ".\n\n" + why + "\n\n" + describe() +
                                     "\n\nThe launcher's Device check says what this phone supports. Share report sends these details "
                                     "(no personal data) so the problem can be looked at.";
-        if (ask("GTA San Andreas Recompiled: graphics", message, "Close") == 1)
+        if (ask((std::string(g_texts.name) + ": graphics").c_str(), message, "Close") == 1)
             writeReport(what, why, true);
         endProcess(3);
     }
@@ -223,7 +226,7 @@ namespace sa_android
         if (code == disc::kExitNoDisc || code == disc::kExitDiscUnreadable)
             what = "The disc image could not be read. Choose your disc again";
         else if (code == disc::kExitWrongDisc)
-            what = "This disc is not the supported one (GTA: San Andreas, USA, v1.03). Choose your disc again";
+            what = g_texts.wrongDisc;
         else if (code == disc::kExitInitFailed)
             what = "The game could not start. The Device check says what this phone supports";
         startFailed(what, why.empty() ? std::string("it gave no reason: Share report has the log") : why);
@@ -262,7 +265,7 @@ namespace sa_android
                 const std::string message = what + ": " + why + ".\n\n" + describe() +
                                             "\n\nShare report ends the game and opens the report in the launcher (no personal "
                                             "data). Keep waiting leaves it running.";
-                const int choice = ask("GTA San Andreas Recompiled: black screen", message, "Keep waiting");
+                const int choice = ask((std::string(g_texts.name) + ": black screen").c_str(), message, "Keep waiting");
                 if (g_presented.load())
                     return; // it came while the box was up
                 if (choice == 1)

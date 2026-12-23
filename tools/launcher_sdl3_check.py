@@ -75,6 +75,15 @@ def build(scratch, name, extra, env, shader_defines):
     return out
 
 
+def rcheevos(scratch):
+    """The achievements library's source for the build without a network: deps/, else what the native build just fetched."""
+    for path in (os.path.join(ROOT, "deps", "rcheevos"), os.path.join(scratch, "native-build", "_deps", "rcheevos-src"),
+                 os.path.join(ROOT, "build", "launcher", "_deps", "rcheevos-src")):
+        if os.path.isdir(path):
+            return ["-DFETCHCONTENT_SOURCE_DIR_RCHEEVOS=" + path]
+    return []
+
+
 def exe_of(folder):
     return os.path.join(folder, "GTASALauncher.app", "Contents", "MacOS", "GTASALauncher")
 
@@ -179,7 +188,7 @@ def main():
             folder = build(scratch, "native", [], env, shader_defines)
             native = exe_of(folder) if folder else None
         folder = build(scratch, "sdl3", ["-DLAUNCHER_BACKEND=sdl3", "-DFETCHCONTENT_SOURCE_DIR_SDL3=" + sdl,
-                                        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"], env, shader_defines)
+                                        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"] + rcheevos(scratch), env, shader_defines)
         sdl3 = exe_of(folder) if folder else None
         if not native or not sdl3:
             return 2

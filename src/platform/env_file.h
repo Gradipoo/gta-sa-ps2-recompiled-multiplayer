@@ -21,6 +21,10 @@ namespace platform
         std::vector<std::string> logLines(const std::filesystem::path &file) const;
     };
 
+    // Another game's switches (Bully: "BULLY_"): names that start with `prefix` may be set in the file besides SA_ / PS2X_ ones, except
+    // `locators` (BULLY_DATA_DIR ...: read before the file). Before applyEnvFile; once.
+    void allowGamePrefix(const std::string &prefix, const std::vector<std::string> &locators);
+
     // True for names the file may set: SA_ / PS2X_ followed by upper-case letters, digits and '_', minus the few that decide
     // where the file itself is (SA_HOME, SA_DATA_DIR, ...: they are read before the file, so a line for them would do nothing).
     bool envNameAllowed(const std::string &name);

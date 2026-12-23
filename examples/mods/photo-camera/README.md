@@ -1,10 +1,17 @@
 # photo-camera
 
-Keypad 0 puts a fixed camera 6 m in front of you (1.5 m up) looking at you; walk around and the camera stays where it was
-put. Keypad 0 again gives the camera back. Keypad . raises the camera by a metre (five steps, then back to the lowest).
+A fixed camera 6 m in front of you (1.5 m up) that looks at you; walk around and the camera stays where it was put.
+
+| | On and off | A metre higher |
+|---|---|---|
+| Keyboard | P | U |
+| Controller | Select + D-pad left | Select + D-pad right |
+| Touch | the "Camera" button at the top | the "Raise" button |
+
+After five steps the camera is back at the lowest.
 
 How it works: `camera.setFixed(x, y, z, lookX, lookY, lookZ)` sets the game's fixed camera (the script commands
 SET_FIXED_CAMERA_POSITION and POINT_CAMERA_AT_POINT); `camera.restore()` returns to the game camera behind the player.
-`hud.text` shows the key hint each frame while it is on.
+`hud.text` shows the hint each frame while it is on, with the names of the controls you use (`pad.device`, `pad.label`).
 
-Needs a running game with a loaded save, and API 0.3. Not in 0.3: field of view, a camera that follows the player, camera shake.
+Needs a running game with a loaded save, and API 0.7. The API has no field of view, no camera that follows the player and no camera shake.

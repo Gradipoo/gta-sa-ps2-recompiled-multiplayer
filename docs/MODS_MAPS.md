@@ -17,7 +17,7 @@ draw distance and flags as the mod meant, and an IPL line places that model. A b
 A mod IDE `objs` line for a name the disc does not have adds an object when the mod ships a model the game can load:
 
 1. **Id.** The mod's own id when the disc leaves it free (below 15080), else the lowest free slot (the PS2 table has 394 free
-   slots; ids a new vehicle took are kept). The merged IDE and every IPL get the PS2 id. Log: `newids notes` ("object NAME (MOD):
+   slots, the default build 6294 with its 5900 wide ids; ids a new vehicle took are kept; `SA_WIDE_IDS=0` or a build with `SA_ID_EXTRA=0` keeps to the disc's 394). The merged IDE and every IPL get the PS2 id. Log: `newids notes` ("object NAME (MOD):
    id 19200 -> slot 3136").
 2. **Model file.** A `.dff` of the name, loose or in a mod archive (`.img`), PC or PS2 format, not a skinned (ped) model. A PC
    `.dff` gets a console **stand-in**: a one-atomic map object of the disc (donor `kmb_ramp.dff`, `SA_MAPMODS_OBJECT_DONOR=dff[:txd]`
@@ -34,8 +34,22 @@ A mod IDE `objs` line for a name the disc does not have adds an object when the 
    (0x28B910) does not know new names, so the lookup falls back to the new vehicles' and new objects' names
    (`modelInfoByTableHook` in `sa_newids.cpp`). `newids objects` lists each new object's id and model info address.
 
+**Damageable and timed objects.** The game's stores for them have no bound check either: 70 damageable objects and 169 timed ones
+(`CModelInfo::AddDamageAtomicModel` 0x28BA40, `AddTimedModel` 0x28BAC0; the disc uses 69 and 160). A map pack that gives more of its `objs` / `tobj`
+lines to them (Proper Fixes with the PC game's whole map) made the 71st call jump to address 0 and ended the game a few seconds after
+start. Past the disc's entries they now come from a block of the game heap (512 each, as for objects); when that is full too, the model is
+skipped and `mods report` ends with a line `limit: N damageable objects skipped, no room ...` (the same for objects, peds, vehicles).
+
+**Dictionary files the game does not have.** A PC map pack's `txdp` lines give dictionaries of the disc a parent that is only in the
+mod, as a PC `.txd` (`dynsigns, properf_dynamic`), and some of its `objs` lines move a disc model to such a dictionary. The game makes
+an empty slot for the name and, when the area is loaded, asks the disc for it: archive 0, sector 0, no sectors. That read fails and is
+tried again for ever, behind "Error reading the disc". Such names are taken out before the game sees the file: the dictionary keeps its
+disc parent (or none), the model its disc dictionary (a new one gets `generic`), and `mods report` says `N lines use texture
+dictionaries the game has no file for (...)` at the mod's file. Textures that are only in those PC parents are not shown.
+Checks: `python3 tools/mods_txdfile_check.py` (no disc), `tools/mods_txdfile_live.py` (hidden game, a mod made from your disc's names).
+
 Not supported: `tobj` (timed) and `anim` lines of new names (the game's stores for them have 9 and 16 free entries), skinned models
-as objects, binary IPLs, ids above 15079 (they are remapped), more than 394 new models in all (the table). A line that cannot be
+as objects, binary IPLs, ids above 15079 (they are remapped), more new models than there are free ids (6294 in a default build, 394 with `SA_ID_EXTRA=0`). A line that cannot be
 added is left out of the IDE and its `inst` lines out of the IPL (the LOD indices of the lines after it are corrected).
 
 ## The mod's own data files
@@ -66,7 +80,7 @@ there, so it stays off); a mod without such a list gets all its IDE, IPL and COL
   (`addAtomicModelHook`: operator new 0x12BF50, constructor 0x12BE60, `SetColModel` 0x290420, as the loader does it), and the loader
   fills it.
 - **Free ids.** New models take free slots from 612 up (below are peds, weapons and the vehicle range 400-611); the disc's IDE
-  files leave 394 free slots in all.
+  files leave 394 free slots, and the default build's wide ids 5900 more (6294 in all; 394 with `SA_ID_EXTRA=0`).
 - **Pools.** A mod that replaces the city's text IPLs wholesale (LS Property Pack replaces LAn, LAn2, LAhills, LAe2 ... with about 2150 `inst`
   lines) puts every building and LOD of the area in the world at boot (the disc keeps them in stream IPLs); each entity takes a node of
   the sector lists it overlaps, a hill road or LOD dozens. The game's `CPtrNodeDouble` pool (6000 raised, 2800 on the PS2) was full
@@ -105,12 +119,59 @@ island (24 slots loaded at the spawn, 79 at the island, 21 back in Los Santos) a
 whole island raised the model memory setting by 8 MB (`drawdist` message) on a 128 MB game. `SA_MAPCOL=0` = the old behaviour, `mapcol`
 (control command) lists the groups and which are held.
 
+A mod's version of one of those files is served in the disc file's place and is often shorter (the shadow meshes are left out). The
+loader reads zeros behind the last entry: 2 KB of them or more mean "not loaded yet" to it, so it read the file again every frame, with new
+memory for every model each time, until the game's memory was full (Proper Fixes' `gen_int5_2` and `int_veg_1`, about 15 s after a casino's
+door). The rest is now filled with one entry that belongs to no model (`SA_MODS_COLPAD=0`: zeros, as before), and a model that is read again
+gives its old data back first (`SA_COL_RELOAD_FREE=0`: as before). `drawdist` shows `colparse=read/over old data/on`.
+
+**Bounds before the model enters the world.** The game files every map entity into the world's 50 m sectors by its model's bounding
+box, and tests collision only for what is filed where you are. While the level loads, a model whose collision is in an area file still
+has the disc's box. A mod that gives a small disc model a large shape (The Dark Knight Begins turns `tiny_rock`, 1 m wide, into a
+170 m cave) was therefore solid only around its origin. Now the box of the mod's own collision entry is put on such a model before the
+entity is added (`SA_MAPCOL_BOUNDS=0`: as before; `mapcol` shows `bounds_set`). Hidden run, 3007 downward probes over that cave and the
+manor: 1349 missed the mesh before, 1 after (at an edge).
+
 ## A mod IPL that replaces a disc IPL keeps the disc's order
 
 The disc's stream IPLs name a building's LOD by its index in the area's text IPL (`LAE.IPL` ...). A PC copy of that file (a retexture such as
 JeffersonRetextured ships `Data/LAe.IPL`) has other entries inserted, so the indices move and buildings were paired with other buildings'
 LODs. When at least half of the disc's `inst` lines are in the mod's file (same name, within 0.5 m), the mod's file is written with the disc's
-lines at the disc's indices and the mod's other lines after them (LOD indices of the mod's lines follow). `SA_MAPMODS_IPLALIGN=0` = as shipped.
+lines at the disc's indices and the mod's other lines after them (LOD indices of the mod's lines follow). An object the mod moved further
+than that takes the place of the nearest unmatched disc line of the same name, up to 10 m away (before, it stood there twice: at the old
+place and at the new one). `SA_MAPMODS_IPLALIGN=0` = as shipped.
+
+## More IPL files than the disc has
+
+The disc's `gta.dat` names 52 IPL files, 30 of them with `inst` lines, and two tables of the game's loader have room for little more.
+`MODELS/CINFO.BIN` holds a list of small model fixes per file, taken by a running file number: for a mod's file the game read a range nobody
+wrote and applied it through any pointer (Proper Fixes + Urbanize add 14 files: "guest fault ... JALR target 0x0" in the first game frame; six
+more files happened to work). Files past the disc's 52 now get no such list. The table with the placed entities of each file has 40 places;
+places past it are kept outside the game's memory, so a set of mods can add any number of IPL files with placements. `SA_IPL_FILES=0` = the
+game's own code. Check: `tools/mods_iplfiles_live.py` (hidden game, 20 made-up IPL files).
+
+## Saves and map mods
+
+A save has the PS2 format with and without mods. It has no names for things of the map: a script's hidden or swapped building is its place
+in the building table, a spray tag its running number, and both follow the order of the text IPL lines. So a map mod could shift them, and
+one more tag was worse: the tags' block has one byte per tag, the game reads as many as the map has now, every later block then starts at
+the wrong byte, and the game drops the save and starts a **new game without a word**. Proper Fixes did this with one tag lowered by 0.58 m,
+counted twice (101 tags, a save has 100).
+
+Now the disc's placements keep the disc's places, and the mods' own lines (marked while the mods' files are read) go to the far end of the
+tables. A save made without a map mod loads with it on, and the other way round (`src/game/sa_mapsave.cpp`):
+
+- Spray tags a mod adds are scenery: they cannot be sprayed and are not saved (one log line says so).
+- The number of tags is read from the save itself, so a save with another number of them loads: what has no match is skipped, with one log
+  line. Saves made up to 0.1.1 with such a mod on are matched tag by tag while the mod is on; with it off the tags are taken in order, so
+  those after the added one are one off. Hidden and swapped buildings of such a save can be other buildings than before.
+- A mod's file that is not the disc's file with changes (less than half of the disc's lines, or `SA_MAPMODS_IPLALIGN=0`) has all its lines
+  at the far end; the disc's places stay empty, so what a save says about them does nothing.
+- Not covered: a mod that changes the order or the number of the entrances (`enex`), garages (`grge`) or pickups in a disc file.
+
+The log says what became of every save: `[mapsave] SAVE LOADED: all 28 blocks read`, or `[mapsave] SAVE REFUSED in block N of 28`.
+`SA_MAPSAVE=0` = the old order (the two log lines stay). Checks: `tools/mods_mapsave_check.py` (the lines, no game),
+`tools/mods_mapsave_live.py` (hidden game, a made-up mod with one tag lower).
 
 ## Switches
 
@@ -121,8 +182,14 @@ lines at the disc's indices and the mod's other lines after them (LOD indices of
 | `SA_MAPMODS_COL_MAX=n` | largest collision entry (bytes, header included) kept in a COLFILE file (default 1040000, 32000 with `SA_MAPMODS_COL_BIG=0`) |
 | `SA_MAPMODS_COL_BIG=0` | the loader's own 32 KB buffer: no big-entry hooks, entries over 32000 bytes left out |
 | `SA_MAPMODS_IPLALIGN=0` | a mod's text IPL that replaces a disc IPL keeps the mod's own entry order (LOD indices of the disc's stream IPLs then point at other entries) |
+| `SA_MODS_TXD_GUARD=0` | `txdp` / `objs` lines that name a dictionary the game has no file for stay as shipped (the game can stop on "Error reading the disc") |
+| `SA_IPL_FILES=0` | the game's own tables for IPL files past the disc's (it can crash at the start with many of them) |
+| `SA_MAPSAVE=0` | the mods' lines mix with the disc's in the game's tables (a save can be refused, or hide other buildings) |
 | `SA_MAPMODS_BNRY=1` | serve a mod's binary stream IPLs over the disc's (PC ids: wrong models) |
 | `SA_MAPCOL=0` | no extra collision slots near a map mod's placements (the old behaviour: models whose collision file is far away have none) |
+| `SA_MAPCOL_BOUNDS=0` | a model keeps the disc's bounding box until its collision file is read (a mod's much larger shape is solid only near its origin) |
+| `SA_MODS_COLPAD=0` | a shorter collision file of a mod is followed by zeros (the game can read it for ever and fill its memory) |
+| `SA_COL_RELOAD_FREE=0` | a model's old collision data stays in memory when its file is read again |
 | `SA_LIMITS_MODS=0` | no extra ptr node pool size for the mods' IPL lines |
 | `SA_MAPMODS_OBJECT_DONOR=dff[:txd]` | the disc model that stands in for PC objects (default `kmb_ramp`, then four others) |
 

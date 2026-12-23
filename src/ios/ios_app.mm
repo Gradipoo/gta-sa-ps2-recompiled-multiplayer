@@ -2,7 +2,7 @@
 // screen is the shared one (ios_launcher.mm); the old UIKit launcher is ios_launcher_legacy.mm.
 //
 // The disc image is never copied unless the player asks: the document picker opens it in place (iCloud Drive, On My
-// iPad, a USB drive) and a security-scoped bookmark to it is kept in Library/Application Support/GTASARecomp, so it is
+// iPad, a USB drive) and a security-scoped bookmark to it is kept in the app's private data folder, so it is
 // found again at the next start. A disc in the app's Documents folder (put there with the Files app or
 // `tools/ios.py push-disc`) is used when no disc was picked.
 #import <Foundation/Foundation.h>
@@ -16,6 +16,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+
+#ifndef SA_IOS_FOLDER // the private data folder's name in Library/Application Support: another game's app gives its own (CMake)
+#define SA_IOS_FOLDER "GTASARecomp"
+#endif
 
 namespace
 {
@@ -39,7 +43,7 @@ namespace sa_ios
 
     std::string supportDir()
     {
-        static const std::string dir = ensureDir(NSApplicationSupportDirectory, @"GTASARecomp");
+        static const std::string dir = ensureDir(NSApplicationSupportDirectory, @SA_IOS_FOLDER);
         return dir;
     }
 
@@ -57,11 +61,12 @@ namespace sa_ios
         return dir;
     }
 
-    std::string discBookmarkPath() { return supportDir() + "/disc.bookmark"; }
+    std::string discBookmarkPath(const std::string &game) { return supportDir() + "/disc" + (game.empty() ? "" : "-" + game) + ".bookmark"; }
 
-    NSURL *resolveDiscBookmark()
+    NSURL *resolveDiscBookmark(const std::string &game)
     {
-        NSData *data = [NSData dataWithContentsOfFile:@(discBookmarkPath().c_str())];
+        const std::string file = discBookmarkPath(game);
+        NSData *data = [NSData dataWithContentsOfFile:@(file.c_str())];
         if (!data)
             return nil;
         BOOL stale = NO;
@@ -77,12 +82,12 @@ namespace sa_ios
         if (stale) // moved or renamed: renewed while access is open
         {
             NSData *fresh = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
-            [fresh writeToFile:@(discBookmarkPath().c_str()) atomically:YES];
+            [fresh writeToFile:@(file.c_str()) atomically:YES];
         }
         return url;
     }
 
-    bool saveDiscBookmark(NSURL *url)
+    bool saveDiscBookmark(NSURL *url, const std::string &game)
     {
         NSError *err = nil;
         NSData *bookmark = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:&err];
@@ -91,8 +96,8 @@ namespace sa_ios
             std::fprintf(stderr, "[ios] disc bookmark not saved: %s\n", err.localizedDescription.UTF8String);
             return false;
         }
-        return [bookmark writeToFile:@(discBookmarkPath().c_str()) atomically:YES];
+        return [bookmark writeToFile:@(discBookmarkPath(game).c_str()) atomically:YES];
     }
 
-    void forgetDiscBookmark() { [NSFileManager.defaultManager removeItemAtPath:@(discBookmarkPath().c_str()) error:nil]; }
+    void forgetDiscBookmark(const std::string &game) { [NSFileManager.defaultManager removeItemAtPath:@(discBookmarkPath(game).c_str()) error:nil]; }
 }

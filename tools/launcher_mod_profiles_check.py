@@ -12,6 +12,8 @@ before it; the folder is put back after each look, so only the last run of a ste
   * Switch, then Undo in the same run: back to how it was (the mod off, the other profile active)
   * Save the mods that are on: the profile's list follows the switches
   * Rename (typed), Delete (asks, then deletes)
+  * a mod pack (its own folder, made up): one row, closed; a click or Tab + Enter opens it, its switch off and on again gives back
+    the same parts, a search opens it, and open / closed is kept in launcher.ini
   * Export... / Import... (SA_LAUNCHER_PICK_FILE answers the file panel a screenshot run never opens): the export holds
     the profiles, the import brings a deleted one back
 
@@ -126,6 +128,54 @@ class Page:
         return True
 
 
+def count(hits, label):
+    return sum(h.label == label for h in hits)
+
+
+def pack_rows(work):
+    """One row per mod pack: opened by a click and by the keyboard, its switch, the search, what is remembered."""
+    parts = ["Bonus - Boom", "Bonus - Fire", "Big One", "Urbanize - Map"]
+    page = Page(work)
+    for p in parts:
+        os.makedirs(os.path.join(page.mods, p))
+        with open(os.path.join(page.mods, p, p.lower().replace(" ", "") + ".dff"), "w") as f:
+            f.write(p * 50)
+        with open(os.path.join(page.mods, p, "mod.ini"), "w") as f:
+            f.write("pack=Made Up Pack\npack_id=made-up\npack_version=1.0\n")
+    with open(os.path.join(page.mods, "modmanager.ini"), "w") as f:
+        f.write("[enabled]\nUrbanize - Map=0\n")
+    os.environ["SA_LAUNCHER_SAVE_SETTINGS"] = "1"  # the runs' data home is the scratch one
+    home_files = lambda: [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(work, "env")) for f in fs if f == "launcher.ini"]  # noqa: E731
+    try:
+        base = page.run("pack-closed", "", 2.0)  # the hit list has the rows in view only: an open pack goes on below the window
+        check(count(base, "#pack") == 1 and count(base, "#row") == len(MODS), "a pack is one row, closed at first (%d pack, %d mod rows)" %
+              (count(base, "#pack"), count(base, "#row")))
+        tabs = next((i for i, h in enumerate([h for h in base if h.on]) if h.label == "#pack"), -1) + 1
+        script, t = "", 1.0
+        for _ in range(tabs):  # one Tab a frame
+            script, t = lh.join(script, "t:\t@%g" % t), t + 0.1
+        keys = page.look("pack-tab-enter", lh.join(script, "t:\n@%g" % t), t + 1)
+        check(count(keys, "#row") > len(MODS), "Tab to it and Enter opens it (%d mod rows)" % count(keys, "#row"))
+        for f in home_files():
+            os.remove(f)
+        page.step("pack-open", ["#pack"])
+        again = page.run("pack-reopened", "", 2.0)
+        check(count(again, "#row") > len(MODS), "a click opens it, and it is open at the next start (%d mod rows)" % count(again, "#row"))
+        page.step("pack-close", ["#pack"])
+        check(count(page.run("pack-closed-again", "", 2.0), "#row") == len(MODS), "a second click closes it, also at the next start")
+        field = lh.find_hit(base, "#mods-filter")  # the search field is left of the filter button, on its line
+        x, y = lh.center(lh.find_hit(base, "#pack"))[0] - 100, lh.center(field)[1]
+        found = page.look("pack-search", lh.join(lh.tap(x, y, 1, hover=True), "t:fire@1.5"), 2.5)
+        check(count(found, "#pack") == 1 and count(found, "#row") == 1, "a search finds a part inside the closed pack (%d rows)" % count(found, "#row"))
+        page.step("pack-off", ["#pack-on"])
+        check(not any(page.enabled(p) for p in parts) and all(page.enabled(m) for m in MODS), "the pack's switch: every part off, the other mods as they were")
+        page.step("pack-on", ["#pack-on"])
+        check([page.enabled(p) for p in parts] == [True, True, True, False], "...and on again: the same parts as before, the one left off stays off")
+    finally:
+        del os.environ["SA_LAUNCHER_SAVE_SETTINGS"]
+    return page.runs
+
+
 def on_list(prof):
     return sorted(prof.get("enabled", [])) if prof else None
 
@@ -137,7 +187,7 @@ def main():
     work = tempfile.mkdtemp(prefix="sa_mod_profiles_")
     page = Page(work)
     try:
-        if page.step("new1", ["New profile", ("text", "Set One"), "Save profile"]):
+        if page.step("new1", ["#mods-more", "New profile", ("text", "Set One"), "Save profile"]):
             one = page.profile("Set One")
             check(on_list(one) == sorted(MODS), "New profile: 'Set One' holds the three mods that are on (%s)" % on_list(one))
             check(page.meta().get("active") == "Set One", "New profile: it is active")
@@ -176,6 +226,7 @@ def main():
 
         if page.step("import", ["Import..."], pick=export):
             check(page.profile("Set Two renamed") is not None, "Import...: the deleted profile is back")
+        page.runs += pack_rows(os.path.join(work, "packs"))
     finally:
         print("%d launcher runs" % page.runs)
         if failures and os.environ.get("SA_KEEP_SCRATCH"):

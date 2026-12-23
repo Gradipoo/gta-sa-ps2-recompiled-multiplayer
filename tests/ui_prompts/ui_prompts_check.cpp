@@ -1,9 +1,13 @@
 // The overlay menus' button prompts (src/ui/prompts_core, prompts_menus) on every device: run by tools/ui_prompts_check.py.
 // A touch screen must be told about no key and no button; a pad about no PC key; a keyboard gets key caps.
+#include "core/input/prompt_device.h"
+#include "platform/platform.h"
 #include "ui/prompts_core.h"
 #include "ui/prompts_menus.h"
 
 #include <cstdio>
+
+platform::GamepadFamily platform::gamepadFamily() { return GamepadFamily::Xbox; } // no pad here; prompt_names.cpp asks for it
 
 namespace
 {
@@ -19,22 +23,10 @@ namespace
         }
     }
 
-    // the names game/sa_glyphs.cpp gives (its padName tables); the keyboard's come from the player's bindings, so the check
-    // gives a stand-in
+    // the names the game shows (core/input/prompt_names.cpp); the keyboard's come from the player's bindings, so the check gives a stand-in
     std::string names(Button b, Device d)
     {
-        const int i = static_cast<int>(b);
-        static const char *const ps[] = {"Cross", "Circle", "Square", "Triangle", "Up", "Down", "Left", "Right", "L1", "L2", "L3", "R1", "R2", "R3", "Start", "Select"};
-        static const char *const xb[] = {"A", "B", "X", "Y", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "LB", "LT", "LS", "RB", "RT", "RS", "Menu", "View"};
-        static const char *const nin[] = {"B", "A", "Y", "X", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "L", "ZL", "LS", "R", "ZR", "RS", "+", "-"};
-        switch (d)
-        {
-        case Device::Xbox: return xb[i];
-        case Device::Nintendo: return nin[i];
-        case Device::Touch: return "(SPRINT)"; // the word on an on-screen control
-        case Device::Keyboard: return "Enter";
-        default: return ps[i];
-        }
+        return d == Device::Touch ? "(SPRINT)" /* the word on an on-screen control */ : d == Device::Keyboard ? "Enter" : core::prompts::padName(b, d);
     }
 
     Hint hint(Act a, const char *label, const char *key = "")

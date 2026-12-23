@@ -3,6 +3,7 @@
 #include "shell.h"
 
 #include "core/i18n.h"
+#include "model/fixes.h"
 #include "model/os.h"
 #include "model/system.h"
 #include "platform/platform.h"
@@ -254,7 +255,7 @@ namespace screens
                 if (!current)
                 {
                     std::error_code ec;
-                    const bool built = fs::is_regular_file(app.build / launcher::os::kGameExe, ec);
+                    const bool built = fs::is_regular_file(app.gameBuild() / app.gameExe(), ec);
                     text.push_back({tr("The game is built again there. Settings and disc come along.") +
                                         (built ? " " + trf("The current build stays in {0} until you delete it.", {launcher::pathText(app.build)}) : std::string()),
                                     0});
@@ -275,6 +276,34 @@ namespace screens
         }
     }
 
+    // "Make the disc image smaller?": once, when the first setup is done and nothing else is going on. Being shown counts as asked.
+    static void offerShrink(App &app)
+    {
+        if (shell.shrinkWanted && !app.busy() && !app.gameRunning)
+        {
+            shell.shrinkWanted = false;
+            app.startShrinkDisc();
+            return;
+        }
+        if (app.settings.discOffer != "due")
+            return;
+        const bool calm = shell.dialog == Dialog::None && shell.dialogT <= 0.001f && shell.sheet == Sheet::None && shell.mode != Mode::Task &&
+                          !app.busy() && !app.updatePanelOpen && app.abnormalReason.empty() && !platform::window.minimized && canPlay(app);
+        if (!calm)
+            shell.shrinkChecked = false;
+        else if (ui::state.time - shell.modeSince < 0.8)
+            ui::keepAnimating(); // the page arrives first
+        else if (!shell.shrinkChecked)
+        {
+            shell.shrinkChecked = true;
+            if (app.shrinkOfferDue())
+            {
+                app.shrinkOfferShown();
+                openDialog(Dialog::ShrinkDisc);
+            }
+        }
+    }
+
     void drawDialogs(Rect window)
     {
         App &app = *shell.app;
@@ -290,13 +319,8 @@ namespace screens
             app.abnormalAsk = false;
             openDialog(Dialog::Crashed);
         }
-        else if (shell.dialog == Dialog::None && !app.queuedArchives.empty())
-        {
-            shell.archiveNames = app.queuedArchives;
-            app.queuedArchives.clear();
-            if (theme::touchFirst) // a computer has unpackers of its own
-                openDialog(Dialog::Archive);
-        }
+        else
+            offerShrink(app);
         if (shell.dialog != Dialog::None)
             shell.dialogShown = shell.dialog;
         if (shell.dialog == Dialog::None && shell.dialogT <= 0.001f)
@@ -315,6 +339,7 @@ namespace screens
         const bool leaving = shell.dialog == Dialog::None;
         if (leaving)
             ui::pushDisabled(); // drawn, not touchable
+        const bool copyLost = app.task && app.task->kind == "disc_shrink"; // this one starts again from the beginning
         switch (shell.dialogShown)
         {
         case Dialog::Restore:
@@ -332,11 +357,37 @@ namespace screens
                 shell.dialog = Dialog::None;
             break;
         }
+        case Dialog::DeleteSave:
+        {
+            const int r = dialogBox(window, t, tr("Delete this save?"), {{tr("This can't be undone."), 0}},
+                                    {{tr("Delete"), ButtonStyle::Danger, 1}, {tr("Cancel"), ButtonStyle::Ghost, 0}});
+            if (r == 1)
+                app.deleteQuickSave(shell.deleteSave);
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            break;
+        }
+        case Dialog::CleanBuild:
+        {
+            const int r = dialogBox(window, t, tr("Delete build files?"),
+                                    {{trf("This only frees disk space ({0}). It does not make the game faster.",
+                                          {gigabytes(double(std::max<long long>(app.buildFilesBytes, 0)))}),
+                                      0},
+                                     {tr("The game keeps working, but the next update has to build everything again. That can take 10 to 30 minutes or more. Only do this if you need the space."),
+                                      theme::kAmber}},
+                                    {{tr("Delete"), ButtonStyle::Danger, 1}, {tr("Cancel"), ButtonStyle::Ghost, 0}});
+            if (r == 1)
+                app.startCleanBuild();
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            break;
+        }
         case Dialog::Quit:
         {
             const std::string what = app.task ? app.task->title : std::string(tr("A task"));
             const int r = dialogBox(window, t, tr("Stop and close?"),
-                                    {{trf("{0} is still running. Closing stops it, and it can resume later.", {what}), 0}},
+                                    {{copyLost ? tr("The unfinished copy is thrown away. Your .iso stays as it is.")
+                                                : trf("{0} is still running. Closing stops it, and it can resume later.", {what}), 0}},
                                     {{tr("Stop and close"), ButtonStyle::Danger, 1}, {tr("Keep it running"), ButtonStyle::Ghost, 0}});
             if (r == 1)
             {
@@ -350,7 +401,8 @@ namespace screens
         case Dialog::CancelTask:
         {
             const std::string what = app.task ? app.task->title : std::string(tr("The task"));
-            const std::string text = trf("{0} will stop now. It can resume later.", {what});
+            const std::string text = copyLost ? tr("The unfinished copy is thrown away. Your .iso stays as it is.")
+                                              : trf("{0} will stop now. It can resume later.", {what});
             const int r = dialogBox(window, t, tr("Stop now?"), {{text, 0}},
                                     {{tr("Stop"), ButtonStyle::Danger, 1}, {tr("Keep going"), ButtonStyle::Ghost, 0}});
             if (r == 1)
@@ -369,7 +421,7 @@ namespace screens
         {
             const int r = dialogBox(window, t, tr("The game stopped unexpectedly"),
                                     {{app.abnormalReason.empty() ? std::string(tr("It didn't end the usual way.")) : app.abnormalReason, theme::kText},
-                                     {tr("The report has logs and settings, never game files or saves. Nothing is sent for you."), 0}},
+                                     {tr("It has logs and settings, no game files or saves. You send it yourself."), 0}},
                                     {{tr("Make a report"), ButtonStyle::Primary, 1}, {tr("Not now"), ButtonStyle::Ghost, 0}});
             if (r == 1)
             {
@@ -382,14 +434,38 @@ namespace screens
                 shell.dialog = Dialog::None;
             break;
         }
-        case Dialog::Archive:
+        case Dialog::ShrinkDisc:
         {
-            const int r = dialogBox(window, t, tr("This may not unpack here"),
-                                    {{trf("{0} is waiting. Phones and tablets can't unpack every .rar or .7z file. The game tries when you press Play.", {shell.archiveNames}), theme::kText},
-                                     {tr("A .zip always works: unpack it on a computer, repack it as a .zip and add that."), 0}},
-                                    {{tr("Got it"), ButtonStyle::Primary, 1}});
+            const int r = dialogBox(window, t, tr("Make the disc image smaller?"),
+                                    {{shrinkText(app), theme::kText},
+                                     {tr("It takes a few minutes. You get the space once you delete the .iso yourself. You can also do this later in Settings > Your data."), 0}},
+                                    {{tr("Make it smaller"), ButtonStyle::Primary, 1}, {tr("Skip"), ButtonStyle::Ghost, 0}});
+            shell.shrinkWanted = shell.shrinkWanted || r == 1;
             if (r >= 0)
                 shell.dialog = Dialog::None;
+            break;
+        }
+        case Dialog::MakeAgain:
+        {
+            auto [have, want] = app.missingFix();
+            if (!want) // a screenshot
+                have = 0, want = 1;
+            const bool pack = launcher::caps().hasPackImport;
+            const std::string why = launcher::fixes::lacking(have, want);
+            const int r = dialogBox(window, t, pack ? tr("Make the game pack once more?") : tr("Build the game once more?"),
+                                    {{pack ? trf("The game pack has to be made once more: {0}.", {why}) : trf("The game has to be built once more: {0}.", {why}), theme::kText},
+                                     {pack ? tr("Until then you can play with the old one.") : tr("Only what changed is built. Until then you can play the old one."), 0}},
+                                    {{pack ? tr("Make it now") : tr("Build now"), ButtonStyle::Primary, 1}, {tr("Play anyway"), ButtonStyle::Ghost, 0}});
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            if (r == 1)
+                makeAgain(app);
+            else if (r == 0)
+            {
+                app.settings.playedWithoutFix = want;
+                app.saveSettings();
+                play(app, shell.playNet ? &*shell.playNet : nullptr);
+            }
             break;
         }
         default:

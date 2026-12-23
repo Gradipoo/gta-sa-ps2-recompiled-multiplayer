@@ -10,13 +10,20 @@ set(LAUNCHER_BACKEND sdl3 CACHE STRING "" FORCE)
 set(LAUNCHER_PHONE_SET ON CACHE BOOL "" FORCE)
 add_subdirectory("${SA_ROOT}/launcher" launcher)
 
-set(_host_ios ios_app.mm ios_env.mm ios_launcher.mm ios_share.mm)
+set(_host_ios ios_app.mm ios_env.mm ios_https.mm ios_launcher.mm ios_share.mm)
 list(TRANSFORM _host_ios PREPEND "${SA_ROOT}/src/ios/")
-add_executable(ios_launcher_host MACOSX_BUNDLE main.mm ${_host_ios})
+# on iOS the launcher takes the achievements module from the game's app (launcher/CMakeLists.txt), so the host brings it
+set(_host_game core/achievements/account.cpp core/achievements/catalog.cpp core/achievements/client.cpp
+    core/achievements/journal.cpp core/achievements/net.cpp core/achievements/store.cpp ui/achievement_card_core.cpp
+    util/https.cpp util/spawn.cpp)
+list(TRANSFORM _host_game PREPEND "${SA_ROOT}/src/")
+add_subdirectory("${SA_ROOT}/third_party/rcheevos" rcheevos_build)
+add_executable(ios_launcher_host MACOSX_BUNDLE main.mm ${_host_ios} ${_host_game})
 set_source_files_properties(main.mm ${_host_ios} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-target_include_directories(ios_launcher_host PRIVATE "${SA_ROOT}/src")
+target_include_directories(ios_launcher_host PRIVATE "${SA_ROOT}/src" "$<TARGET_PROPERTY:sa_rcheevos,SA_HEADERS>")
 target_compile_definitions(ios_launcher_host PRIVATE SA_IOS=1)
-target_link_libraries(ios_launcher_host PRIVATE sa_launcher SDL3::SDL3-static "-framework UIKit" "-framework Foundation"
-                      "-framework UniformTypeIdentifiers" "-framework QuartzCore")
+target_link_libraries(ios_launcher_host PRIVATE sa_launcher sa_rcheevos SDL3::SDL3-static "-framework UIKit" "-framework Foundation"
+                      "-framework UniformTypeIdentifiers" "-framework QuartzCore" "-framework Security"
+                      "-framework CoreFoundation")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in" "${CMAKE_CURRENT_BINARY_DIR}/Info.plist" @ONLY)
 set_target_properties(ios_launcher_host PROPERTIES OUTPUT_NAME "LauncherHost" MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")

@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import bugreport as br  # noqa: E402
+import headless  # noqa: E402
 
 failures = []
 
@@ -52,6 +53,8 @@ SAMPLES = {
               "from /sdcard/Download/sa.iso,next /sdcard/a)b\n"
               "/data/user/0/io.github.x/files/pack /data/data/io.github.x /data/user/0/ /data/data/\n"
               "base /data/app/~~abc==/io.github.x-xyz==/base.apk; done\n"),
+    # the RetroAchievements secrets (made-up values): a field with a token or a password is cut whole, in either spelling
+    "secrets": 'token=FAKE0TOKEN7c1d0e and "Password": "fake-pass-9f3k" PASSWD:x; the token store (no value) and tokens: none; Token = a&b; mytoken=keep; xpassword=keep\n',
     "email": "mail me at Some.One+tag@example.co.uk, or a@b.c (too short) and x@y.zz; x@.com y@a..com\n",
     "plain": "[rhi] graphics cards: Adreno (TM) 830 [1]; using Adreno (TM) 830\nVulkan 1.3.284 driver 512.800\n",
     "mixed": "~ /Users/sampleuser/a.iso \"/Users/sampleuser/b\" '/home/q/r' content://x/y /sdcard/z a@bc.de\n",
@@ -65,9 +68,10 @@ def build(tmp):
     if not cxx:
         print("no C++ compiler")
         sys.exit(2)
-    cmd = [cxx, "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "src"),
+    zflags, zlibs = headless.zlib_args("debug_bundle_check")
+    cmd = [cxx, "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "src"), *zflags,
            os.path.join(ROOT, "tools", "tests", "bundle_test.cpp"), os.path.join(ROOT, "src", "debug", "scrub.cpp"),
-           os.path.join(ROOT, "src", "debug", "bundle.cpp"), "-lz", "-o", exe]
+           os.path.join(ROOT, "src", "debug", "bundle.cpp"), *zlibs, "-o", exe]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         print(r.stdout + r.stderr)
@@ -101,6 +105,11 @@ def main():
         want = br.scrub_ini(ini, **kw)
         got = cpp_scrub(exe, "ini", ini)
         check(got == want and "iso" not in got.lower().replace("window", ""), "ini parity: iso= lines dropped")
+        net = ("net.code=ABCD2345\nnet.joincode = EFGH6789\n Net.Address=203.0.113.7:7777\nnet.name=pickle16\nnet.codes=ABCD2345\n"
+               "net.playersx=ABCD2345\nnet.players=3\nnet.trainer = 0\nnet.hurt=1\ndisplay.scale=2\n")
+        got = cpp_scrub(exe, "ini", net)
+        check(got == br.scrub_ini(net, **kw) == "net.players=3\nnet.trainer = 0\nnet.hurt=1\ndisplay.scale=2\n",
+              "ini parity: multiplayer's codes, addresses and names dropped")
         no_nl = "a=1\niso=/x.iso\nb=/Users/sampleuser/q"
         check(cpp_scrub(exe, "ini", no_nl) == br.scrub_ini(no_nl, **kw), "ini parity: no final newline")
         # a log of a few MB: speed and equality

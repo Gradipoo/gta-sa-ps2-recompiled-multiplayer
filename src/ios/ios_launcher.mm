@@ -103,7 +103,7 @@ namespace
             {
                 if (ext.length == 0)
                     continue;
-                isDisc = isDisc || [ext.lowercaseString isEqualToString:@"iso"];
+                isDisc = isDisc || [ext.lowercaseString isEqualToString:@"iso"] || [ext.lowercaseString isEqualToString:@"chd"];
                 if (UTType *type = [UTType typeWithFilenameExtension:ext])
                     [types addObject:type];
             }
@@ -146,15 +146,16 @@ namespace
 
 namespace sa_ios
 {
-    bool runLauncher(std::string &discPath)
+    bool runLauncher(std::string &discPath, const char *discEnv, const char *blocked)
     {
         // the disc picked last time (or put into Documents) is what the launcher finds first: its access is opened here,
         // and the launcher's own scan of Documents finds a copy of one
         if (NSURL *url = resolveDiscBookmark(); url && [NSFileManager.defaultManager fileExistsAtPath:url.path])
-            setenv("SA_ISO", url.path.UTF8String, 0);
+            setenv(discEnv, url.path.UTF8String, 0);
         sa_launcher_host host = {};
         host.pick = &pick;
         host.share = &share;
+        host.blocked = blocked;
         sa_launcher_result result = {};
         const int code = sa_launcher_run(&host, &result);
         if (code != 0)

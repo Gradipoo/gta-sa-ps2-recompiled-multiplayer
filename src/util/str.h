@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdint>
 #include <initializer_list>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,35 @@ namespace sa_util
     // part occurs somewhere in s (std::string::find; an empty part is always found)
     inline bool contains(std::string_view s, std::string_view part) { return s.find(part) != std::string_view::npos; }
 
+    // every `from` in s becomes `to`; whether there was one
+    inline bool replaceEvery(std::string &s, std::string_view from, std::string_view to)
+    {
+        bool any = false;
+        for (size_t at = from.empty() ? std::string::npos : s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
+        {
+            s.replace(at, from.size(), to);
+            any = true;
+        }
+        return any;
+    }
+
+    // whether s is UTF-8 (ASCII is)
+    inline bool validUtf8(const std::string &s)
+    {
+        size_t i = 0;
+        while (i < s.size())
+        {
+            const unsigned char c = static_cast<unsigned char>(s[i]);
+            size_t n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 99;
+            if (n == 99 || i + n >= s.size())
+                return false;
+            for (size_t k = 1; k <= n; ++k)
+                if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
+                    return false;
+            i += n + 1;
+        }
+        return true;
+    }
     // a code point appended as UTF-8 (1 to 4 bytes)
     inline void appendUtf8(std::string &out, uint32_t cp)
     {
@@ -87,6 +117,22 @@ namespace sa_util
             out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
             out += static_cast<char>(0x80 | (cp & 0x3F));
         }
+    }
+
+    // 8-bit text of a PC game file (a CLEO script's file name) as UTF-8: UTF-8 stays as it is; otherwise two letters of
+    // 0xC0-0xFF in a row read as Windows-1251 (Cyrillic: Russian mods), else every byte as Latin-1. Never throws, so the
+    // result can always become a std::filesystem::path (Windows refuses a name that is not UTF-8).
+    inline std::string eightBitToUtf8(const std::string &s)
+    {
+        if (validUtf8(s))
+            return s;
+        bool cyrillic = false;
+        for (size_t i = 1; i < s.size() && !cyrillic; ++i)
+            cyrillic = static_cast<unsigned char>(s[i - 1]) >= 0xC0 && static_cast<unsigned char>(s[i]) >= 0xC0;
+        std::string out;
+        for (unsigned char c : s)
+            appendUtf8(out, cyrillic && c >= 0xC0 ? 0x410u + (c - 0xC0u) : cyrillic && c == 0xA8 ? 0x401u : cyrillic && c == 0xB8 ? 0x451u : c);
+        return out;
     }
 
     // the parts joined with `sep` between them; the separator goes in only once the text is not empty, so empty leading
@@ -163,6 +209,16 @@ namespace sa_util
         return false;
     }
 
+    // the blank-separated words of a text ("a  b\tc" gives a, b, c)
+    inline std::vector<std::string> splitWords(const std::string &text)
+    {
+        std::vector<std::string> out;
+        std::istringstream in(text);
+        for (std::string w; in >> w;)
+            out.push_back(w);
+        return out;
+    }
+
     // the part of a path (as text, either separator) after the last slash
     inline std::string leafName(const std::string &path)
     {
@@ -204,5 +260,37 @@ namespace sa_util
             if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && points++ == maxPoints)
                 break;
         return s.substr(0, i);
+    }
+
+    // a folder name from any text: letters of every alphabet, digits and " ._-()+" stay, the rest becomes _ (tools/mods.py clean_name)
+    inline std::string nameCharsOnly(const std::string &s)
+    {
+        const bool utf8 = validUtf8(s);
+        std::string out;
+        for (unsigned char c : s)
+            out += ((c >= 0x80 && utf8) || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    std::string_view(" ._-()+").find(static_cast<char>(c)) != std::string_view::npos)
+                       ? static_cast<char>(c)
+                       : '_';
+        return out;
+    }
+
+    // the pieces between every `sep`, empty ones too ("" gives one empty piece)
+    inline std::vector<std::string> split(const std::string &s, char sep)
+    {
+        std::vector<std::string> out;
+        std::string cur;
+        for (char c : s)
+        {
+            if (c == sep)
+            {
+                out.push_back(cur);
+                cur.clear();
+            }
+            else
+                cur += c;
+        }
+        out.push_back(cur);
+        return out;
     }
 }

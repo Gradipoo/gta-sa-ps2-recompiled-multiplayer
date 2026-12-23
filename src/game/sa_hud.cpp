@@ -3,11 +3,13 @@
 #include "game/sa_addr.h" // TheCamera / Players[1] addresses
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/str.h" // splitParts
+#include "game/sa_hudscript.h" // the script's own texts and sprites: never an element
 #include "game/sa_skysprites.h"
 #include "game/sa_hudplace.h" // [sa] MINIMAP: where a moved radar and the top-right block go
 #include "platform/touch/touch.h" // the touch controls' boxes (the moved HUD keeps clear of them)
 
 #include "game/sa_trainer.h"
+#include "render/gs_hud_second.h" // [sa] the HUD on a second screen
 #include "runtime/gs/gs_hw.h"
 #include "runtime/ps2_control.h"
 
@@ -17,7 +19,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <vector>
 
 namespace gtasa::hud
 {
@@ -50,7 +54,10 @@ namespace gtasa::hud
         std::atomic<int> g_layout{0};
         std::atomic<bool> g_show{true};
         std::atomic<uint32_t> g_hide{0};
+        std::atomic<bool> g_second{false}; // setSecondScreen
         std::atomic<int> g_log{0};
+        float g_boxes[6][4] = {}; // [sa] the last placement's boxes (blockBoxes), written by frame() on the main thread
+        bool g_boxesMoved = false;
         const bool g_enabled = sa_env::defaultOn("SA_HUD_CLASSIFY");
         // [sa] the two-player HUD rules (SA_HUD_COOP=0: off, the rectangles as before): player 2's block under player 1's
         // cluster, and the "$" of a nine-digit amount of money
@@ -76,7 +83,81 @@ namespace gtasa::hud
         std::atomic<bool> g_cornerEdges{sa_env::defaultOn("SA_HUD_CORNER_EDGES")};
         std::atomic<bool> g_edge[hudplace::kBlocks] = {};
         std::atomic<bool> g_moved{false};
+        // the help box, moved beside a radar in its place (hudplace::Result::help, HUD part 7): what is inside the box drawn last,
+        // for the few frames after it (the box is drawn each frame, before its text)
+        constexpr int kHelpPart = 7;
+        std::atomic<bool> g_helpMoved{false};
+        std::atomic<uint32_t> g_hostFrame{0};
+        // [sa] the help box and the stats box in a corner of the player's choice (display.hud_help, display.hud_stats): HUD parts 7
+        // and 1 (the whole cluster's, free: the blocks have their own). frame() finds the place, the renderer's thread aligns the
+        // box to it when it draws it (its height is known then). g_boxAnchor: 0 = where the layout has it.
+        enum TextBox : int
+        {
+            HelpText = 0,
+            StatsText = 1,
+            kTextBoxes
+        };
+        constexpr int kBoxPart[kTextBoxes] = {kHelpPart, 1};
+        std::atomic<int> g_boxSetting[kTextBoxes] = {};
+        std::atomic<uint16_t> g_boxAnchor[kTextBoxes] = {};
+        std::mutex g_boxMutex;
+        hudplace::BoxPlace g_boxPlace[kTextBoxes];
+        void alignTextBox(int box, float y0, float y1); // below
+        uint32_t g_helpFrame = 0;                    // the renderer's thread only (classify), like the next
+        float g_helpBottom = 0.0f;                   // 0: none yet
+        bool inHelpBox(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1)
+        {
+            if (!i.had3d || i.ztst != 1u)
+                return false;
+            const uint32_t now = g_hostFrame.load(std::memory_order_relaxed);
+            if (!i.tme && hudplace::kHelpEdges.match(x0, y0, x1, y1))
+            {
+                g_helpFrame = now;
+                g_helpBottom = y1;
+                alignTextBox(HelpText, y0, y1);
+                return true;
+            }
+            // its text, and the buttons' symbols in it, which are small sprites and not text
+            const bool symbol = i.program == 0xa2f3u && i.tme && x1 - x0 <= 40.0f && y1 - y0 <= 40.0f;
+            return g_helpBottom > 0.0f && now - g_helpFrame <= 3u && (i.program == 0xcb88u || symbol) && x0 >= 24.0f && x1 <= 240.0f && y0 >= 16.0f &&
+                   y1 <= g_helpBottom + 4.0f;
+        }
+        // the stats box (hudplace::kStatsEdges): the box and, for the few frames after it, what is inside it. The minimap's map tile
+        // ends it: the minimap is back in the box's place.
+        uint32_t g_statsFrame = 0; // the renderer's thread only (classify), like the next
+        float g_statsTop = 0.0f;   // 0: not open
+        bool inStats(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1)
+        {
+            if (!i.had3d)
+                return false;
+            if (i.ztst != 1u)
+            {
+                if (i.ztst == 2u && i.zFar && i.texW >= 64u && x0 >= 20.0f && x1 <= 192.0f && y0 >= 328.0f && y1 <= 434.0f)
+                    g_statsTop = 0.0f;
+                return false;
+            }
+            const uint32_t now = g_hostFrame.load(std::memory_order_relaxed);
+            if (!i.tme && hudplace::kStatsEdges.match(x0, y0, x1, y1))
+            {
+                g_statsFrame = now;
+                g_statsTop = y0;
+                alignTextBox(StatsText, y0 - hudplace::kStatsTitle, y1);
+                return true;
+            }
+            return g_statsTop > 0.0f && now - g_statsFrame <= 3u && hudplace::inStatsBox(g_statsTop, x0, y0, x1, y1);
+        }
         std::atomic<float> g_sx{1.0f}, g_sy{1.0f};
+        // the renderer's thread, at the box's own quad: its part for this frame (its texts and bars follow with the same one)
+        void alignTextBox(int box, float y0, float y1)
+        {
+            if (g_boxAnchor[box].load(std::memory_order_relaxed) == 0)
+                return;
+            std::lock_guard<std::mutex> lock(g_boxMutex);
+            if (!g_boxPlace[box].on())
+                return;
+            const hudplace::Part p = hudplace::alignBox(g_boxPlace[box], y0, y1, g_sx.load(std::memory_order_relaxed), g_sy.load(std::memory_order_relaxed));
+            gsHwSetHudPart(kBoxPart[box], p.cx, p.cy, p.dx, p.dy, p.k);
+        }
         std::string g_placeNote = "moved=0"; // main thread: `hud place`
 
         // the HUD block a classified element belongs to (-1: none)
@@ -93,6 +174,13 @@ namespace gtasa::hud
             default: return -1;
             }
         }
+        uint16_t cornerAnchor(int c)
+        {
+            const uint16_t across = c == hudplace::TopRight || c == hudplace::BottomRight ? GSHwAnchorRight
+                                    : c == hudplace::TopCentre                             ? GSHwAnchorCentre
+                                                                                           : GSHwAnchorLeft;
+            return static_cast<uint16_t>(across | (hudplace::bottomCorner(c) ? GSHwAnchorBottom : GSHwAnchorTop));
+        }
         // a block's anchor where it is placed: its corner's edges (Screen edges) or the middle, and its HUD part
         uint16_t blockAnchor(int block, bool edges)
         {
@@ -100,12 +188,7 @@ namespace gtasa::hud
                                                            : static_cast<uint16_t>((block + 1) << GSHwAnchorPartShift); // parts 2..6
             if (!edges)
                 return static_cast<uint16_t>(GSHwAnchorCentre | part);
-            const int c = g_corner[block].load(std::memory_order_relaxed);
-            const uint16_t across = c == hudplace::TopRight || c == hudplace::BottomRight ? GSHwAnchorRight
-                                    : c == hudplace::TopCentre                             ? GSHwAnchorCentre
-                                                                                           : GSHwAnchorLeft;
-            const uint16_t down = c == hudplace::BottomLeft || c == hudplace::BottomRight ? GSHwAnchorBottom : GSHwAnchorTop;
-            return static_cast<uint16_t>(across | down | part);
+            return static_cast<uint16_t>(cornerAnchor(g_corner[block].load(std::memory_order_relaxed)) | part);
         }
 
         // The sniper scope's draws (Im2D, after the 3D, 640x448 units): two black strips (0..110 and 530..640, the full height), the
@@ -165,9 +248,29 @@ namespace gtasa::hud
             return e == ElFull ? "full" : e == ElOther ? "other" : "-";
         }
 
+        // [sa] The two parts of the minimap that leave its square (0x2AC760): in a plane the horizon behind it, a square whose corners go
+        // round an ellipse with the plane's roll, and in planes and helicopters the mark of the height, 20 wide about its bar. Sorted by
+        // the square alone the horizon jumped to the middle in every bank, half of it at a time, and the mark never stood on its bar.
+        // SA_RADAR_FLYING=0 / `hud radarflying 0`: as before.
+        std::atomic<bool> g_radarFlying{sa_env::defaultOn("SA_RADAR_FLYING")};
+        bool flyingRadar(const GSHwDrawInfo &i, const float *xy, uint32_t count, float x0, float y0, float x1, float y1)
+        {
+            if (!i.had3d || i.program != 0xa2f3u || !g_radarFlying.load(std::memory_order_relaxed))
+                return false;
+            if (!i.tme)
+                return std::fabs(x0 - 15.0f) < 1.5f && std::fabs(x1 - 35.0f) < 1.5f && y1 - y0 < 4.0f && y0 >= 340.0f && y1 <= 426.0f;
+            for (uint32_t k = 0; k < count; ++k)
+            {
+                const float x = (xy[2 * k] - 87.0f) / 76.0f, y = (xy[2 * k + 1] - 382.0f) / 58.0f;
+                if (std::fabs(x * x + y * y - 1.0f) > 0.06f)
+                    return false;
+            }
+            return count >= 3 && x1 - x0 > 50.0f && y1 - y0 > 40.0f;
+        }
+
         // 4:3 pixels (640x448), the bounds of the primitive's vertices (before any squeeze). The rectangles are read from
         // the frame dumps of the PS2 layout (internal notes B2 spec, section 3); text is told from sprites by its program.
-        uint32_t elementOf(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1, uint16_t &anchor)
+        uint32_t elementOf(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1, bool planeRadar, uint16_t &anchor)
         {
             using namespace std;
             anchor = GSHwAnchorNone;
@@ -178,7 +281,7 @@ namespace gtasa::hud
             }
             const bool text = i.program == 0xcb88u;
             const bool coop = g_coop.load(std::memory_order_relaxed);
-            const bool inRadar = x0 >= 20.0f && x1 <= 192.0f && y0 >= 328.0f && y1 <= 434.0f;
+            const bool inRadar = (x0 >= 20.0f && x1 <= 192.0f && y0 >= 328.0f && y1 <= 434.0f) || planeRadar;
             if (!text && i.ztst == 2u) // depth-tested sprites are coronas, except the radar's map tile (against its mask)
             {
                 // [sa] and the gang territory overlay of the radar: flat (untextured) polygons clipped to the radar square, depth-tested
@@ -324,7 +427,23 @@ namespace gtasa::hud
                 return GSHwAnchorSprite;
             }
             uint16_t anchor = GSHwAnchorNone;
-            const uint32_t el = elementOf(info, x0, y0, x1, y1, anchor);
+            uint32_t el = elementOf(info, x0, y0, x1, y1, flyingRadar(info, xy, count, x0, y0, x1, y1), anchor);
+            // [sa] a text, sprite or rectangle of the mission script is part of one picture, its timer and counters are one block at the
+            // right: never sorted by place
+            const bool isText = info.program == 0xcb88u;
+            const hudscript::Owner owner = el != ElNone && el != ElFull ? hudscript::ownerOf(xy, count, isText) : hudscript::Owner::None;
+            const bool script = owner != hudscript::Owner::None;
+            if (script)
+            {
+                el = isText ? ElText : ElOther;
+                anchor = owner == hudscript::Owner::Counter ? GSHwAnchorRight : GSHwAnchorNone;
+            }
+            const bool stats = !script && inStats(info, x0, y0, x1, y1);
+            if (stats) // one piece: at the left edge like the minimap, or at its PS2 place when that has moved
+            {
+                el = ElOther;
+                anchor = g_moved.load(std::memory_order_relaxed) ? GSHwAnchorNone : static_cast<uint16_t>(GSHwAnchorLeft | GSHwAnchorBottom);
+            }
             uint32_t hide = g_hide.load(std::memory_order_relaxed);
             if (!g_show.load(std::memory_order_relaxed))
                 hide = ElAll;
@@ -336,6 +455,11 @@ namespace gtasa::hud
             const uint32_t need = el == ElOther ? ElAll : el; // 2D of unknown kind: only the whole-HUD hide takes it
             if (info.had3d && el != ElFull && el != ElNone && (hide & need) == need)
                 return GSHwAnchorHide;
+            if (info.had3d && g_second.load(std::memory_order_relaxed) && (el & (ElRadar | ElWeapon | ElHealth | ElMoney | ElWanted | ElClock)))
+            { // [sa] the second screen's: the renderer keeps it out of the picture
+                gs_hud_second::setPart(el == ElRadar ? gs_hud_second::Radar : gs_hud_second::Cluster);
+                return GSHwAnchorStretch;
+            }
             // [sa] HUD layout: with a block off its PS2 place every block's draws get their corner's anchor and their own HUD part
             // (in-game frames only: the pause menu's map and texts are never moved)
             constexpr uint16_t kParts = GSHwAnchorPartRadar | GSHwAnchorPartCluster;
@@ -349,6 +473,18 @@ namespace gtasa::hud
                 else
                     return blockAnchor(block, edges || g_edge[block].load(std::memory_order_relaxed)); // Keep 4:3 / Stretch: about the middle (the renderer's rule) and its move
             }
+            // [sa] the stats box and the help box in the corner the player chose
+            if (const uint16_t a = g_boxAnchor[StatsText].load(std::memory_order_relaxed); a != 0)
+            {
+                if (stats)
+                    return a;
+                anchor &= static_cast<uint16_t>(~GSHwAnchorPartCluster); // part 1 is the stats box's now (the blocks are at home here)
+            }
+            const uint16_t helpAnchor = g_boxAnchor[HelpText].load(std::memory_order_relaxed);
+            if (!script && helpAnchor != 0 && inHelpBox(info, x0, y0, x1, y1))
+                return helpAnchor;
+            if (!script && helpAnchor == 0 && g_helpMoved.load(std::memory_order_relaxed) && inHelpBox(info, x0, y0, x1, y1))
+                return static_cast<uint16_t>((edges ? GSHwAnchorCentre | GSHwAnchorTop : GSHwAnchorCentre) | (kHelpPart << GSHwAnchorPartShift));
             if (!edges)
                 return GSHwAnchorNone; // Keep 4:3 / Stretch: the renderer's rule for the rest
             if (!info.had3d && el != ElFull)
@@ -358,7 +494,7 @@ namespace gtasa::hud
 
         void refresh()
         {
-            const bool need = g_enabled && (g_layout.load() == 2 || g_moved.load() || gtasa::skysprites::enabled() || g_scope.load() || g_sprites.load() || g_hide.load() != 0 || !g_show.load() || g_log.load() > 0);
+            const bool need = g_enabled && (g_layout.load() == 2 || g_moved.load() || g_boxAnchor[HelpText].load() != 0 || g_boxAnchor[StatsText].load() != 0 || gtasa::skysprites::enabled() || g_scope.load() || g_sprites.load() || g_hide.load() != 0 || g_second.load() || !g_show.load() || g_log.load() > 0);
             gsHwSetHudClassifierEx(need ? &classify : nullptr);
         }
 
@@ -374,11 +510,23 @@ namespace gtasa::hud
         }
     }
 
+    void setSecondScreen(bool on)
+    {
+        g_second = on;
+        refresh();
+    }
+
     void setLayoutPreset(int preset) { g_preset = std::clamp(preset, 0, 2); }
     void setBlockCorner(int block, int corner)
     {
         if (block >= 0 && block < hudplace::kBlocks)
             g_setting[block] = std::clamp(corner, 0, 5);
+    }
+
+    void setBoxCorner(int box, int corner)
+    {
+        if (box >= 0 && box < kTextBoxes)
+            g_boxSetting[box] = std::clamp(corner, 0, 5);
     }
 
     void setCornerEdges(bool on) { g_cornerEdges = on; }
@@ -391,21 +539,34 @@ namespace gtasa::hud
 
     void frame()
     {
+        g_hostFrame.fetch_add(1, std::memory_order_relaxed);
         hudplace::Input in;
         int setting[hudplace::kBlocks];
         for (int b = 0; b < hudplace::kBlocks; ++b)
             setting[b] = g_setting[b].load(std::memory_order_relaxed);
         const int preset = g_preset.load(std::memory_order_relaxed);
-        hudplace::resolveCorners(preset, touch::active() || touch::touchPrimary(), setting, in.corner);
+        const bool touchy = touch::active() || touch::touchPrimary(), mobile = hudplace::mobilePreset(preset, touchy);
+        hudplace::resolveCorners(preset, touchy, setting, in.corner);
         if (!g_layoutOn)
             for (int b = 0; b < hudplace::kBlocks; ++b)
                 in.corner[b] = hudplace::ps2Corner(b);
         bool movedAny = false;
         for (int b = 0; b < hudplace::kBlocks; ++b)
             movedAny = movedAny || in.corner[b] != hudplace::ps2Corner(b);
+        int box[kTextBoxes];
+        for (int b = 0; b < kTextBoxes; ++b)
+        {
+            box[b] = g_layoutOn ? g_boxSetting[b].load(std::memory_order_relaxed) : 0;
+            movedAny = movedAny || box[b] != 0;
+        }
+        const bool boxEdges = g_cornerEdges.load(std::memory_order_relaxed);
         in.layout = g_layout.load(std::memory_order_relaxed);
         for (int b = 0; b < hudplace::kBlocks; ++b)
-            in.edge[b] = g_layoutOn && g_cornerEdges.load(std::memory_order_relaxed) && setting[b] != hudplace::FromLayout;
+        {
+            const bool byHand = setting[b] != hudplace::FromLayout, edgeOn = g_cornerEdges.load(std::memory_order_relaxed);
+            in.hand[b] = g_layoutOn && edgeOn && byHand;
+            in.edge[b] = g_layoutOn && (byHand ? edgeOn : mobile); // the Mobile layout is the picture's corners with every HUD position
+        }
         in.sx = g_sx.load(std::memory_order_relaxed);
         in.sy = g_sy.load(std::memory_order_relaxed);
         // the touch controls and the safe area, in the picture's 640x448 units
@@ -428,18 +589,27 @@ namespace gtasa::hud
         // only when something changed (the search is a few thousand box tests)
         static hudplace::Input last;
         static bool placed = false;
+        static int lastBox[kTextBoxes] = {};
+        static bool lastBoxEdges = false;
         auto same = [](const hudplace::Rect &a, const hudplace::Rect &b) { return a.l == b.l && a.t == b.t && a.r == b.r && a.b == b.b; };
         bool changed = !placed || in.layout != last.layout || in.sx != last.sx || in.sy != last.sy || !same(in.allowed, last.allowed) ||
-                       in.keepOut.size() != last.keepOut.size();
+                       in.keepOut.size() != last.keepOut.size() || !std::equal(box, box + kTextBoxes, lastBox) || boxEdges != lastBoxEdges;
         for (int b = 0; !changed && b < hudplace::kBlocks; ++b)
-            changed = in.corner[b] != last.corner[b] || in.edge[b] != last.edge[b];
+            changed = in.corner[b] != last.corner[b] || in.edge[b] != last.edge[b] || in.hand[b] != last.hand[b];
         for (size_t i = 0; !changed && i < in.keepOut.size(); ++i)
             changed = !same(in.keepOut[i], last.keepOut[i]);
         if (!changed)
             return;
         placed = true;
         last = in;
+        std::copy(box, box + kTextBoxes, lastBox);
+        lastBoxEdges = boxEdges;
         const hudplace::Result r = hudplace::placeHud(in);
+        for (int b = 0; b < hudplace::kBlocks; ++b)
+        {
+            g_boxes[b][0] = r.part[b].box.l, g_boxes[b][1] = r.part[b].box.t, g_boxes[b][2] = r.part[b].box.r, g_boxes[b][3] = r.part[b].box.b;
+        }
+        g_boxesMoved = r.moved;
         // the parts: 0 the radar, 2..6 the blocks (blockAnchor); 1 (the whole cluster) is not used
         for (int b = 0; b < hudplace::kBlocks; ++b)
         {
@@ -452,7 +622,39 @@ namespace gtasa::hud
             g_corner[b] = in.corner[b];
             g_edge[b] = in.edge[b] && in.layout == 0;
         }
-        if (g_moved.exchange(r.moved) != r.moved)
+        const bool helpMoved = r.moved && (r.help.dx != 0.0f || r.help.dy != 0.0f);
+        // the help box and the stats box in a corner of their own: clear of the blocks (the stats box not of the minimap, which is
+        // not drawn while it is open); the other box's usual place is not kept free: the corner asked for comes first
+        hudplace::BoxPlace boxes[kTextBoxes];
+        for (int b = 0; b < kTextBoxes; ++b)
+        {
+            if (box[b] == 0)
+                continue;
+            std::vector<hudplace::Rect> keep;
+            for (int i = 0; i < hudplace::kBlocks; ++i)
+                if (b == HelpText || i != hudplace::Radar)
+                    keep.push_back(r.part[i].box);
+            if (b == StatsText && boxes[HelpText].on()) // both by hand: not on each other
+                keep.push_back(boxes[HelpText].target);
+            boxes[b] = hudplace::placeBox(in, box[b], boxEdges || in.layout == 2, b == HelpText ? hudplace::kHelpDrawn : hudplace::kStatsDrawn, keep);
+        }
+        if (box[StatsText] == 0)
+            gsHwSetHudPart(kBoxPart[StatsText], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+        bool boxChanged = false;
+        {
+            std::lock_guard<std::mutex> lock(g_boxMutex);
+            for (int b = 0; b < kTextBoxes; ++b)
+            {
+                g_boxPlace[b] = boxes[b];
+                const uint16_t part = static_cast<uint16_t>(b == StatsText ? GSHwAnchorPartCluster : kHelpPart << GSHwAnchorPartShift);
+                const uint16_t anchor = !boxes[b].on() ? uint16_t{0} : static_cast<uint16_t>((boxes[b].layout == 2 ? cornerAnchor(box[b]) : uint16_t{GSHwAnchorCentre}) | part);
+                boxChanged = (g_boxAnchor[b].exchange(anchor) != anchor) || boxChanged;
+            }
+        }
+        if (box[HelpText] == 0)
+            gsHwSetHudPart(kHelpPart, r.help.cx, r.help.cy, helpMoved ? r.help.dx : 0.0f, helpMoved ? r.help.dy : 0.0f, 1.0f);
+        g_helpMoved = helpMoved;
+        if (g_moved.exchange(r.moved) != r.moved || boxChanged)
             refresh();
         static const char *const kNames[] = {"radar", "weapon", "bars", "clock", "money", "wanted"};
         static const char *const kCorners[] = {"-", "bl", "tr", "tl", "br", "tc"};
@@ -465,6 +667,15 @@ namespace gtasa::hud
             const hudplace::Part &p = r.part[b];
             std::snprintf(buf, sizeof buf, " %s=%s:%.1f,%.1f,%.1f,%.1f:k%.2f%s", kNames[b], kCorners[in.corner[b]], p.box.l, p.box.t, p.box.r, p.box.b, p.k,
                           p.clear ? "" : ":blocked");
+            note += buf;
+        }
+        const hudplace::Rect helpBox = boxes[HelpText].on() ? boxes[HelpText].target : r.help.box;
+        std::snprintf(buf, sizeof buf, " help=%.1f,%.1f,%.1f,%.1f", helpBox.l, helpBox.t, helpBox.r, helpBox.b);
+        note += buf;
+        if (boxes[StatsText].on())
+        {
+            const hudplace::Rect &b = boxes[StatsText].target;
+            std::snprintf(buf, sizeof buf, " stats=%.1f,%.1f,%.1f,%.1f", b.l, b.t, b.r, b.b);
             note += buf;
         }
         for (const hudplace::Rect &k : in.keepOut) // the touch controls kept clear (P units), for "hud place"
@@ -482,6 +693,14 @@ namespace gtasa::hud
         refresh();
     }
 
+    bool blockBoxes(float (&box)[6][4])
+    {
+        for (int i = 0; i < 6; ++i)
+            for (int j = 0; j < 4; ++j)
+                box[i][j] = g_boxes[i][j];
+        return g_boxesMoved;
+    }
+
     int layout() { return g_layout.load(std::memory_order_relaxed); }
     bool hudShown() { return g_show.load(std::memory_order_relaxed); }
 
@@ -491,8 +710,9 @@ namespace gtasa::hud
         refresh();
     }
 
-    void install()
+    void install(PS2Runtime &runtime)
     {
+        hudscript::install(runtime);
         g_hide = parseList(sa_env::rawValue("SA_HUD_HIDE"));
         if (const auto v = sa_env::optSet("SA_HUD_COOP"))
             g_coop = *v;
@@ -539,9 +759,19 @@ namespace gtasa::hud
                 g_radarGang = std::atoi(arg) != 0;
                 return reply("ok");
             }
+            if (!std::strcmp(verb, "radarflying")) // hud radarflying 0|1: the horizon and the height mark move with the minimap (A/B)
+            {
+                g_radarFlying = std::atoi(arg) != 0;
+                return reply("ok");
+            }
             if (!std::strcmp(verb, "corneredges")) // hud corneredges 0|1: corners chosen by hand at the picture's edges in Keep 4:3 (A/B)
             {
                 g_cornerEdges = std::atoi(arg) != 0;
+                return reply("ok");
+            }
+            if (!std::strcmp(verb, "script")) // hud script 0|1: the script's texts, sprites and counters each in one piece (A/B)
+            {
+                hudscript::keepWhole(std::atoi(arg) != 0);
                 return reply("ok");
             }
             if (!std::strcmp(verb, "place")) // hud place: where the minimap and the top-right block are (640x448 units of the picture)

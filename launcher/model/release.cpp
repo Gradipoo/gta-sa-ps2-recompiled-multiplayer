@@ -1,6 +1,7 @@
 // See release.h. The same lists are in cmake/check_bundle.cmake.
 #include "release.h"
 
+#include "core/game.h"
 #include "core/text.h"
 #include "system.h"
 
@@ -66,8 +67,10 @@ namespace launcher
             if (core::endsWith(name, e))
                 return true;
         // the built game itself (it is the recompiled code)
-        if ((name == "sa" || name == "sa.exe") && parts.size() >= 2 && parts[parts.size() - 2] == "build")
-            return true;
+        if (std::find(parts.begin(), parts.end() - 1, "build") != parts.end() - 1)
+            for (const core::Title &t : core::kTitles)
+                if (name == t.program || name == std::string(t.program) + ".exe")
+                    return true;
         return false;
     }
 

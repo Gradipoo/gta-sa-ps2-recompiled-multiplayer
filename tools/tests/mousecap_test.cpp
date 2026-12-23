@@ -1,9 +1,9 @@
-// MOUSESTUCK: the mouse capture state machine (src/game/sa_mousecap.h), headless. Built and run by tools/mousecap_check.py.
-#include "game/sa_mousecap.h"
+// MOUSESTUCK: the mouse capture state machine (src/core/input/mouse_capture.h), headless. Built and run by tools/mousecap_check.py.
+#include "core/input/mouse_capture.h"
 
 #include <cstdio>
 
-using namespace gtasa::mousecap;
+using namespace core::mousecap;
 
 namespace
 {

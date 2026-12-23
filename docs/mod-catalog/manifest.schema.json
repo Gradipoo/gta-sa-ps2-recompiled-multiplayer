@@ -39,7 +39,7 @@
     },
     "game_api": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "The game.api version the scripts need (docs/MODS.md); '0.0' when there is no script." },
     "game_build": { "type": "string", "description": "The build the author tried it on (a release tag or commit id)." },
-    "permissions": { "type": "array", "items": { "enum": ["cleo_globals", "native_any"] }, "description": "Permissions the mod asks for; the player still sees the Allow step." },
+    "permissions": { "type": "array", "items": { "enum": ["cleo_globals", "native_any"] }, "description": "Not used any more (scripts run without asking); kept so older manifests stay valid." },
     "requires": { "type": "array", "items": { "type": "string" }, "description": "Catalog ids of mods it needs." },
     "conflicts": { "type": "array", "items": { "type": "string" } },
     "readme": { "type": "string", "pattern": "^https://", "description": "Link to the README that describes the mod." },

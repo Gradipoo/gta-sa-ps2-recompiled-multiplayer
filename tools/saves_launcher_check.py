@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import launcher_hits as lh  # noqa: E402
@@ -65,6 +66,12 @@ def main():
         after = run(work, "after", "", None, 2.5)
         check(lh.find_hit(after, "Export") is not None, "the save's row has Export")
         check(lh.find_hit(after, "Export as a memory card image (.ps2)") is not None, "... and the page has Export as a memory card image")
+        # a compressed .zip of a save: the launcher of every system unpacks it (built without zlib, it refuses)
+        zipped = os.path.join(work, "saves.zip")
+        with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("2  Home Invasion.b", bytes(save[:9] + b"Home Invasion\0\0\0" + save[25:]))
+        run(work, "import_zip", lh.tap(*lh.center(lh.find_hit(after, "Import a PS2 or PC save")), 1.5, hover=True), zipped, 5.0)
+        check(os.path.isfile(os.path.join(card, "2  Home Invasion.b")), "a compressed .zip of a save is imported")
         out = os.path.join(work, "out")
         os.makedirs(out)
         opened = run(work, "formats", lh.tap(*lh.center(lh.find_hit(after, "Export")), 1.5, hover=True), out, 2.8)
@@ -80,6 +87,22 @@ def main():
             run(work, "card", lh.tap(*lh.center(card_btn), 1.5, hover=True), out, 5.0)
             made = [n for n in os.listdir(out) if n.endswith(".ps2")]
             check(len(made) == 1 and os.path.getsize(os.path.join(out, made[0])) == 8388608, "the card image button wrote an 8 MB .ps2: %r" % made)
+        # the quick saves and autosaves: listed with what they are, taken out, deleted after a question
+        folder = os.path.join(work, "data", "mc0", "quicksaves")
+        os.makedirs(folder)
+        save[-4:] = sum(save[:-4]).to_bytes(4, "little")
+        auto = os.path.join(folder, "auto-20261215-120000.sav")
+        with open(auto, "wb") as f:
+            f.write(bytes(save) + b"\nSA-QUICKSAVE 1\nkind=auto\ntime=1765800000\ntitle=Into the Country\nplace=Ganton\n")
+        shown = run(work, "quick", "", None, 2.5)
+        delete = lh.find_hit(shown, "Delete")
+        check(delete is not None, "the autosave's row has Delete")
+        if delete is not None:
+            asked = run(work, "quick_ask", lh.tap(*lh.center(delete), 1.5, hover=True), None, 2.8)
+            check(os.path.isfile(auto) and lh.find_hit(asked, "Cancel") is not None, "Delete asks first")
+            yes = lh.find_all(asked, "Delete")
+            run(work, "quick_delete", lh.join(lh.tap(*lh.center(delete), 1.5, hover=True), lh.tap(*lh.center(yes[-1]), 3.0, hover=True)), None, 4.5)
+            check(not os.path.exists(auto), "... and the answer Delete deletes it")
     finally:
         if not os.environ.get("KEEP"):
             shutil.rmtree(work, ignore_errors=True)

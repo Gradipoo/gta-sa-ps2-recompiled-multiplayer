@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Builds the Android app (docs/ANDROID.md): the native libraries with the NDK, then the APK with Gradle; and the game
-pack, the code recompiled from your own disc, which the app loads at start.
+pack, the code recompiled from your own disc, which the app loads at start. One app project (android/app) for every game:
+`--game bully` builds Bully's and `--game stories` GTA Stories' (names and features: "phone" in tools/games/<game>.json), in
+build/<game>/android; Stories has a pack for each city (`--title vcs` or `lcs`). The names below are San Andreas'.
 
     python3 tools/android.py build                  the app: libmain.so (SDL3, the runtime, renderer, controls - no
                                                     code from any disc) + libsmoke.so + libsa_launcher.so (the shared
@@ -37,6 +39,8 @@ pack, the code recompiled from your own disc, which the app loads at start.
                                                     (DeviceCheckTest: fake GPUs, drivers and extension lists)
     python3 tools/android.py mods-check             picking a mod on this computer: the shared installer's test
                                                     (tools/mod_install_check.py) and ModImportCheck on the JVM
+    python3 tools/android.py storage-check          moving the mods to an SD card and back, stopped at every step (StorageMoveCheck
+                                                    on the JVM; --to FOLDER: the card, on a FAT image for example)
     python3 tools/android.py launcher-check         the launcher's Android library compiled for arm64 with the NDK (no
                                                     APK, no game): libsa_launcher.so
     python3 tools/android.py touch-check            the on-screen controls' desktop test (tools/touch_check.py: the shared
@@ -60,6 +64,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -68,6 +73,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import progress  # noqa: E402  the launcher's @sa progress lines (event / stage / die)
+import games  # noqa: E402
+GAME = games.of_script()  # --game / RECOMP_GAME: its description, its own tools and folders
 import sa_paths  # noqa: E402  the data home's android/ (tools/sa_paths.py); build/android in a source folder set up before it
 import android_env  # noqa: E402  the JDK / SDK found or installed locally (tools/android_env.py)
 
@@ -76,14 +83,17 @@ OUT = sa_paths.PATHS["android"]
 import android_pins as pins  # noqa: E402  every version / commit / hash the build depends on, in one place
 import android_keys  # noqa: E402  the release key: made, found, backed up (tools/android_keys.py)
 import android_deps  # noqa: E402  the pinned source dependencies (fetched at their commits, or taken from a prefetched folder)
+import device_pack  # noqa: E402  the .sapack writer, and the -march every native library and pack is built for (DEFAULT_MARCH)
+import pack_content  # noqa: E402  the content and layout ids of a pack (the same code makes the app's and the pack's)
+import table_layout  # noqa: E402  where the recompiled code has the game's tables: the numbers the host code is compiled with
+DEFAULT_MARCH = device_pack.DEFAULT_MARCH
 NDK_VERSION = pins.NDK_VERSION
 CMAKE_VERSION = pins.CMAKE_VERSION
 ADRENOTOOLS_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
 API_LEVEL = pins.MIN_SDK  # the native libraries are built for the lowest Android the APK installs on
-PACK_LIBRARY = "libsa_game.so"  # src/android/pack_abi.h kLibraryName
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app_ids import ANDROID_APP_ID as APP_ID, APK_DEBUG as APK_NAME, APK_RELEASE, AAB_RELEASE, PACK_NAME  # noqa: E402
+import app_ids  # noqa: E402  the game's names and what its app has
+from app_ids import ANDROID_APP_ID as APP_ID, APK_DEBUG as APK_NAME, APK_RELEASE, AAB_RELEASE, PACK_NAME, PACK_LIBRARY  # noqa: E402
+MOVED_TABLES = app_ids.has("moved_tables")  # the converter moves the game's tables: the app is compiled with their addresses
 DEFAULT_KEYSTORE = android_keys.default_keystore()
 ALLOW_DEBUG_KEY = False  # --allow-debug-key: a release build without a release key signs with the debug key (try-out)
 
@@ -177,10 +187,39 @@ def freetype_sources():
         dep_error(e)
 
 
-def launcher_library(t, abi, tree=None):
+def app_pack_ids(runtime_tree, abi):
+    """(content id, layout) the app holds a pack to: the content id of this source for the runtime's code generation flags
+    (the command the phone's kit takes them from, device_pack.make_kit), and the table layout this app was really compiled
+    with (that command's SA_*_BASE ... definitions; native() has checked them against tools/table_layout.py; "" for a game whose tables
+    stay where the disc has them)."""
+    with open(os.path.join(runtime_tree, "compile_commands.json"), encoding="utf-8") as f:
+        command = next(c["command"] for c in json.load(f) if c["file"].endswith("/src/android/pack_loader.cpp"))
+    return game_content(abi, command), pack_content.layout_from_flags(shlex.split(command)) if MOVED_TABLES else ""
+
+
+def game_content(abi, command, title_only=""):
+    """The content id (tools/pack_content.py) for the flags of a compile command. For an app with several titles "<title>=<id>,...", or the
+    id of `title_only`."""
+    import recompile
+    flags = device_pack.codegen_flags(command)
+    if title_only or not app_ids.TITLES:
+        return device_pack.content_of(GAME, recompile, abi, flags, title_only)
+    return ",".join("%s=%s" % (title, device_pack.content_of(GAME, recompile, abi, flags, title)) for title in app_ids.TITLES)
+
+
+def pack_revisions():
+    """(the oldest pack that works, the pack every player should have, what a pack made now carries): tools/pack_content.py for San
+    Andreas; another game's recompile.py says its own."""
+    import recompile
+    own = (pack_content.MIN_REVISION, pack_content.PACK_REVISION) if GAME["id"] == pack_content.GAME else (0, 0)
+    return own + (device_pack.revision_of(GAME, recompile),)
+
+
+def launcher_library(t, abi, tree=None, content="", layout=""):
     """libsa_launcher.so: the shared C++ launcher (launcher/, LAUNCHER_BACKEND=sdl3, the phone set, the bundled font, the
     Vulkan renderer on the activity's ANativeWindow) in a CMake tree of its own - small, so a change to the game does not
-    rebuild it. `abi`: the pack interface id of the runtime it goes with (the launcher refuses a pack made for another).
+    rebuild it. `abi`: the pack interface id of the runtime it goes with (the launcher refuses a pack made for another);
+    `content` / `layout`: pack_content.py's ids (another content id only says "a newer pack is available").
     Returns the unstripped library."""
     import toolchain as tc
     tree = tree or os.path.join(OUT, "cxx-launcher" + os.environ.get("SA_ANDROID_TREE", ""))
@@ -195,7 +234,9 @@ def launcher_library(t, abi, tree=None):
         "FETCHCONTENT_SOURCE_DIR_SDL3": sdl_sources(),  # the same SDL as the game's (and its Java activity)
         "SA_FREETYPE_DIR": freetype_sources(),
         "SA_PACK_ABI_VALUE": abi,
-        "SA_PACK_COMMIT_VALUE": tc.source_version().get("commit") or "",  # the pack's pack.json names the same commit
+        "SA_PACK_CONTENT_VALUE": content, "SA_PACK_LAYOUT_VALUE": layout,
+        "SA_PACK_MIN_REVISION_VALUE": str(pack_revisions()[0]), "SA_PACK_REVISION_VALUE": str(pack_revisions()[1]),
+        "LAUNCHER_GAME": GAME["id"],
         "Python3_EXECUTABLE": sys.executable,
     }
     os.makedirs(tree, exist_ok=True)
@@ -207,18 +248,33 @@ def launcher_library(t, abi, tree=None):
 
 
 def generated_dir(arg):
-    for d in ([arg] if arg else [os.path.join(sa_paths.PATHS["generated"], "ee"), os.path.join(ROOT, "generated-sa", "ee"), os.path.join(ROOT, "generated", "ee")]):
+    for d in [arg] if arg else generated_places():
         if d and os.path.isfile(os.path.join(d, "ee", "register_functions.cpp")):
             d = os.path.join(d, "ee")  # the folder recompile.py wrote, given instead of its ee/
         if d and os.path.isfile(os.path.join(d, "register_functions.cpp")):
             return os.path.abspath(d)
     if arg:
         die("no recompiled code in " + arg + " (register_functions.cpp)", "no_generated_code")
-    die("no recompiled code (generated-sa/ee): python3 tools/build.py --recompile <your iso> first, or "
-        "tools/android.py pack --recompile-if-needed <your iso>", "no_generated_code")
+    die("no recompiled code (generated-%s/ee): %s" % (app_ids.PACK_GAME, games.android_command("pack --recompile-if-needed <your iso>")), "no_generated_code")
 
 
-def cmake_defines(t, generated, extra=None):
+def generated_places():
+    """The folders the game's recompiled code (its ee/) can be in."""
+    return [os.path.join(p, "ee") for p in ([] if app_ids.TITLES else [sa_paths.PATHS["generated"]]) + [ os.path.join(ROOT, "generated-" + app_ids.PACK_GAME)]
+            + ([os.path.join(ROOT, "generated")] if GAME["tools"] == "tools" else [])]
+
+
+def layout_or_die(fn, *args):
+    """tools/table_layout.py's `fn`; a build whose host code and recompiled code disagree stops here."""
+    try:
+        return fn(*args)
+    except table_layout.LayoutError as e:
+        die(str(e), "table_layout")
+
+
+def cmake_defines(t, generated, extra=None, tree="", tables=None, layout=MOVED_TABLES):
+    """`layout`: False for a game whose tables stay where the disc has them (no numbers to compile in). `tables`: the generated-sa folder whose table addresses the host code is compiled with; None: the standard ones, which
+    every game pack has (the shareable app). `tree`'s cached values are corrected."""
     sdl = sdl_sources()
     defines = {
         "CMAKE_TOOLCHAIN_FILE": os.path.join(t["ndk"], "build", "cmake", "android.toolchain.cmake"),
@@ -229,7 +285,7 @@ def cmake_defines(t, generated, extra=None):
         "CMAKE_BUILD_TYPE": "Release",  # the game is unplayable without optimisation
         # SA_ANDROID_LTO / _ARCH / _OPT / _FLAGS: compiler choices for measurements (docs/ANDROID.md "Speed on phones")
         "PS2X_LTO": os.environ.get("SA_ANDROID_LTO", "OFF"),
-        "SA_ANDROID_ARCH": os.environ.get("SA_ANDROID_ARCH", "armv8.2-a"),
+        "SA_ANDROID_ARCH": os.environ.get("SA_ANDROID_ARCH", DEFAULT_MARCH),
         "SA_ANDROID_OPT": os.environ.get("SA_ANDROID_OPT", "2"),
         "SA_ANDROID_FLAGS": os.environ.get("SA_ANDROID_FLAGS", ""),
         "PS2X_CPU": "ARM64",
@@ -237,6 +293,7 @@ def cmake_defines(t, generated, extra=None):
         # Lossless Scaling frame generation is built in (the player brings the Lossless.dll, docs/ANDROID.md "Frame generation
         # (LSFG)"; nothing runs without it). SA_ANDROID_LSFG=0: left out
         "SA_LSFG": "OFF" if os.environ.get("SA_ANDROID_LSFG", "1") == "0" else "ON",
+        "SA_GAME": GAME["id"],
         "SA_GENERATED_DIR": generated,
         "SA_GLSLANG": t["glslang"],
         "FETCHCONTENT_SOURCE_DIR_SDL3": sdl,
@@ -246,17 +303,24 @@ def cmake_defines(t, generated, extra=None):
     adreno = adrenotools_sources()
     if adreno:
         defines["SA_ADRENOTOOLS_DIR"] = adreno
-    # imgui, zlib and sse2neon at their pinned commits (a build never fetches a moving tag)
+    # imgui, zlib, sse2neon, rcheevos and libchdr at their pinned commits (a build never fetches a moving tag)
     try:
-        for name in ("imgui", "zlib", "sse2neon"):
+        for name in ("imgui", "zlib", "sse2neon", "rcheevos", "libchdr"):
             defines["FETCHCONTENT_SOURCE_DIR_" + name.upper()] = android_deps.source(name)
     except android_deps.DepError as e:
         dep_error(e)
+    if layout:
+        defines.update(layout_or_die(table_layout.cmake_table_defines, tree, tables))
+    defines.update(app_ids.PHONE.get("cmake", {}))
+    if app_ids.TITLES:
+        defines[app_ids.PHONE["titles"]["setting"]] = app_ids.TITLE
     defines.update(extra or {})
     return defines
 
 
 def configure(t, tree, defines, log=None):
+    import source_times
+    source_times.date_files()  # an updated source: only what changed is compiled
     cmd = [t["cmake"], "-S", ROOT, "-B", tree, "-G", "Ninja"] + ["-D%s=%s" % (k, v.replace(os.sep, "/")) for k, v in defines.items()]
     if log is None:
         run(cmd)
@@ -292,11 +356,17 @@ def native(t, generated, mode):
     extra = {"SA_ANDROID_PERSONAL": "ON" if mode == "personal" else "OFF"}
     # the runtime never sees generated code: an empty folder in its place
     gen = generated if mode == "personal" else os.path.join(OUT, "no-generated")
-    defines = cmake_defines(t, gen, extra)
+    tables = os.path.dirname(generated) if mode == "personal" else None  # the game inside: its own code's numbers
+    defines = cmake_defines(t, gen, extra, tree, tables)
+    if tables and MOVED_TABLES:
+        import fast_functions
+        fast_functions.make_fast(tables)
     configure(t, tree, defines)
+    if MOVED_TABLES and (mode == "runtime" or (tables and table_layout.generated_layout(tables))):
+        layout_or_die(table_layout.require_tree, tree, table_layout.generated_layout(tables) if tables else layout_or_die(table_layout.app_layout))
     adreno = "SA_ADRENOTOOLS_DIR" in defines
     # the device check's probe (its own process) and, with libadrenotools, its hook libraries: in every APK
-    targets = (["smoke"] if mode == "smoke" else ["ps2EntryRunner", "smoke"]) + ["saprobe"]
+    targets = (["smoke"] if mode == "smoke" else ["ps2EntryRunner", "smoke"]) + ["saprobe"] + (["sa_buildmalloc"] if app_ids.has("phone_build") else [])
     if adreno:
         targets += [h[3:-3] for h in ADRENOTOOLS_HOOKS]
     ninja(t, tree, targets)
@@ -310,7 +380,9 @@ def native(t, generated, mode):
             os.remove(os.path.join(libs, h))
     abi = pack_abi(tree) if mode == "runtime" else ""
     built = {"libsmoke.so": os.path.join(tree, "libsmoke.so"), "libsaprobe.so": os.path.join(tree, "libsaprobe.so"),
-             "libsa_launcher.so": launcher_library(t, abi)}  # the app's front door: the shared launcher, hosted by LauncherActivity
+             "libsa_launcher.so": launcher_library(t, abi, None, *(app_pack_ids(tree, abi) if mode == "runtime" else ("", "")))}  # the app's front door: the shared launcher, hosted by LauncherActivity
+    if "sa_buildmalloc" in targets:
+        built["libsa_buildmalloc.so"] = os.path.join(tree, "libsa_buildmalloc.so")
     if adreno:
         for h in ADRENOTOOLS_HOOKS:
             built[h] = os.path.join(tree, "adrenotools", "src", "hook", h)
@@ -326,26 +398,27 @@ def native(t, generated, mode):
     android_phonebuild.apk_notices(t["ndk"], OUT)
     if mode == "runtime":
         check_runtime(os.path.join(libs, "libmain.so"), generated_dir_or_none())
+    if mode == "runtime" and app_ids.has("phone_build"):
         android_phonebuild.make(t, OUT, tree, API_LEVEL, run, ninja)  # building the pack on the phone itself
     else:
         android_phonebuild.clear(OUT)
 
 
 def generated_dir_or_none():
-    for d in (os.path.join(sa_paths.PATHS["generated"], "ee"), os.path.join(ROOT, "generated-sa", "ee"), os.path.join(ROOT, "generated", "ee")):
+    for d in generated_places():
         if os.path.isfile(os.path.join(d, "register_functions.cpp")):
             return d
     return None
 
 
 def check_runtime(lib, generated):
-    """The app's libmain.so must hold no recompiled code: none of the generated functions' names (fn_XXXXXXXX_...) and
+    """The app's libmain.so must hold no recompiled code: none of the generated functions' names (fn_XXXXXXXX_..., FUN_XXXXXXXX_...) and
     none of the generated table's symbols. Stops the build if it finds one."""
     with open(lib, "rb") as f:
         data = f.read()
     bad = [s for s in (b"g_ps2RecompiledFunctionTable[", b"saOverlayLookup_", b"vu1c_p0_", b"GeneratedFunctionTableInitializer")
            if s in data]
-    if re.search(rb"fn_[0-9A-F]{8}_0x[0-9a-f]+", data):
+    if re.search(rb"(fn|FUN)_[0-9A-Fa-f]{8}_0x[0-9a-f]+", data):
         bad.append(b"fn_XXXXXXXX_0x...")
     if bad:
         die("libmain.so contains generated code (%s): the runtime must not" % ", ".join(b.decode() for b in bad))
@@ -366,7 +439,7 @@ def keygen(path):
     if not keytool:
         die("keytool not found: install a JDK 17+ (it is part of it)")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    alias = os.environ.get("SA_KEY_ALIAS", "sarecomp")
+    alias = os.environ.get(app_ids.KEY_ENV[2], app_ids.KEY_ALIAS)
     print("[android] keytool asks for a password (and for a name for the certificate: any value will do).")
     r = subprocess.run([keytool, "-genkeypair", "-v", "-keystore", path, "-alias", alias, "-keyalg", "RSA", "-keysize", "4096",
                         "-validity", "10000"])
@@ -377,16 +450,19 @@ def keygen(path):
     except OSError:
         pass
     print("\nKey written: %s\nBack it up and keep it private. Then, in the shell you build in:\n"
-          "  export SA_KEYSTORE=%s\n  export SA_KEY_ALIAS=%s\n  export SA_KEYSTORE_PASS=<the password you chose>\n"
-          "and: python3 tools/android.py build --release" % (path, path, alias))
+          "  export %s=%s\n  export %s=%s\n  export %s=<the password you chose>\n"
+          "and: %s" % (path, app_ids.KEY_ENV[0], path, app_ids.KEY_ENV[2], alias, app_ids.KEY_ENV[1], games.android_command("build --release")))
 
 
 def apk(t, release=False, aab=False):
     if release:
         os.environ["SA_NEUTRAL_ICON"] = "1"  # tools/make_icon.py: a release carries nothing from the disc
-    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
-    run([sys.executable, os.path.join(ROOT, "launcher", "make_icon.py"), "--android", os.path.join(OUT, "res")])
-    run([sys.executable, os.path.join(ROOT, "tools", "android_icon.py"), os.path.join(OUT, "res")])
+    art = app_ids.PHONE.get("icon_art")  # the script that draws the game's icon; without one the launcher's, or the picture on the player's own disc
+    if not art:
+        subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
+    art = ["--art", os.path.join(ROOT, *art.split("/"))] if art else []
+    run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "launcher", "make_icon.py"), "--android", os.path.join(OUT, "res")] + art)
+    run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "tools", "android_icon.py"), os.path.join(OUT, "res")] + art)
     key_env = {}
     if release:
         try:
@@ -416,7 +492,7 @@ def apk(t, release=False, aab=False):
     tasks = ["assembleRelease"] + (["bundleRelease"] if aab else []) if release else ["assembleDebug"]
     run([gradlew, "-p", os.path.join(ROOT, "android"), "--no-daemon"] + (["--offline"] if android_deps.offline() else []) + tasks +
         ["-PsaMinSdk=%d" % pins.MIN_SDK, "-PsaCompileSdk=%d" % pins.COMPILE_SDK, "-PsaBuildTools=" + pins.BUILD_TOOLS,
-         "-PsaSdlDir=" + sdl.replace(os.sep, "/"), "-PsaOutDir=" + OUT.replace(os.sep, "/"), "-PsaAppId=" + APP_ID,
+         "-PsaSdlDir=" + sdl.replace(os.sep, "/"), "-PsaOutDir=" + OUT.replace(os.sep, "/"), "-PrecompGame=" + GAME["id"], "-PsaAppId=" + APP_ID,
          "-PsaPackAbi=" + info.get("abi", ""), "-PsaMode=" + info.get("mode", "runtime"),
          "-PsaAdrenotools=" + ("true" if info.get("adrenotools") else "false")], env=env)
     kind = "release" if release else "debug"
@@ -425,6 +501,8 @@ def apk(t, release=False, aab=False):
     os.makedirs(dst_dir, exist_ok=True)
     dst = os.path.join(dst_dir, APK_RELEASE if release else APK_NAME)
     shutil.copyfile(src, dst)
+    import freshness  # what the app was built from (tools/release_check.py compares it with the tree)
+    freshness.record_stamp(dst + ".build_info.json", "apk", ROOT, freshness.apk_inputs(GAME), {"release": bool(release), "version": GAME.version()})
     print("APK: %s (%.1f MB)" % (dst, os.path.getsize(dst) / 1e6))
     if release:
         import android_phonebuild
@@ -438,61 +516,82 @@ def apk(t, release=False, aab=False):
 # ---- the game pack ------------------------------------------------------------------------------------------------
 
 def elf_sha1(iso):
-    """sha1 of SLUS_209.46: from the disc when there is one, else the copy recompile.py extracted (build/elf)."""
+    """sha1 of the disc's executable: from the disc when there is one, else the copy recompile.py extracted (build/elf)."""
+    import importlib
     import recompile
     import sa_disc
-    known = sa_disc.KNOWN_GAMES["sa"]["sha1"]
+    disc = importlib.import_module(GAME["disc_module"])  # another game's module tells sa_disc which executable it needs
+    title = app_ids.TITLE
+    known = (disc if title else sa_disc).KNOWN_GAMES[app_ids.PACK_GAME]
+    elf = os.path.join(recompile.tc.BUILD, "elf", recompile.ELF_NAMES[title]) if title else recompile.ELF
     if iso:
-        r = sa_disc.check(iso)
+        r = disc.check(iso, (title,)) if title else disc.check(iso)
         if not r.get("ok"):
             die("%s: %s" % (os.path.basename(iso), r.get("message")), "wrong_disc")
         sha1 = r["sha1"]
-    elif os.path.isfile(recompile.ELF):
-        with open(recompile.ELF, "rb") as f:
+    elif os.path.isfile(elf):
+        with open(elf, "rb") as f:
             sha1 = hashlib.sha1(f.read()).hexdigest()
     else:
         die("the disc is needed to make the pack (its executable's checksum goes into it): pass your .iso", "no_disc")
-    if sha1 != known:
-        die("the executable is not GTA: San Andreas (USA, v1.03): sha1 %s" % sha1, "wrong_disc")
+    if sha1 != known["sha1"]:
+        die("the executable is not %s's: sha1 %s" % (known["title"], sha1), "wrong_disc")
     return sha1
 
 
+def pack_entry_command(tree):
+    """The compile command of the pack's own entry file in the pack's CMake tree (its flags are the pack's)."""
+    with open(os.path.join(tree, "compile_commands.json"), encoding="utf-8") as f:
+        return next(c["command"] for c in json.load(f) if c["file"].endswith("/pack_entry.cpp"))
+
+
 def pack(t, generated_arg, recompile_iso, iso, out, allow_stale=False):
-    import device_pack
     import recompile
     import toolchain as tc
     started = time.time()
-    root = recompile.generated_root("sa", generated_arg)
+    game = app_ids.PACK_GAME
+    own = GAME["tools"] != "tools" and not app_ids.TITLES  # its recompile.py has one place for the code, and no options about it
+    root = os.path.abspath(generated_arg) if own and generated_arg else recompile.generated_root(game, generated_arg)
     if iso:
         iso = tc.find_iso(iso)
     if recompile_iso is not None:
         iso = iso or tc.find_iso(recompile_iso or None)
-        why = recompile.why_recompile("sa", root)
+        why = recompile.why_recompile(game, root)
         if why:
             stage("recompile", "Recompiling the game from your disc (%s)" % why)
-            recompile.recompile(iso, tc.build_env(), False, game="sa", out_dir=root)
+            recompile.recompile(iso, tc.build_env(), False, **({} if own else {"game": game, "out_dir": root}))
     else:
-        why = recompile.why_recompile("sa", root)
+        why = recompile.why_recompile(game, root)
         if why == "no generated code yet":
-            die("no recompiled code yet: recompile from your disc first (tools/android.py pack --recompile-if-needed "
-                "<your iso>, or the launcher's build)", "no_generated_code")
+            die("no recompiled code yet: recompile from your disc first (%s, or the launcher's build)"
+                % games.android_command("pack --recompile-if-needed <your iso>"), "no_generated_code")
         if why and not allow_stale:
             die("the recompiled code is out of date (%s): a pack made from it would not match this source. Recompile first: "
-                "tools/android.py pack --recompile-if-needed <your iso> (--allow-stale packs it anyway, for tests)" % why, "stale_generated")
+                "%s (--allow-stale packs it anyway, for tests)" % (why, games.android_command("pack --recompile-if-needed <your iso>")), "stale_generated")
         if why:
             print("[android] WARNING: packing out-of-date recompiled code (%s), as asked (--allow-stale)" % why)
     generated = generated_dir(os.path.join(root, "ee"))
+    wrong = MOVED_TABLES and table_layout.differences(table_layout.generated_layout(root), layout_or_die(table_layout.standard_layout))
+    if wrong:  # SA_RELOCATE_IDS=0, SA_ID_EXTRA=... or another source: no app could run this pack
+        die("the recompiled code has the game's tables at other addresses than the app (%s%s): recompile without SA_RELOCATE_* / "
+            "SA_*_EXTRA / SA_*_WIDE settings: tools/android.py pack --recompile-if-needed <your iso>"
+            % ("; ".join(wrong[:3]), " ..." if len(wrong) > 3 else ""), "table_layout")
     stage("check", "Checking the disc's executable")
     sha1 = elf_sha1(iso)
     src = tc.source_version()
     source = (src.get("version") or "dev") + (" (%s)" % src["commit"][:10] if src.get("commit") else "")
 
     stage("configure", "Setting up the Android build of the pack")
-    tree = os.path.join(OUT, "cxx-pack" + os.environ.get("SA_ANDROID_TREE", ""))  # SA_ANDROID_TREE: a variant's own tree
+    tree = os.path.join(OUT, "cxx-pack" + ("-" + app_ids.TITLE if app_ids.TITLE else "") + os.environ.get("SA_ANDROID_TREE", ""))  # SA_ANDROID_TREE: a variant's own tree
     os.makedirs(tree, exist_ok=True)
+    if MOVED_TABLES:
+        import fast_functions
+        fast_functions.make_fast(os.path.dirname(generated))
     configure(t, tree, cmake_defines(t, generated, {"SA_ANDROID_PERSONAL": "OFF", "SA_PACK_ELF_SHA1": sha1,
-                                                    "SA_PACK_SOURCE": source}),
+                                                    "SA_PACK_SOURCE": source}, tree),
               log=os.path.join(OUT, "pack_configure.log"))
+    if MOVED_TABLES:
+        layout_or_die(table_layout.require_tree, tree)
     stage("compile", "Compiling the game for Android (arm64)")
     ninja(t, tree, ["ps2GameLibrary"], log=os.path.join(OUT, "pack_build.log"))
 
@@ -502,19 +601,25 @@ def pack(t, generated_arg, recompile_iso, iso, out, allow_stale=False):
     run([t["strip"], "--strip-unneeded", "-o", lib, os.path.join(tree, "third_party", "PS2Recomp", "ps2xRuntime", PACK_LIBRARY)])
     stamp = recompile.read_stamp(root) or {}
     out = os.path.abspath(out or os.path.join(OUT, "out", PACK_NAME))
-    info = device_pack.write_pack(lib, out, {  # the one writer of a .sapack (the on-phone build's too)
+    info = device_pack.write_pack(lib, out, {  # the one writer of a pack (the on-phone build's too)
+        "game": game,
         "abi": pack_abi(tree), "elf_sha1": sha1, "source": source,
         "commit": src.get("commit") or "", "version": src.get("version") or "",  # the app's versionName is VERSION (+ -debug)
-        "generated_inputs": stamp.get("inputs", "")})
+        "arch": device_pack.arch_name(os.environ.get("SA_ANDROID_ARCH", DEFAULT_MARCH)),  # what an ARMv8.0 phone must know
+        "generated_inputs": stamp.get("inputs", ""),
+        # what the pack's code is made of (pack_content.py), from the flags this pack was compiled with, and where its tables sit
+        "content": game_content(pack_abi(tree), pack_entry_command(tree), app_ids.TITLE),
+        "content_rev": pack_revisions()[2],
+        "layout": pack_content.layout_from_json(os.path.join(root, "relocate_tables.json"))})
     shutil.rmtree(os.path.dirname(lib), ignore_errors=True)
     print("Pack: %s (%.1f MB; the library %.1f MB), interface %s, %s" % (out, os.path.getsize(out) / 1e6, info["size"] / 1e6,
                                                                        info["abi"], tc._duration(time.time() - started)))
     print("It holds code recompiled from your own disc: for your own phone only, never share it. Copy it to the phone "
-          "and import it in the app (Disc > Import game pack), or: python3 tools/android.py push-pack")
+          "and import it in the app (Disc > Import game pack), or: " + games.android_command("push-pack"))
     event(result="ok", path=out.replace(os.sep, "/"), size=os.path.getsize(out), abi=info["abi"])
 
 
-def jvm_check(sources, tests, main_class):
+def jvm_check(sources, tests, main_class, *args):
     """Plain-Java app classes and their check compiled and run with the JDK (no Android, no Gradle): exits non-zero on
     a failure"""
     import tempfile
@@ -528,7 +633,7 @@ def jvm_check(sources, tests, main_class):
     with tempfile.TemporaryDirectory() as out:
         run([javac, "-d", out] + [os.path.join(src, "main", "java", pkg, f) for f in sources]
             + [os.path.join(src, "test", "java", pkg, f) for f in tests])
-        code = subprocess.call([java, "-cp", out, "io.github.batinium.sarecomp." + main_class])
+        code = subprocess.call([java, "-cp", out, "io.github.batinium.sarecomp." + main_class] + list(args))
     if code:
         sys.exit(code)
 
@@ -549,6 +654,7 @@ def device_check():
     GameStart's rules (the environment Play may hand over, when the game's process counts as running)"""
     jvm_check(["DeviceCheck.java", "DeviceReport.java", "LaunchGuard.java"], ["DeviceCheckTest.java"], "DeviceCheckTest")
     jvm_check(["GameStart.java"], ["GameStartCheck.java"], "GameStartCheck")  # what Play hands the game, and when it runs
+    jvm_check(["ProcessTree.java"], ["ProcessTreeCheck.java"], "ProcessTreeCheck")  # what the pack build stops with itself
     jvm_check(["GpuDriverZip.java", "FlatJson.java"], ["GpuDriverZipCheck.java"], "GpuDriverZipCheck")  # a custom driver package's import
 
 
@@ -561,6 +667,12 @@ def mods_check():
     jvm_check(["ModImport.java"], ["ModImportCheck.java"], "ModImportCheck")
 
 
+def storage_check(card=None):
+    """Moving the mods to an SD card and back (StorageMove.java), stopped at every step, on this computer's JVM; `card`: a folder on
+    another disk (a FAT image) to be the card"""
+    jvm_check(["FileTree.java", "StorageMove.java"], ["StorageMoveCheck.java"], "StorageMoveCheck", *([card] if card else []))
+
+
 def launcher_check():
     """The launcher's Android library built for arm64 with the NDK, in a scratch tree (build/android/cxx-launcher-check):
     compiles and links libsa_launcher.so with SDL3, FreeType and the bundled font, and checks what the activity needs from
@@ -568,7 +680,7 @@ def launcher_check():
     t = tools()
     lib = launcher_library(t, "", os.path.join(OUT, "cxx-launcher-check"))
     nm = os.path.join(os.path.dirname(t["strip"]), "llvm-nm" + (".exe" if os.name == "nt" else ""))
-    out = subprocess.run([nm, "-D", "--defined-only", lib], capture_output=True, text=True).stdout
+    out = subprocess.run([nm, "-D", "--defined-only", lib], capture_output=True, text=True, errors="replace").stdout
     wanted = ["SDL_main", "Java_io_github_batinium_sarecomp_LauncherBridge_nativeInit",
               "Java_io_github_batinium_sarecomp_LauncherBridge_nativePicked", "Java_org_libsdl_app_SDLActivity_nativeRunMain"]
     missing = [w for w in wanted if w not in out]
@@ -649,7 +761,9 @@ def admin_command(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["build", "apk", "pack", "install", "push-pack", "log", "touch-check", "device-check", "mods-check", "launcher-check", "keygen", "key-status", "key-backup", "doctor", "licences", "accept-licences", "setup", "pins", "fetch-deps"])
+    ap.add_argument("command", choices=["build", "apk", "pack", "install", "push-pack", "log", "touch-check", "device-check", "mods-check", "storage-check", "launcher-check", "keygen", "key-status", "key-backup", "doctor", "licences", "accept-licences", "setup", "pins", "fetch-deps"])
+    ap.add_argument("--game", help="sa (San Andreas, the default), bully or stories")
+    ap.add_argument("--title", help="stories: which city's pack, vcs or lcs (default: the disc's)")
     ap.add_argument("--release", action="store_true", help="build / apk: the release APK, signed with SA_KEYSTORE (docs/SIDELOAD.md)")
     ap.add_argument("--aab", action="store_true", help="with --release: also the Android App Bundle")
     ap.add_argument("--keystore", help="keygen: where to write the key (default %s)" % DEFAULT_KEYSTORE)
@@ -666,7 +780,8 @@ def main():
     ap.add_argument("--out", help="pack: where to write the pack (default build/android/out/%s)" % PACK_NAME)
     ap.add_argument("--auto", action="store_true", help="keygen: no questions: a random password kept in the system's credential store")
     ap.add_argument("--json", action="store_true", help="keygen --auto, key-status, key-backup, doctor, licences: machine-readable output")
-    ap.add_argument("--to", help="key-backup: the folder to copy the key into (never inside a repository)")
+    ap.add_argument("--to", help="key-backup: the folder to copy the key into (never inside a repository); storage-check: a folder on "
+                                 "another disk to be the card")
     ap.add_argument("--with-password", action="store_true", help="key-backup: also write the password (a private file next to the copy)")
     ap.add_argument("--allow-debug-key", action="store_true", help="build / apk --release: with no release key, sign with the debug key (try-out)")
     ap.add_argument("--allow-stale", action="store_true", help="pack: pack recompiled code that is out of date anyway")
@@ -707,6 +822,9 @@ def main():
         return
     if a.command == "mods-check":
         mods_check()
+        return
+    if a.command == "storage-check":
+        storage_check(a.to)
         return
     if a.command == "launcher-check":
         launcher_check()

@@ -8,8 +8,10 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_modplaces.h"
+#include "game/sa_wardrobe.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
+#include "ui/gametext.h"
 #include "game/sa_trainer_lists.h"
 #include "game/sa_trainer_places.h"
 #include "ps2_runtime.h"
@@ -27,6 +29,8 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+
+namespace gt = ui::gametext;
 
 namespace gtasa::trainer::world
 {
@@ -179,6 +183,8 @@ namespace gtasa::trainer::world
         using Arg = script::Arg;
         void runCmds(std::shared_ptr<std::vector<Cmd>> cmds, size_t i, Reply fin)
         {
+            if (i == 0 && trainer::forbidden())
+                return fin("error the host has switched the trainer off");
             if (i >= cmds->size())
                 return fin("ok");
             const uint16_t op = (*cmds)[i].op;
@@ -329,7 +335,7 @@ namespace gtasa::trainer::world
                 g_saved.push_back(s);
             }
             const bool ok = saveSavedLocked();
-            toast(ok ? fmt<320>("Saved: %s", s.name.c_str()) : std::string("Saving the place failed (file not writable)"));
+            toast(ok ? gt::tagged("Saved: {0}", {s.name}) : std::string(TR_NOOP("Saving the place failed (file not writable)")));
             return ok ? fmt<320>("ok %zu %s", g_saved.size(), s.name.c_str()) : std::string("error cannot write ") + placesPath();
         }
         std::string deletePlace(int idx)
@@ -341,7 +347,7 @@ namespace gtasa::trainer::world
             const std::string n = g_saved[static_cast<size_t>(idx)].name;
             g_saved.erase(g_saved.begin() + idx);
             saveSavedLocked();
-            toast("Deleted: " + n);
+            toast(gt::tagged("Deleted: {0}", {n}));
             return fmt<320>("ok %zu left", g_saved.size());
         }
         void goPlace(int idx, Reply reply)
@@ -375,7 +381,7 @@ namespace gtasa::trainer::world
                 wrf(ped + kPedHeading, h);
                 wrf(ped + kPedHeading + 4u, h);
                 return gs;
-            });
+            }, true); // [sa] a trainer world action: the achievements session lock
         }
 
         // ======================================================================================================================
@@ -407,9 +413,7 @@ namespace gtasa::trainer::world
                                                          return;
                                                      }
                                                      const Counts after = countNear(c, radius);
-                                                     toast(fmt<320>("Cleared %.0f m: %d peds, %d vehicles, %d objects", radius,
-                                                               before.peds - after.peds, before.vehicles - after.vehicles,
-                                                               before.objects - after.objects));
+                                                     toast(gt::tagged("Cleared {0} m: {1} peds, {2} vehicles, {3} objects", {fmt<48>("%.0f", radius), fmt<48>("%d", before.peds - after.peds), fmt<48>("%d", before.vehicles - after.vehicles), fmt<48>("%d", before.objects - after.objects)}));
                                                      if (reply)
                                                          reply(fmt<320>("ok r=%.0f peds %d->%d vehicles %d->%d objects %d->%d", radius, before.peds,
                                                                    after.peds, before.vehicles, after.vehicles, before.objects, after.objects));
@@ -417,7 +421,7 @@ namespace gtasa::trainer::world
                 if (!queued && reply)
                     reply("error trainer queue full");
                 return gs;
-            });
+            }, true); // [sa] a trainer world action: the achievements session lock
         }
 
         // ======================================================================================================================
@@ -440,7 +444,7 @@ namespace gtasa::trainer::world
                 g_pickWeather = id;
             if (persist && settings::value("trainer.lock_weather") != id)
                 settings::set("trainer.lock_weather", id);
-            toast(id >= 0 ? fmt<320>("Weather locked: %s", weatherName(id)) : std::string("Weather lock off"));
+            toast(id >= 0 ? gt::tagged("Weather locked: {0}", {weatherName(id)}) : std::string(TR_NOOP("Weather lock off")));
         }
         // game thread, once per frame (trainer::addFrameCallback)
         void frameTick()
@@ -475,10 +479,13 @@ namespace gtasa::trainer::world
                     g_hooks.setTime(t / 60, t % 60, true);
             }
             const int w = g_lockWeather.load();
-            if (w >= 0 && frame % 10 == 0 && !g_weatherPending.load() &&
+            static uint32_t askedAt = 0;
+            // a request can be thrown away unanswered (the list is full, the host switched the trainer off): asked again after 5 s
+            if (w >= 0 && frame % 10 == 0 && (!g_weatherPending.load() || frame - askedAt > 300u) && !forbidden() &&
                 (rd16s(addr::kForcedWeather) != w || rd16s(addr::kOldWeather) != w || rd16s(addr::kNewWeather) != w))
             {
                 g_weatherPending = true;
+                askedAt = frame;
                 postGuest([w](uint32_t, uint32_t, int stage) {
                     GuestStep gs;
                     if (stage == 0)
@@ -491,7 +498,7 @@ namespace gtasa::trainer::world
                     g_weatherReforced.fetch_add(1);
                     g_weatherPending = false;
                     return gs;
-                });
+                }, true); // [sa] a trainer world action: the achievements session lock
             }
         }
 
@@ -624,7 +631,7 @@ namespace gtasa::trainer::world
                 }
                 runCmds(cmds, 0, fin);
                 return gs;
-            });
+            }, true); // [sa] a trainer world action: the achievements session lock
         }
 
         // ======================================================================================================================
@@ -663,7 +670,7 @@ namespace gtasa::trainer::world
                 if (reply)
                     reply(fmt<320>("ok %d weapons", changed));
                 return gs;
-            });
+            }, true); // [sa] a trainer world action: the achievements session lock
         }
         std::string ammoReport()
         {
@@ -754,7 +761,7 @@ namespace gtasa::trainer::world
 
     bool enabled() { return g_installed && !g_off; }
 
-    const char *pageTitle(int page)
+    const char *pageTitle(int page, int arg)
     {
         switch (page)
         {
@@ -767,6 +774,10 @@ namespace gtasa::trainer::world
         case kModPlace: return modplaces::pageTitle(modplaces::kArea);
         case kModSpawn: return modplaces::pageTitle(modplaces::kSpawn);
         case kModGroup: return modplaces::pageTitle(modplaces::kGroup);
+        case kWardrobe: return wardrobe::wardrobePageTitle(wardrobe::kHome, arg);
+        case kWardrobeSlot: return wardrobe::wardrobePageTitle(wardrobe::kSlot, arg);
+        case kWardrobeTattoos: return wardrobe::wardrobePageTitle(wardrobe::kTattoos, arg);
+        case kWardrobeOutfits: return wardrobe::wardrobePageTitle(wardrobe::kOutfits, arg);
         }
         return "";
     }
@@ -779,10 +790,14 @@ namespace gtasa::trainer::world
         case kModPlace: return modplaces::buildPage(modplaces::kArea, arg, rows);
         case kModSpawn: return modplaces::buildPage(modplaces::kSpawn, arg, rows);
         case kModGroup: return modplaces::buildPage(modplaces::kGroup, arg, rows);
+        case kWardrobe: return wardrobe::buildWardrobePage(wardrobe::kHome, arg, rows);
+        case kWardrobeSlot: return wardrobe::buildWardrobePage(wardrobe::kSlot, arg, rows);
+        case kWardrobeTattoos: return wardrobe::buildWardrobePage(wardrobe::kTattoos, arg, rows);
+        case kWardrobeOutfits: return wardrobe::buildWardrobePage(wardrobe::kOutfits, arg, rows);
         case kSavedPlaces:
         {
             const std::vector<Saved> all = savedCopy();
-            rows.push_back(actionRow("Save this position", [] { savePlace(""); }, fmt<320>("%zu saved", all.size())));
+            rows.push_back(actionRow("Save this position", [] { savePlace(""); }, gt::tagged("{0} saved", {std::to_string(all.size())})));
             for (size_t i = 0; i < all.size(); ++i)
                 rows.push_back(subRow(all[i].name, kSavedPlace, static_cast<int>(i), all[i].interior ? fmt<320>("int %d", all[i].interior) : ""));
             if (all.empty())
@@ -837,8 +852,8 @@ namespace gtasa::trainer::world
             for (int r : kRadii)
             {
                 const Counts c = have ? countNear(p, static_cast<float>(r)) : Counts{};
-                rows.push_back(actionRow(fmt<320>("Clear %d m around you", r), [r] { clearArea(static_cast<float>(r), nullptr); },
-                                         have ? fmt<320>("%d peds, %d cars", c.peds, c.vehicles) : ""));
+                rows.push_back(actionRow(gt::tagged("Clear {0} m around you", {std::to_string(r)}), [r] { clearArea(static_cast<float>(r), nullptr); },
+                                         have ? gt::tagged("{0} peds, {1} cars", {std::to_string(c.peds), std::to_string(c.vehicles)}) : ""));
             }
             break;
         }
@@ -846,7 +861,7 @@ namespace gtasa::trainer::world
         {
             rows.push_back(toggleRow("Only the weapon in hand", g_ammoHandOnly.load(), [] { g_ammoHandOnly = !g_ammoHandOnly.load(); }));
             for (int n : kAmmoSets)
-                rows.push_back(actionRow(fmt<320>("Set ammo to %d", n), [n] { ammoSet(n, g_ammoHandOnly.load(), nullptr); }));
+                rows.push_back(actionRow(gt::tagged("Set ammo to {0}", {std::to_string(n)}), [n] { ammoSet(n, g_ammoHandOnly.load(), nullptr); }));
             if (const uint32_t ped = playerPed())
             {
                 const uint32_t w = ped + kPedWeapons + kWeaponStride * rd8(ped + kPedActiveSlot), type = rdu(w);
@@ -863,7 +878,7 @@ namespace gtasa::trainer::world
         if (!enabled())
             return;
         const std::vector<Saved> all = savedCopy();
-        rows.push_back(actionRow("Save this position", [] { savePlace(""); }, fmt<320>("%zu saved", all.size())));
+        rows.push_back(actionRow("Save this position", [] { savePlace(""); }, gt::tagged("{0} saved", {std::to_string(all.size())})));
         rows.back().help = "Saves where you stand (or drive) as a new place. It is added to the list just below.";
         constexpr size_t kShown = 6; // the newest ones; the rest are on the edit page
         for (size_t k = 0; k < all.size() && k < kShown; ++k)
@@ -966,6 +981,7 @@ namespace gtasa::trainer::world
             g_pickWeather = g_lockWeather.load();
         g_noFade = settings::value("trainer.no_fade") != 0;
         addFrameCallback(frameTick);
+        wardrobe::install();
     }
 
     void registerSettings()
@@ -988,6 +1004,8 @@ namespace gtasa::trainer::world
     {
         if (g_off)
             return false;
+        if (wardrobe::command(verb, rest, reply)) // [sa] trainer wardrobe ...
+            return true;
         const char *r = rest.c_str();
         auto arg = [&]() { return trimLine(rest); };
         int i1 = 0;

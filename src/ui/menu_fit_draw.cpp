@@ -2,6 +2,7 @@
 // picture, touch mode).
 #include "ui/menu_fit.h"
 
+#include "platform/second_screen.h" // [sa] no game picture there to sit under
 #include "util/env.h"
 #include "util/settings_rows.h"
 
@@ -53,14 +54,15 @@ namespace ui::menufit
         g_help = helpPanel;
     }
 
-    void registerSettings()
+    void registerSettings(bool tuningGarage)
     {
         const settings::Rows menus{"Display", "Menus"};
         menus.choice("ui.menu_fit", "Menu rows", "Compact fits more rows. Roomy spaces them out.",
                      {{"Roomy", 1}, {"Compact", 2}}, 2, "SA_MENU_FIT");
         menus.toggle("ui.menu_sheet", "Bottom sheet on phones", "On an upright phone, menus sit under the game picture.",
                      1, "SA_MENU_SHEET");
-        menus.toggle("ui.tune_chips", "Tuning categories", "The tuning garage shows one category at a time.", 1, "SA_TUNE_CHIPS");
+        if (tuningGarage)
+            menus.toggle("ui.tune_chips", "Tuning categories", "The tuning garage shows one category at a time.", 1, "SA_TUNE_CHIPS");
     }
 
     float widthUnit(float fs) { return touchmenu::touchMode() ? std::max(fs, touchmenu::targetSize() / 2.6f) : fs; }
@@ -86,5 +88,5 @@ namespace ui::menufit
         return s;
     }
 
-    Box placeNow(float fs) { return placeFor(screenNow(), fs, sheetOn()); }
+    Box placeNow(float fs) { return placeFor(screenNow(), fs, sheetOn() && !platform::second::inScope()); }
 }

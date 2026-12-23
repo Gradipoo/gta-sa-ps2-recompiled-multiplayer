@@ -25,6 +25,10 @@ namespace launcher
                 options.env = launch.env;
                 options.outputFile = launch.outputFile;
                 options.killOnClose = false; // the game plays on when the launcher closes
+#if defined(__linux__)
+                if (const char *overlay = sa_env::nonEmpty("SA_ORIG_LD_PRELOAD")) // Steam's: the AppImage's AppRun kept it for the game
+                    options.env.push_back({"LD_PRELOAD", overlay});
+#endif
                 std::vector<std::string> argv{pathText(launch.exe)};
                 argv.insert(argv.end(), launch.args.begin(), launch.args.end());
                 m_process = std::make_unique<Process>();
@@ -87,6 +91,12 @@ namespace launcher
             {
                 if (g_hooks.kill)
                     g_hooks.kill();
+            }
+            bool canShow() const override { return g_hooks.show != nullptr; }
+            void show() override
+            {
+                if (g_hooks.show)
+                    g_hooks.show();
             }
 
         private:

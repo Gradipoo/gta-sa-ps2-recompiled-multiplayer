@@ -564,7 +564,8 @@ def main():
     check(any(i.get("optional") and not i["ok"] for i in REAL_DOCTOR["items"]), "the real doctor has an optional item that is not ok (the release key): it must not block")
     codes = tool_error_codes()
     src = open(os.path.join(ROOT, "launcher", "model", "tasks_core.cpp"), encoding="utf-8").read()
-    unknown = sorted(c for c in codes if '{"%s",' % c not in src)
+    maker_only = {"not_a_shell", "no_shell", "cpu_too_new"}  # ios.py shell: no page runs it
+    unknown = sorted(c for c in codes - maker_only if '{"%s",' % c not in src)
     check(not unknown, "every error code the phone tools die with has plain words in the launcher (missing: %s)" % ", ".join(unknown))
 
     # the words of ios.py's setup the launcher sorts its problems by, and the commands the iOS steps run

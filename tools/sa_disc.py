@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read the user's own GTA: San Andreas (PS2) disc image.
+"""Read the user's own GTA: San Andreas (PS2) disc image: an .iso, or the same disc compressed as a .chd (tools/chd.py).
 
 Plain ISO 9660 reader with no third-party dependencies. Used by the build
 pipeline to pull the game executable out of the user's ISO and check that
@@ -14,12 +14,17 @@ it is the exact build this project was made for.
 import hashlib
 import json
 import re
+import os
 import struct
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import chd  # noqa: E402
 
 SECTOR = 2048
 
 # The one supported build. The recompiled code only matches this executable.
+GAME, TITLE, SERIAL, VERSION = "sa", "GTA: San Andreas", "SLUS-20946", "v1.03"
 ELF_NAME = "SLUS_209.46"
 ELF_SHA1 = "f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf"
 KNOWN_BUILDS = {
@@ -32,15 +37,24 @@ KNOWN_GAMES = {
 }
 
 
+def set_disc(game, elf_name, elf_sha1, title, serial, version):
+    """The check and the commands below for another game's one disc (games/bully/tools/bully_disc.py)."""
+    global GAME, TITLE, SERIAL, VERSION, ELF_NAME, ELF_SHA1, KNOWN_BUILDS, KNOWN_GAMES
+    GAME, TITLE, SERIAL, VERSION, ELF_NAME, ELF_SHA1 = game, title, serial, version, elf_name, elf_sha1
+    build = "%s (USA) %s" % (serial, version)
+    KNOWN_BUILDS = {elf_sha1: build}
+    KNOWN_GAMES = {game: {"elf": elf_name, "sha1": elf_sha1, "title": "%s - %s" % (title, build), "name": title}}
+
+
 class IsoImage:
     def __init__(self, path):
         # /proc/self/fd/N is read through the descriptor itself: a document an Android app was handed can't be opened a
         # second time by that name (the on-phone pack build gets the disc as its standard input)
         if path.startswith("/proc/self/fd/"):
-            import os
             self.f = os.fdopen(os.dup(int(path.rsplit("/", 1)[1])), "rb")
         else:
             self.f = open(path, "rb")
+        self.chd = chd.ChdFile(self.f) if chd.is_chd(self.f) else None
         pvd = self.read_sectors(16, 1)
         if len(pvd) < SECTOR:
             raise ValueError("too small for a disc image")
@@ -50,6 +64,8 @@ class IsoImage:
         self.root = self._parse_record(pvd[156:190])
 
     def read_sectors(self, lba, count):
+        if self.chd:
+            return self.chd.read(lba * SECTOR, count * SECTOR)
         self.f.seek(lba * SECTOR)
         return self.f.read(count * SECTOR)
 
@@ -106,18 +122,17 @@ def check(iso, games=("sa",)):
     """Is `iso` the supported disc? {"ok": bool, "code": ..., "message": ..., "boot": "SLUS_209.46", "title": ...}.
     Codes: ok, not_found, not_iso, not_ps2, other_release, unsupported_build. Reads SYSTEM.CNF and the ELF only (a
     second, not a hash of the whole image)."""
-    import os
     _ = games
     if not os.path.isfile(iso):
         return {"ok": False, "code": "not_found", "message": "file not found: " + iso}
     ext = os.path.splitext(iso)[1].lower()
-    if ext in (".bin", ".cue", ".chd", ".cso", ".zso", ".zip", ".7z", ".rar", ".gz", ".mdf", ".nrg", ".img"):
-        return {"ok": False, "code": "not_iso", "message": "a %s file: the game reads .iso images only. "
-                "Extract or convert it to .iso first (7-Zip for archives; chdman extractdvd for .chd; maxcso for .cso)" % ext}
+    if ext in (".bin", ".cue", ".cso", ".zso", ".zip", ".7z", ".rar", ".gz", ".mdf", ".nrg", ".img"):
+        return {"ok": False, "code": "not_iso", "message": "a %s file: the game reads .iso and .chd images only. "
+                "Extract or convert it to .iso first (7-Zip for archives; maxcso for .cso)" % ext}
     try:
         img = IsoImage(iso)
     except (OSError, ValueError) as e:
-        return {"ok": False, "code": "not_iso", "message": "not a readable ISO image (%s)" % e}
+        return {"ok": False, "code": "not_iso", "message": "not a readable disc image (%s)" % e}
     cnf = img.find("SYSTEM.CNF")
     boot = ""
     if cnf and not cnf["dir"]:
@@ -127,7 +142,7 @@ def check(iso, games=("sa",)):
         return {"ok": False, "code": "not_ps2", "message": "not a PS2 game disc (no SYSTEM.CNF)"}
     if boot.upper() != ELF_NAME:
         return {"ok": False, "code": "other_release", "boot": boot, "game": "",
-                "message": "this disc is %s (%s). Only GTA: San Andreas for the USA (SLUS-20946 v1.03) is supported" % ("another game", boot)}
+                "message": "this disc is %s (%s). Only %s for the USA (%s %s) is supported" % ("another game", boot, TITLE, SERIAL, VERSION)}
     rec = img.find(ELF_NAME)
     if not rec:
         return {"ok": False, "code": "not_ps2", "boot": boot, "message": ELF_NAME + " missing from the image (a damaged copy?)"}
@@ -135,9 +150,9 @@ def check(iso, games=("sa",)):
     if sha1 not in KNOWN_BUILDS:
         return {"ok": False, "code": "unsupported_build", "boot": boot, "sha1": sha1,
                 "message": "unsupported build of the executable (sha1 %s): a modified or damaged copy?" % sha1}
-    return {"ok": True, "code": "ok", "boot": boot, "sha1": sha1, "game": "sa",
-            "title": "GTA: San Andreas - " + KNOWN_BUILDS[sha1],
-            "message": "GTA: San Andreas - " + KNOWN_BUILDS[sha1]}
+    return {"ok": True, "code": "ok", "boot": boot, "sha1": sha1, "game": GAME,
+            "title": TITLE + " - " + KNOWN_BUILDS[sha1],
+            "message": TITLE + " - " + KNOWN_BUILDS[sha1]}
 
 
 def cmd_check(iso, as_json=False, any_game=False):
@@ -152,7 +167,7 @@ def cmd_info(iso):
     print("volume:", img.volume_id)
     rec = img.find(ELF_NAME)
     if not rec:
-        sys.exit("error: %s not found on disc - is this GTA: San Andreas (USA)?" % ELF_NAME)
+        sys.exit("error: %s not found on disc - is this %s (USA)?" % (ELF_NAME, TITLE))
     sha1 = hashlib.sha1(img.read_file(rec)).hexdigest()
     print("elf:", ELF_NAME, "lba", rec["lba"], "size", rec["size"])
     print("sha1:", sha1, "->", KNOWN_BUILDS.get(sha1, "UNKNOWN BUILD (unsupported)"))
@@ -176,7 +191,7 @@ def cmd_elf(iso, out):
     img = IsoImage(iso)
     rec = img.find(ELF_NAME)
     if not rec:
-        sys.exit("error: %s not found on disc - is this GTA: San Andreas (USA)?" % ELF_NAME)
+        sys.exit("error: %s not found on disc - is this %s (USA)?" % (ELF_NAME, TITLE))
     data = img.read_file(rec)
     sha1 = hashlib.sha1(data).hexdigest()
     if sha1 not in KNOWN_BUILDS:

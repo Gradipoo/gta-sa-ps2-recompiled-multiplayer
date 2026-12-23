@@ -19,6 +19,7 @@ namespace ui
     // [uipolish2] "menu rows": the open page's rows, one per record (kind TAB label TAB value TAB help length), records
     // split by 0x1E; the pages when none is open. "menu pages" lists the pages the same way.
     std::string settingsMenuRows();
+    void installSettingsMenuCommand(); // `menu` of the control channel: all of the above
 
     // Main thread, once per host frame inside the Dear ImGui frame (the runtime's debug-UI draw callback).
     void drawSettingsMenu();

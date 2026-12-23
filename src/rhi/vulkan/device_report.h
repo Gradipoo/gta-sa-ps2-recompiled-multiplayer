@@ -31,6 +31,7 @@ namespace rhi::vkreport
         std::vector<std::pair<std::string, bool>> choices;
         std::string degraded;     // what it works around, in words
         std::string customDriver; // the custom GPU driver the player chose ("" = the system's)
+        uint32_t apiVersion = 0;  // the application's, when below the device's (the 1.1 path); 0: the device's
     };
 
     // Never throws; a part that fails is left out and said so in "problems".

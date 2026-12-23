@@ -39,7 +39,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
-from doctor import total_ram  # noqa: E402
 
 RS = "\x1e"
 UNSAFE = {"display.window"}  # full screen / windowed: a test run does not touch the window
@@ -48,13 +47,13 @@ PAGES = ["off", "perf", "target", "info", "boxes"]
 # off ("frame generation on: frame interpolation off"). The round trip drives Frame interpolation; Frame generation is covered
 # (chosen in sa.ini, exclusive both ways) by tools/framegen_check.py.
 EXCLUSIVE_LEFT_OUT = {"display.framegen"}
-TRANSIENT = {"debug.overlay_page"}  # never saved or loaded (Spec.transient); driven in its own step
+TRANSIENT = {"debug.overlay_page", "graphics.look", "graphics.draw_distance"}  # never saved or loaded (Spec.transient); overlay_page is driven in its own step, the look in tools/look_check.py
 DEFAULTS_VERSION = 5  # the mark this build writes (settings::profiles::kDefaultsVersion, src/settings/profiles.h)
 
 
 def desktop_ram_default():
-    """game.ram_mb on a new desktop install (sa_limits.cpp defaultRamMb): 256 MB with 7.5 GB of RAM or more, else 128."""
-    return 256 if total_ram() >= (7680 << 20) else 128
+    """game.ram_mb on a new install (sa_limits.cpp defaultRamMb): 256 MB on every device."""
+    return 256
 
 
 def registry(exe, ini, env):
@@ -297,7 +296,7 @@ def main():
             findings.append(("D", k, "legacy value %d lost on save (sa.ini has %s)" % (v, ini.get(k, "no line"))))
 
     # E / F (registry dumps load the file the way the game does; no game needed)
-    new_desktop = {"display.frame_cap": 0, "display.vsync": 1, "display.scale": 2, "display.aniso": 2, "display.msaa": 1,
+    new_desktop = {"display.frame_cap": 0, "display.vsync": 1, "display.scale": 2, "display.aniso": 8, "display.msaa": 1,
                    "graphics.lod_distance": 125, "graphics.view_distance": 125, "graphics.model_memory_auto": 1, "game.ram_mb": desktop_ram_default(), "graphics.model_memory": 24,
                    "display.skip_intro": 1, "display.aspect": 0, "display.hud": 2, "graphics.motion_blur": 0,
                    "game.realistic_spawning": 0, "controls.auto_lock": 0}
@@ -316,8 +315,8 @@ def main():
             f.write("defaults.version=2\niso=unrelated\n")
         reg_f = {s["key"]: s for s in registry(exe, ini_f, env) if s["type"] != "action"}
         for k, s in reg_f.items():
-            if s.get("overridden") or s["type"] == "key":
-                continue
+            if s.get("overridden") or s["type"] == "key" or k in TRANSIENT:
+                continue  # a transient row (Draw distance) is worked out from the detail / view / foliage rows, which are checked here: a version-2 file keeps 100, so it reads 100 (Original)
             exp = s["legacyDefault"] if s.get("changedIn", 2) > 2 and s["legacyDefault"] >= 0 else s["default"]
             if s["value"] != exp:
                 findings.append(("F", k, "version-2 file: starts at %d, expected %d" % (s["value"], exp)))

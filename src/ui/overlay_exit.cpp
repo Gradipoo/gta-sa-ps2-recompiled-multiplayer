@@ -22,6 +22,7 @@ namespace ui::overlay
         std::mutex g_mutex;
         bool g_injBack = false, g_injStart = false, g_injEsc = false; // from the control channel, taken at the next frame
         bool g_hold = false;
+        bool g_touchOwned = false; // setTouchOwned
         std::chrono::steady_clock::time_point g_holdSince;
         std::vector<Info> g_all;
 
@@ -41,7 +42,7 @@ namespace ui::overlay
     void frame()
     {
         const bool hidden = ps2control::hiddenMode(); // a hidden run has no physical input: only the injected presses count
-        padnav::readFrame(); // [sa] the pad as the shared menu acts (ui/pad_nav.h): every screen reads this tracker
+        padnav::readFrame(!g_touchOwned); // [sa] the pad as the shared menu acts (ui/pad_nav.h): every screen reads this tracker
         const bool backNow = padnav::tracker().down(padnav::Back);
         const bool startNow = padnav::tracker().down(padnav::Close);
         Keys k;
@@ -67,8 +68,12 @@ namespace ui::overlay
 
     const Keys &keys() { return g_keys; }
     void swallow() { g_keys = Keys(); }
+    void setTouchOwned(bool on) { g_touchOwned = on; }
+    bool touchOwned() { return g_touchOwned; }
     void closed()
     {
+        if (g_touchOwned) // [sa] the game had its input all along
+            return;
         g_hold = true;
         g_holdSince = std::chrono::steady_clock::now();
     }

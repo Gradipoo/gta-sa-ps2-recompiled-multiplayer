@@ -9,6 +9,7 @@
 #include <array>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace touch
 {
@@ -26,6 +27,30 @@ namespace touch
         ClassEdits edits[2]; // per hand (0 right, 1 left)
     };
     using Slots = std::array<Slot, kMaxSlots>;
+
+    // What the layout editor's undo goes back to: the layout in use as a Slot (its name and `used` are not looked at) and
+    // which named layout it was (-1: changed since).
+    struct EditStep
+    {
+        Slot look;
+        int layout = 0;
+    };
+    class EditHistory
+    {
+    public:
+        static constexpr size_t kMax = 100;
+        // The state before a change. `key`: changes in a row with the same one (taps on "+") are one step; "" is always its own.
+        void push(const EditStep &before, const std::string &key = "");
+        bool undo(EditStep &out); // false: nothing to undo
+        void start(const EditStep &now); // the editor opens: no steps, `now` is what first() gives back
+        const EditStep &first() const { return m_first; }
+        bool empty() const { return m_steps.empty(); }
+
+    private:
+        EditStep m_first;
+        std::vector<EditStep> m_steps;
+        std::string m_key;
+    };
 
     // A name as it is kept: control characters dropped, spaces trimmed and collapsed, at most kNameMax bytes (never cut
     // inside a UTF-8 character). May return "" (then the default name is shown).

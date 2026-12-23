@@ -145,8 +145,19 @@ namespace platform
     void touchFrame();
     // The UI wants the soft keyboard (a text field has focus). A phone shows it and reports its height with
     // setKeyboardHeight; the desktop pretends with touchSimulateKeyboard (--keyboard-height).
-    void wantTextInput(bool want);
+    // `kind` is what the soft keyboard is for: a name or a password gets no autocorrect, suggestions or capitals, and the
+    // password the system's hidden-input type (the keyboard keeps it out of its own history and suggestions). Where two
+    // fields ask in one frame the more secret one wins.
+    enum class TextKind
+    {
+        Plain,
+        UserName,
+        Password,
+        PasswordVisible, // a password shown on screen (its "show" button is on): still no suggestions or learning
+    };
+    void wantTextInput(bool want, TextKind kind = TextKind::Plain);
     bool textInputWanted();
+    TextKind textInputKind();
     void setKeyboardHeight(float pixels);
     void touchSimulateKeyboard(float pixels);
     void setSafeArea(const Insets &pixels);
@@ -220,6 +231,23 @@ namespace platform
     bool saveFileDialog(std::filesystem::path &out, const char *title, const std::filesystem::path &suggested,
                         const std::vector<FileType> &types, const char *defaultExtension);
     bool openFolderDialog(std::filesystem::path &out, const char *title, const std::filesystem::path &start);
+
+    // Linux: the launcher's own dialog (screens/file_picker.h), used where the session has none that works: Steam's Game Mode, or no
+    // desktop portal, zenity and kdialog. SA_LAUNCHER_PICKER=own / system decides by hand. It blocks like the others.
+    struct PickRequest
+    {
+        enum class Kind
+        {
+            Open,
+            Save,
+            Folder
+        };
+        Kind kind = Kind::Open;
+        const char *title = "";
+        std::vector<FileType> types;
+        std::filesystem::path start; // a folder; Save: the suggested file
+    };
+    void setOwnPicker(bool (*pick)(const PickRequest &request, std::filesystem::path &out));
 }
 
 // The program (main.cpp), called by the platform's entry point (wWinMain / main) with the arguments in UTF-8.

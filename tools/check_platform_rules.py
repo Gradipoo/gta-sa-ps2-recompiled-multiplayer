@@ -17,8 +17,8 @@ Plain text checks of the source tree (no build, no network), meant to be stable:
      launcher/model/offline_data.h (tools/gen_offline_setup.py --check).
   7. duplicates (tools/check_duplicates.py): no new clone, no new copy of an existing helper (same name / same body),
      no new env-flag parser, no new hard-coded game address in src/game / src/debug (baseline:
-     tools/duplicates_baseline.json, it only shrinks). SA_DUPCHECK=0 skips this rule (e.g. for a quick look).
-Grandfathered files are listed in ALLOW with the reason; the list should only shrink.
+     tools/duplicates_baseline.json, it only shrinks). --no-duplicates (or SA_DUPCHECK=0) skips this rule (e.g. for a quick look).
+The platform folders and the grandfathered files, with the reason, are in tools/games/<game>.json (platform_dirs, platform_allow); the list should only shrink.
 """
 import argparse
 import glob
@@ -29,19 +29,14 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import games  # noqa: E402  each game's lists (tools/games/*.json)
+from parked import is_parked  # noqa: E402  tools/parked_paths.txt: folders not yet ported onto the shared code
 SHIM_LINES = 400
-PLATFORM_DIRS = ["android", "ios", "src/ios"]
+PLATFORM_DIRS = games.check_list("platform_dirs", root=ROOT)
 SHIM_EXT = (".java", ".kt", ".m", ".mm", ".swift")
 
-# path (relative, '/') -> why it may break a rule for now. Shrink this list; do not grow it.
-ALLOW = {
-    "android/app/src/main/java/io/github/batinium/sarecomp/TouchControls.java":
-        "retired Java touch overlay, kept as a fallback until the native controls are verified on phones",
-    "android/app/src/main/java/io/github/batinium/sarecomp/TouchLayout.java":
-        "retired Java touch layout (the fallback's), to be deleted with TouchControls.java",
-    "android/app/src/test/java/io/github/batinium/sarecomp/TouchLayoutCheck.java":
-        "the retired Java layout's check, to be deleted with TouchLayout.java",
-}
+# path (relative, '/') -> why it may break a rule for now; the lists are each game's own. Shrink them; do not grow them.
+ALLOW = games.check_list("platform_allow", {}, ROOT)
 
 RAW_INPUT = re.compile(r"case\s+SDL_EVENT_(FINGER|KEY|MOUSE|GAMEPAD|JOYSTICK)_|\bSDL_Get(KeyboardState|MouseState|GamepadButton|GamepadAxis)\s*\(")
 RAW_INPUT_OK = ("src/platform/", "src/android/")  # the platform layer and Android's native shim
@@ -59,7 +54,7 @@ def files_under(folder, exts):
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [d for d in dirnames if d not in ("build", ".gradle", ".cxx", "generated", "DerivedData")]
         out += [os.path.join(dirpath, f) for f in filenames if f.endswith(exts)]
-    return sorted(out)
+    return sorted(f for f in out if not is_parked(rel(f), "platform_rules"))  # parked folders (tools/parked_paths.txt) wait for their port stage
 
 
 def read(path):
@@ -79,7 +74,7 @@ def strip_comments(text):
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
 
 
-def check():
+def check(duplicates=True):
     problems = []
 
     def add(rule, path, message):
@@ -142,7 +137,7 @@ def check():
     except Exception as e:  # a broken checker must not hide the other rules
         add("overlay-exit", "tools/overlay_exits_check.py", "not run: %s" % e)
     # 6. [dup] duplicates and game addresses (tools/check_duplicates.py)
-    if os.environ.get("SA_DUPCHECK", "1") != "0":
+    if duplicates and os.environ.get("SA_DUPCHECK", "1") != "0":
         try:
             import check_duplicates as cdup
             for p in cdup.check(ROOT)[0]:
@@ -169,8 +164,9 @@ def check():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-duplicates", action="store_true", help="leave rule 7 out")
     a = ap.parse_args()
-    problems = check()
+    problems = check(not a.no_duplicates)
     if a.json:
         print(json.dumps({"ok": not problems, "problems": problems, "allowed": ALLOW}))
     else:

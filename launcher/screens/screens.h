@@ -29,6 +29,7 @@ namespace screens
     float interfaceScale(const launcher::App &app);
     void frame(launcher::App &app);           // the whole window, every frame
     void show(launcher::App &app, const std::string &screen); // as --screen (and --then)
+    bool gameSettingsLoading();               // the game is still being asked for its settings (a screenshot waits)
     void requestQuit(launcher::App &app);     // the close button, Alt+F4: asks first while a task runs
     bool closing();                           // leave the frame loop
     void runPending();                        // file dialogs asked for during the frame: between frames only

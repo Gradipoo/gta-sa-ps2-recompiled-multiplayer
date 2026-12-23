@@ -13,6 +13,7 @@
 //     one moved by more than one level, or has stayed for kHoldFrames frames (a real slow change, one level an hour).
 //  1. (option, measured: halves the flips, does not stop them) the blend runs with the host's FP rounding toward zero
 //     (the PS2's), as the water program does.
+#include "game/sa_ramview.h"
 #include "game/sa_timing.h"
 #include "game/sa_addr.h" // [sa] game addresses (cleanup F1: the named constants of this file)
 #include "game/sa_guest.h" // [sa] bugs3: inSpan / load / store
@@ -37,7 +38,7 @@ namespace gtasa::timing
         constexpr uint32_t kHoldFrames = 30;
         constexpr uint32_t kWords = (kEnd - kBase) / 4;
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_orig = nullptr;
         int g_mode = 2; // bit 0: rounding toward zero, bit 1: hysteresis
         uint32_t g_calls = 0, g_held = 0, g_accepted = 0;

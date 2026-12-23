@@ -18,6 +18,21 @@ What is supported:
 Never run: `.asi`, `.dll`, `.exe`, `.cleo` plug-ins (native code for the PC game). A mod that depends on one will install
 without its plug-in part.
 
+## How do I change a mod's keys?
+
+Some mods have their own keys (a menu on F7, a cheat typed in). To see them: **F5 > Mods > the mod > Keys**. To change one:
+
+1. Open the mod's **Keys** page. A key that is also used by the game or another mod says so ("Also used by: Horn").
+2. Select the key and press Enter, then **Choose another key** and press the key you want. Esc cancels. On a pad, hold the buttons you
+   want together and let go.
+3. Done: the mod now reacts to your key, and its old key is free for the game. The mod's files are not changed, and your choice stays when
+   the mod is updated or switched off and on.
+4. No keyboard (pad or phone)? Give the key a pad combination, or open the key and choose **Press F7 now**: the menu closes and the game
+   presses the key for that mod for a moment.
+5. **Reset** on the key (or **Reset all keys of this mod** on the Keys page) brings back the mod's own keys.
+
+More: [MODS.md](MODS.md) "Changing a mod's keys".
+
 **If a mod doesn't work, report it**: open a GitHub issue with the mod's name and link, what you expected and what
 happened, and attach a report (Launcher: Logs > Make a report; the Mods page's Boot log shows what loaded). **Missing
 something a plug-in did** (a speedometer, a GPS, a first-person camera)? Open a GitHub issue to request it as a feature.
@@ -32,7 +47,8 @@ The list of mods tried so far is [MODS_COMPAT.md](MODS_COMPAT.md).
 4. Read the result card. If it says **restart needed**, press **X** (Restart now) or close the game and start it again.
    Data files (handling, vehicles.ide, carcols, weapon.dat) and new model ids are read once at start. Scripts, sounds, text and
    models of existing ids apply at once.
-5. If the card says the mod **wants** script access, press **A** on it to allow it. Nothing is allowed silently.
+
+Scripts run without asking. If you don't trust a mod's scripts, open the mod and press **Revoke script access**.
 
 **Before or while playing.** Drop the mod into the mods folder with the game closed: it is unpacked and installed at the very
 start, before the game reads its data, so it is active on that launch (a toast says what was installed; the enabled / disabled
@@ -73,7 +89,7 @@ last wins a conflict). To remove: delete its folder from the mods folder. Your s
 |---|---|
 | "Found" toast never appears | The file is still being copied, or it is not a .zip / .7z / .rar. Wait a few seconds; or press **R** (rescan). |
 | "damaged archive" | The download is broken or password protected. Download it again. |
-| A CLEO script mod does nothing | Details show **WANTS**: press **A** to allow script access. Some scripts need commands the console game lacks (`cleo list` and F5 > CLEO show why one stopped). |
+| A CLEO script mod does nothing | If you revoked its script access, the mod says **SCRIPT ACCESS OFF**: allow it again. Some scripts need commands the console game lacks (`cleo list` and F5 > CLEO show why one stopped). |
 | The game crashes after installing | Switch the newest mod off (F5 > Mods). The crash report lists the enabled mods, newest first, with the likely suspect marked. |
 | Two mods change the same file | Details show who wins. Move one up with **]**, or switch one off. |
 

@@ -1,7 +1,7 @@
-// Checks the Mod Bay's text helpers (src/game/sa_modmgr_meta.h): readme encodings, which file is the readme, the first useful
+// Checks the Mod Bay's text helpers (src/core/mods/mod_meta.h): readme encodings, which file is the readme, the first useful
 // paragraph, the generated summary, that describing a folder twice or in a different file order gives the same bytes, and that
 // what the player edited is never overwritten. No game, no disc, a scratch folder only.
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "../test_files.h"
 #include "util/file_io.h"
 
@@ -10,7 +10,7 @@
 #include <iostream>
 
 namespace fs = std::filesystem;
-using namespace gtasa::modmgr::meta;
+using namespace core::modmeta;
 
 static int g_fail = 0;
 #define CHECK(c)                                                                          \
@@ -62,6 +62,8 @@ int main()
         CHECK(firstParagraph(t).rfind("A big pack of racing cars", 0) == 0);
         CHECK(firstParagraph("short.\n").empty());
         CHECK(firstParagraph("Install the files by copying them to the game folder and starting it up again for this to work.\n").find("Install") == 0); // only paragraph: used
+        const std::string banner = "OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO\nOO     Some Author's big pack of many things     OO\nOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO\n\nYou need an installed original version of the game, or you cannot play this pack.\n";
+        CHECK(firstParagraph(banner).rfind("You need an installed", 0) == 0);
         const std::string longp(900, 'a');
         CHECK(firstParagraph(longp + " " + longp, 100).size() <= 110);
     }

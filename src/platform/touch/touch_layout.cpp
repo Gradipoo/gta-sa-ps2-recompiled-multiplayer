@@ -133,6 +133,14 @@ namespace touch
         return i >= 0 && i < static_cast<int>(sizeof names / sizeof *names) ? names[i] : "";
     }
 
+    const std::string &ControlSpec::iconIn(int context) const
+    {
+        if (context >= 0 && context < static_cast<int>(contextIcons.size()) && !contextIcons[context].empty())
+            return contextIcons[context];
+        const std::string &name = labelIn(context);
+        return icon.empty() || &name != &label ? name : icon; // a context's own label comes before the control's icon
+    }
+
     const std::string &ControlSpec::labelIn(int context) const
     {
         if (context >= 0 && context < static_cast<int>(contextLabels.size()) && !contextLabels[context].empty())
@@ -163,16 +171,15 @@ namespace touch
     {
         groups.resize(s.groups.size());
         controls.resize(s.controls.size());
+        tops.resize(s.top.size());
     }
 
     bool Edits::empty() const
     {
-        for (const Adjust &a : groups)
-            if (!a.isDefault())
-                return false;
-        for (const Adjust &a : controls)
-            if (!a.isDefault())
-                return false;
+        for (const std::vector<Adjust> *l : {&groups, &controls, &tops})
+            for (const Adjust &a : *l)
+                if (!a.isDefault())
+                    return false;
         return true;
     }
 
@@ -300,6 +307,7 @@ namespace touch
                                : a == "settings_menu" ? TopAction::SettingsMenu
                                : a == "trainer"       ? TopAction::Trainer
                                : a == "edit_layout"   ? TopAction::EditLayout
+                               : a == "multiplayer"   ? TopAction::Multiplayer
                                                       : TopAction::None;
                     if (!a.empty() && s.action == TopAction::None)
                         return error = "top_row button \"" + s.id + "\": unknown action \"" + a + "\"", false;
@@ -319,8 +327,8 @@ namespace touch
             ControlSpec c;
             c.id = k.string("id");
             const std::string where = "control \"" + c.id + "\"";
-            if (!onlyKeys(k, {"id", "shape", "size", "buttons", "when", "side", "group", "label", "labels", "latch", "symbol",
-                              "half", "arrow", "accent", "cluster", "x", "y"},
+            if (!onlyKeys(k, {"id", "shape", "size", "buttons", "when", "side", "group", "label", "labels", "icon", "icons", "weapon", "latch", "symbol",
+                              "half", "arrow", "accent", "cluster", "x", "y", "modern"},
                           where, error))
                 return false;
             if (c.id.empty() || control(c.id) >= 0)
@@ -367,17 +375,24 @@ namespace touch
             if (c.group < 0)
                 return error = where + ": unknown group \"" + k.string("group") + "\"", false;
             c.label = k.string("label");
-            c.contextLabels.assign(contexts.size(), "");
-            if (const json::Value *ls = k.find("labels"))
+            c.icon = k.string("icon");
+            c.weapon = k.boolean("weapon", false);
+            for (const auto &[key, perContext] : {std::pair{"labels", &c.contextLabels}, std::pair{"icons", &c.contextIcons}})
+            {
+                perContext->assign(contexts.size(), "");
+                const json::Value *ls = k.find(key);
+                if (!ls)
+                    continue;
                 for (const auto &kv : ls->obj)
                 {
                     const uint32_t m = contextMask(kv.first);
                     if (!m)
-                        return error = where + ": labels for unknown context \"" + kv.first + "\"", false;
+                        return error = where + ": " + key + " for unknown context \"" + kv.first + "\"", false;
                     for (size_t ci = 0; ci < contexts.size(); ++ci)
                         if (m >> ci & 1u)
-                            c.contextLabels[ci] = kv.second.str;
+                            (*perContext)[ci] = kv.second.str;
                 }
+            }
             c.latch = k.boolean("latch", false);
             c.symbol = k.boolean("symbol", false);
             c.half = k.boolean("half", false);
@@ -388,8 +403,19 @@ namespace touch
             c.cluster = k.string("cluster");
             if (!readPos(k.find("x"), c.x, where + " x", error) || !readPos(k.find("y"), c.y, where + " y", error))
                 return false;
+            if (const json::Value *mv = k.find("modern"))
+            {
+                if (!onlyKeys(*mv, {"size", "x", "y"}, where + " modern", error) || !readPos(mv->find("x"), c.modernX, where + " modern x", error) ||
+                    !readPos(mv->find("y"), c.modernY, where + " modern y", error))
+                    return false;
+                c.hasModern = true;
+                c.modernSize = static_cast<float>(mv->number("size", c.size));
+            }
             const int self = static_cast<int>(controls.size()); // an earlier control only: laid out in order
             controls.push_back(c);
+            if (c.hasModern && (!resolvePos(controls.back().modernX, true, *this, self, where, error) ||
+                                !resolvePos(controls.back().modernY, false, *this, self, where, error)))
+                return false;
             if (!resolvePos(controls.back().x, true, *this, self, where, error) || !resolvePos(controls.back().y, false, *this, self, where, error))
                 return false;
         }
@@ -535,25 +561,42 @@ namespace touch
         const float upL = sc.leftHanded ? w - picR : picL, upR = sc.leftHanded ? w - picL : picR;
         const float barL = std::max(0.0f, upL), barR = std::max(0.0f, w - upR);
 
-        // the top-centre row: its own size (u, not the Size setting); split around a fold down the middle
-        topHalfH = s.topHalfH * u;
-        topHalfW = s.topHalfW * u;
+        // the top-centre row: its own size (u and its own setting, not the Size setting); split around a fold down the middle
+        topHalfH = s.topHalfH * u * sc.topScale;
+        topHalfW = s.topHalfW * u * sc.topScale;
         topY = sc.insetT + s.topTop * u + topHalfH;
-        const float step = 2.0f * topHalfW + s.topGap * u;
-        const size_t nTop = s.top.size();
-        topX.assign(nTop, 0.0f);
+        const float step = 2.0f * topHalfW + s.topGap * u * sc.topScale;
+        tops.assign(s.top.size(), Placed{});
+        off.assign(s.controls.size(), false);
+        topsOff.assign(s.top.size(), false);
+        for (size_t i = 0; i < off.size(); ++i)
+            off[i] = edits.controls[i].off;
+        const auto guest = [&](size_t i) { return s.top[i].action == TopAction::Multiplayer; }; // comes and goes while somebody plays
+        const auto noButton = [&](size_t i) { return (sc.noTrainer && s.top[i].action == TopAction::Trainer) || (sc.noMultiplayer && guest(i)); };
+        size_t nTop = 0, at = 0; // the row is centred without the guest
+        for (size_t i = 0; i < tops.size(); ++i)
+            nTop += !noButton(i) && !guest(i);
         const bool foldDown = sc.hasFold() && sc.foldB - sc.foldT > sc.foldR - sc.foldL && sc.foldL < w / 2.0f && sc.foldR > w / 2.0f;
-        for (size_t i = 0; i < nTop; ++i)
+        for (size_t i = 0; i < tops.size(); ++i)
         {
-            float x = w / 2.0f + (static_cast<float>(i) - (static_cast<float>(nTop) - 1.0f) / 2.0f) * step;
+            Placed &k = tops[i];
+            const Adjust &a = edits.tops[i];
+            topsOff[i] = a.off || noButton(i);
+            k.shape = Shape::Pill;
+            k.r = topHalfW * std::clamp(a.size, 0.5f, 2.0f);
+            if (noButton(i))
+                continue;
+            float x = w / 2.0f + (static_cast<float>(at) - (static_cast<float>(nTop) - 1.0f) / 2.0f) * step;
             if (foldDown) // the first half left of the fold, the rest right of it
             {
                 const size_t leftN = (nTop + 1) / 2;
                 const float gap = (sc.foldR - sc.foldL) / 2.0f + s.hingeMargin * u;
-                x = i < leftN ? w / 2.0f - gap - topHalfW - static_cast<float>(leftN - 1 - i) * step
-                              : w / 2.0f + gap + topHalfW + static_cast<float>(i - leftN) * step;
+                x = at < leftN ? w / 2.0f - gap - topHalfW - static_cast<float>(leftN - 1 - at) * step
+                               : w / 2.0f + gap + topHalfW + static_cast<float>(at - leftN) * step;
             }
-            topX[i] = x;
+            ++at;
+            k.cx = std::clamp(x + a.dx * d, sc.insetL + k.halfW(), std::max(sc.insetL + k.halfW(), w - sc.insetR - k.halfW()));
+            k.cy = std::clamp(topY + a.dy * d, sc.insetT + k.halfH(), std::max(sc.insetT + k.halfH(), h - sc.insetB - k.halfH()));
         }
 
         controls.assign(s.controls.size(), Placed{});
@@ -598,11 +641,12 @@ namespace touch
         {
             const ControlSpec &c = s.controls[i];
             const ScreenClassSpec::Override *o = overrideOf(i);
-            const Pos &px = o && o->hasX ? o->x : c.x, &py = o && o->hasY ? o->y : c.y;
+            const bool modern = sc.modern && c.hasModern;
+            const Pos &px = o && o->hasX ? o->x : modern ? c.modernX : c.x, &py = o && o->hasY ? o->y : modern ? c.modernY : c.y;
             Placed &k = controls[i];
             k.shape = c.shape;
             k.side = c.side;
-            k.r = (o && o->hasSize ? o->size : c.size) * d * std::clamp(edits.controls[i].size, 0.3f, 3.0f);
+            k.r = (o && o->hasSize ? o->size : modern ? c.modernSize : c.size) * d * std::clamp(edits.controls[i].size, 0.3f, 3.0f);
             const float ox = px.offset * d, oy = py.offset * d;
             if (px.control >= 0)
                 k.cx = controls[px.control].cx + ox;
@@ -627,7 +671,7 @@ namespace touch
             else if (py.ref == "picture_top")
                 k.cy = picT + oy;
             else if (py.ref == "picture_bottom")
-                k.cy = picB + oy;
+                k.cy = std::min(picB, safeB - 286.0f * d) + oy; // a picture that reaches far down: still above the stick and the face buttons
             else
                 k.cy = h / 2.0f + oy;
             if (c.cluster.empty() || i == 0 || s.controls[i - 1].cluster != c.cluster)
@@ -790,9 +834,9 @@ namespace touch
         }
     }
 
-    Box Layout::controlBox(int i) const
+    Box Layout::controlBox(int i) const // past the controls: the top buttons
     {
-        const Placed &k = controls[i];
+        const Placed &k = i < static_cast<int>(controls.size()) ? controls[i] : tops[i - controls.size()];
         return Box{k.cx - k.halfW(), k.cy - k.halfH(), k.cx + k.halfW(), k.cy + k.halfH(), true};
     }
 
@@ -825,20 +869,19 @@ namespace touch
 
     bool Layout::shownIn(int i, int ctx) const
     {
-        return schema && ctx >= 0 && ctx < 32 && (schema->controls[i].when >> ctx & 1u);
+        return schema && ctx >= 0 && ctx < 32 && (schema->controls[i].when >> ctx & 1u) && (showOff || (!off[i] && !(i < 64 && (away >> i & 1u))));
     }
 
     int Layout::hit(float x, float y, int ctx) const
     {
         int best = -1;
         float bestD = FLT_MAX;
-        const float grow = slop();
         for (size_t i = 0; i < controls.size(); ++i)
         {
             const Placed &k = controls[i];
             if (!shownIn(static_cast<int>(i), ctx) || k.shape == Shape::Stick)
                 continue;
-            if (!contains(static_cast<int>(i), x, y, grow))
+            if (!contains(static_cast<int>(i), x, y, grow(k)))
                 continue;
             const float nx = (x - k.cx) / k.halfW(), ny = (y - k.cy) / k.halfH();
             const float dd = nx * nx + ny * ny;
@@ -851,10 +894,27 @@ namespace touch
         return best;
     }
 
-    int Layout::topHit(float x, float y) const
+    bool Layout::topShown(int i, int ctx) const
     {
-        for (size_t i = 0; i < topX.size(); ++i)
-            if (std::fabs(x - topX[i]) <= topHalfW * 1.2f && std::fabs(y - topY) <= topHalfH * 1.5f)
+        if (!schema || (topsOff[i] && (!showOff || tops[i].cx <= 0.0f)))
+            return false;
+        const bool ours = ctx >= 0 && (schema->contexts[ctx].id == "settings" || schema->contexts[ctx].id == "panel");
+        return !ours || tops[i].cy <= topY + topHalfH;
+    }
+
+    float Layout::topRowBottom() const
+    {
+        float b = 0.0f;
+        for (size_t i = 0; i < tops.size(); ++i)
+            if (topShown(static_cast<int>(i), -1) && tops[i].cy <= topY + topHalfH)
+                b = std::max(b, tops[i].cy + tops[i].halfH() + topHalfH * 0.5f);
+        return b;
+    }
+
+    int Layout::topHit(float x, float y, int ctx) const
+    {
+        for (size_t i = 0; i < tops.size(); ++i)
+            if (topShown(static_cast<int>(i), ctx) && std::fabs(x - tops[i].cx) <= tops[i].halfW() * 1.2f && std::fabs(y - tops[i].cy) <= tops[i].halfH() * 1.5f)
                 return static_cast<int>(i);
         return -1;
     }

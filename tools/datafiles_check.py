@@ -144,6 +144,16 @@ def test_timecyc(r):
     check(out2 == out, "timecyc pc layout: the converted file equals the ps2-layout merge")
     check(any("converted" in n and "58" in n for n in notes), "timecyc pc layout: a conversion note")
     check(all(len(l.split()) == 52 for l in out2.decode().splitlines() if l.strip() and not l.startswith("//")), "timecyc output: 52 columns a row")
+    # a row with the last value (DirMult) left out: the disc's row has it
+    cut = mod.decode().splitlines()
+    k = [i for i, l in enumerate(cut) if l.strip() and not l.startswith("//")]
+    cut[k[4]] = " ".join(cut[k[4]].split()[:-1])
+    info, outc, notes = r.run("DATA/TIMECYC.DAT", base, [("cut", ("\n".join(cut) + "\n").encode())])
+    check(info.get("changed") == 1 and info.get("misfits") == 0 and outc == out, "timecyc: a 51-value row gets the disc's last value (%s)" % info)
+    # a PC file's screen filter strength (column 41: full is 255 on PC, 127 on the PS2) is halved
+    info, out_a, notes = r.run("DATA/TIMECYC.DAT", base, [("a", edit_row(base, 0, 4, 40, "255"))])
+    row = [l for l in out_a.decode().splitlines() if l.strip() and not l.startswith("//")][4].split()
+    check(row[40] == "127" and any("halved" in n for n in notes), "timecyc: a filter strength of 255 becomes 127 (%s)" % row[40])
     # rows that would break the PS2 reader
     bad = base.decode().splitlines()
     k = [i for i, l in enumerate(bad) if l.strip() and not l.startswith("//")]
@@ -200,6 +210,22 @@ def test_pedstats(r):
     pc = base.replace(b"STAT_COP 20.0 7.5 10 30 100 50 1.0 1.0 40 1", b"STAT_COP 20.0 7.5 10 30 100 50 1.0 1.0 40 1 7")
     info, out, _ = r.run("DATA/PEDSTATS.DAT", base, [("a", pc)])
     check(info.get("misfits") == 1 and out == base, "pedstats.dat: an extra column is refused (%s)" % info)
+
+
+STREAM_DISC = (b"memory\t\t13550\r\ndevkit_memory\t13550\r\nvehicles\t12\r\npe_lightchangerate\t0.0008\r\npe_lightingbasecap\t0.35\r\n"
+               b"pe_lightingbasemult\t0.4\r\npe_leftx\t8\r\npe_topy\t\t8\r\npe_bRadiosity    1\r\ndef_brightness_pal\t256\r\ndontbuildpaths\r\n")
+
+
+def test_stream_ini(r):
+    # a PC pack's own tuning, without the radiosity and brightness lines
+    pc = (b"memory\t\t99999\r\ndevkit_memory\t99999\r\nvehicles\t12564\r\npe_lightchangerate\t10.0005\r\npe_lightingbasecap\t10.35\r\n"
+          b"pe_lightingbasemult\t10.5\r\npe_leftx\t16\r\npe_topy\t\t16\r\ndontbuildpaths\r\n")
+    info, out, notes = r.run("STREAM.INI", STREAM_DISC, [("pc", pc)])
+    check(info.get("misfits") == 8 and info.get("changed") == 0, "stream.ini: all eight PC values refused (%s)" % info)
+    check(out in (None, STREAM_DISC), "stream.ini: the disc's memory, lighting and border lines stay, lines the mod leaves out too")
+    mild = STREAM_DISC.replace(b"basemult\t0.4", b"basemult\t0.6")
+    info, out, _ = r.run("STREAM.INI", STREAM_DISC, [("a", mild)])
+    check(info.get("misfits") == 0 and info.get("changed") == 1 and out == mild, "stream.ini: a lighting value in range is applied (%s)" % info)
 
 
 MELEE = (b"# comment\r\nSTART_LEVELS\r\n\tLEVEL_H\t0.0\t0.7\t0.5\r\nEND_COMBO\r\n\r\nSTART_COMBO\tUNARMED_1\r\n\tANIMGROUP\tmelee_1\r\n\tRANGES\t1.6\r\n"
@@ -365,6 +391,9 @@ def test_disc(r, disc_dir):
         data = open(p, "rb").read()
         info, out, notes = r.run("DATA/%s.DAT" % n, data, [("same", data)], disc=disc_dir)
         check(out == data and info.get("changed") == 0 and info.get("misfits") == 0, "disc %s.DAT merged with itself comes back unchanged (%s %s)" % (n, info, notes[:2]))
+    data = open(os.path.join(disc_dir, "STREAM.INI"), "rb").read()
+    info, out, notes = r.run("STREAM.INI", data, [("same", data)])
+    check(out == data and info.get("changed") == 0 and info.get("misfits") == 0, "disc STREAM.INI merged with itself comes back unchanged (%s %s)" % (info, notes[:2]))
     # timecyc: the PC layout made from the disc's own file
     data = open(os.path.join(disc_dir, "DATA", "TIMECYC.DAT"), "rb").read()
     pc = pc_variant(edit_row(data, 13, 4, 3, "7"), extra=(3, 3, 3, 4, 4, 4))
@@ -388,6 +417,8 @@ def extract_disc(iso, dest):
     img = sa_disc.IsoImage(iso)
     root = img.find("DATA")
     n = 0
+    os.makedirs(dest, exist_ok=True)
+    open(os.path.join(dest, "STREAM.INI"), "wb").write(img.read_file(img.find("STREAM.INI")))
     for path, rec in img.walk(root, "DATA/"):
         out = os.path.join(dest, path)
         os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -407,7 +438,7 @@ def main():
     try:
         exe = build(work)
         r = Runner(exe, work)
-        for t in (test_timecyc, test_ped, test_pedstats, test_melee, test_object, test_groups, test_tables, test_carmods, test_weap):
+        for t in (test_timecyc, test_ped, test_pedstats, test_stream_ini, test_melee, test_object, test_groups, test_tables, test_carmods, test_weap):
             t(r)
         iso = find_iso(a.iso)
         if iso:

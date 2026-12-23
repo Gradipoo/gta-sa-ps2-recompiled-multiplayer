@@ -41,8 +41,24 @@ namespace ps2perf
         constexpr size_t kFirstSourceCounter = static_cast<size_t>(Counter::GsDraws); // [gta-recomp] summaryLine
         constexpr size_t kFirstSaCounter = static_cast<size_t>(Counter::SaWorldDraws); // [sa] SA_DRAW_STATS=1
 
+        // [sa] The phases' clock (PhaseScope runs at every DMA kick, ~1,000 times a frame). On ARM64 the counter register itself: macOS's
+        // clock_gettime was 1.4 % of the game thread. Only differences are used. PS2X_PERF_CLOCK=0: the host's clock, as before.
         uint64_t nowNs()
         {
+#if defined(__aarch64__) && !defined(_WIN32)
+            static const uint64_t scale = [] { // ns per tick, 32 bits of fraction
+                const char *v = std::getenv("PS2X_PERF_CLOCK");
+                uint64_t hz = 0;
+                __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
+                return (v && *v == '0') || hz == 0u ? uint64_t(0) : static_cast<uint64_t>((static_cast<unsigned __int128>(1000000000u) << 32) / hz);
+            }();
+            if (scale != 0u)
+            {
+                uint64_t ticks = 0;
+                __asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
+                return static_cast<uint64_t>((static_cast<unsigned __int128>(ticks) * scale) >> 32);
+            }
+#endif
             return static_cast<uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(ps2x::hostNow().time_since_epoch()).count());
         }

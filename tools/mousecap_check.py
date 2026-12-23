@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MOUSESTUCK check (tools/tests/mousecap_test.cpp): the mouse capture state machine (src/game/sa_mousecap.h), headless.
+"""MOUSESTUCK check (tools/tests/mousecap_test.cpp): the mouse capture state machine (src/core/input/mouse_capture.h), headless.
 
     python3 tools/mousecap_check.py
 

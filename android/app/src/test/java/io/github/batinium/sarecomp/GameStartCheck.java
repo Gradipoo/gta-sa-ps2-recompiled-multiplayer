@@ -13,10 +13,12 @@ public final class GameStartCheck {
     }
 
     public static void main(String[] args) {
-        check(GameStart.envAllowed("SA_NATIVE_WORLD") && GameStart.envAllowed("PS2X_HIDDEN") && GameStart.envAllowed("SA_HOME"), "the launcher's switches");
-        check(!GameStart.envAllowed("LD_PRELOAD") && !GameStart.envAllowed("PATH") && !GameStart.envAllowed("sa_lower") && !GameStart.envAllowed("SA_"),
+        check(GameStart.envAllowed("SA_NATIVE_WORLD", "SA") && GameStart.envAllowed("PS2X_HIDDEN", "SA") && GameStart.envAllowed("SA_HOME", "SA"), "the launcher's switches");
+        check(!GameStart.envAllowed("LD_PRELOAD", "SA") && !GameStart.envAllowed("PATH", "SA") && !GameStart.envAllowed("sa_lower", "SA") && !GameStart.envAllowed("SA_", "SA"),
                 "other names are refused");
-        check(!GameStart.envAllowed(null) && !GameStart.envAllowed("SA_X Y") && !GameStart.envAllowed("SA_X=1"), "junk names are refused");
+        check(!GameStart.envAllowed(null, "SA") && !GameStart.envAllowed("SA_X Y", "SA") && !GameStart.envAllowed("SA_X=1", "SA"), "junk names are refused");
+        check(GameStart.envAllowed("BULLY_SKIP_MOVIES", "BULLY") && GameStart.envAllowed("SA_HOME", "BULLY") && !GameStart.envAllowed("BULLY_SKIP_MOVIES", "SA"),
+                "another game's own switches, in its app only");
 
         GameStart.Presence p = new GameStart.Presence();
         check(!p.running(1000, false), "nothing started: not running");

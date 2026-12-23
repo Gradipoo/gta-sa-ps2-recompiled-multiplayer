@@ -1,0 +1,3 @@
+# Parked paths (docs/SHARED_CODE.md "Parked paths", tools/parked.py): code in the repository that is not on the shared code yet.
+# One prefix per line, in brackets the gates that still leave it out (all other gates cover it), then the reason.
+# The list only shrinks, the gates in the brackets too: each port stage takes its paths off in the same change. More needs "grow-ok: <why>".

@@ -4,17 +4,15 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "android/pack_abi.h"
-#include "disc/known_games.h"
-#include "game/sa_overlays.h"
 
 #include "ps2_runtime.h"
 
 #include <dlfcn.h>
 #include <sys/stat.h>
 
-#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <type_traits>
 
 #ifndef SA_PACK_ABI
@@ -26,20 +24,20 @@ static_assert(std::is_same_v<sa_pack::GuestFunction, PS2Runtime::RecompiledFunct
 namespace
 {
     const sa_pack::Info *g_pack = nullptr;
-    std::atomic<int> g_pendingOverlay{0}; // an overlay chosen before the pack was there (never, in practice)
+    void *g_library = nullptr;
 }
 
 namespace sa_android
 {
-    std::string gamePackPath()
+    std::string gamePackPath(const PackGame &game)
     {
         if (const char *p = sa_env::nonEmpty("SA_PACK_PATH"))
             return p;
         const char *app = sa_env::nonEmpty("SA_APP_DIR");
-        return std::string(app ? app : ".") + "/pack/" + sa_pack::kLibraryName;
+        return std::string(app ? app : ".") + "/pack/lib" + game.id + "_game.so";
     }
 
-    bool loadGamePack(const std::string &path, std::string &error)
+    bool loadGamePack(const std::string &path, const PackGame &game, std::string &error)
     {
         if (g_pack)
             return true;
@@ -63,7 +61,10 @@ namespace sa_android
         }
         const auto entry = reinterpret_cast<sa_pack::InfoFn>(dlsym(lib, sa_pack::kEntrySymbol));
         const sa_pack::Info *info = entry ? entry() : nullptr;
-        const std::string why = sa_pack::check(info, SA_PACK_ABI, gtasa::disc::kGameSa.id, gtasa::disc::kGameSa.elfSha1);
+        // the disc is looked at here (after the rest is known to be readable): sa_pack::check's own text names San Andreas
+        std::string why = sa_pack::check(info, SA_PACK_ABI, game.id, info && info->elfSha1 ? info->elfSha1 : "");
+        if (why.empty() && std::strcmp(info->elfSha1, game.elfSha1) != 0)
+            why = std::string("the pack was not made from ") + game.disc + ": its executable is " + info->elfSha1;
         if (!why.empty())
         {
             // not closed: its static initialisers already ran (the VU1 microprograms register themselves with the
@@ -74,45 +75,17 @@ namespace sa_android
         }
         ps2xAttachGameTable(info->table, info->tableBase, info->tableEnd, info->tableSlots);
         g_pack = info;
+        g_library = lib;
         size_t count = 0;
         for (uint32_t i = 0; i < info->tableSlots; ++i)
             count += info->table[i] != nullptr ? 1u : 0u;
         std::fprintf(stderr, "[pack] loaded: %s, executable sha1 %s, source %s, %zu entry points in [0x%x, 0x%x), overlays %s\n",
                      info->abi, info->elfSha1, info->source ? info->source : "?", count, info->tableBase, info->tableEnd,
                      info->overlaysInstall ? "yes" : "no");
-        if (const int pending = g_pendingOverlay.exchange(0); pending && info->overlaysSetActiveId)
-            info->overlaysSetActiveId(pending);
         return true;
     }
-}
 
-// The overlay dispatcher src/game/sa_overrides.cpp calls (game/sa_overlays.h): in the desktop build it is the generated
-// registry itself; here it forwards to the pack's copy.
-namespace sa_overlays
-{
-    void install()
-    {
-        if (g_pack && g_pack->overlaysInstall)
-            g_pack->overlaysInstall();
-    }
-
-    void setActiveId(int id)
-    {
-        if (g_pack && g_pack->overlaysSetActiveId)
-            g_pack->overlaysSetActiveId(id);
-        else
-            g_pendingOverlay.store(id);
-    }
-
-    bool setActiveByName(const char *name)
-    {
-        return g_pack && g_pack->overlaysSetActiveByName ? g_pack->overlaysSetActiveByName(name) : false;
-    }
-
-    PS2Runtime::RecompiledFunction cutsceneFunction(uint32_t address)
-    {
-        if (g_pack && g_pack->overlayCutsceneFunction)
-            return reinterpret_cast<PS2Runtime::RecompiledFunction>(g_pack->overlayCutsceneFunction(address));
-        return nullptr;
-    }
+    const sa_pack::Info *loadedPack() { return g_pack; }
+    // dup-ok: this platform's loaded pack; src/ios/game_pack.cpp has the iPhone's, and no app has both
+    void *packSymbol(const char *name) { return g_library ? dlsym(g_library, name) : nullptr; }
 }

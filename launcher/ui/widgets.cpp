@@ -182,6 +182,14 @@ namespace ui
             rectEx(box, mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover), mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover * 0.6f),
                    radius, theme::ink(0.07f + 0.06f * w.hover), hairline());
             break;
+        case ButtonStyle::Second:
+        {
+            const Color top = mix(theme::kSecond, theme::kSecondHi, w.hover);
+            shadow(box.offset(0, px(4)), theme::shade(0.35f + 0.15f * w.hover), px(12), radius);
+            rectEx(box, top, theme::kSecond, radius, withAlpha(theme::kSecondLine, 0.45f + 0.35f * w.hover), hairline());
+            textColor = theme::kSecondText;
+            break;
+        }
         case ButtonStyle::Ghost:
             rect(box, theme::ink(0.07f * w.hover + 0.04f * w.press), radius);
             textColor = mix(theme::kDim, theme::kText, w.hover);
@@ -256,6 +264,17 @@ namespace ui
         focusRing(r, w.focus, radius);
         tooltip(id(idLabel), r, tip);
         return in.clicked && enabled;
+    }
+
+    bool foldRow(std::string_view idLabel, Rect r, float arrowX, bool open)
+    {
+        const Interaction in = interact(id(idLabel), r, true);
+        const float lit = 0.04f * in.w->hover + 0.05f * in.w->press;
+        if (lit > 0.001f)
+            rect(r, theme::ink(lit), px(theme::kRadius));
+        drawIcon(kFontIcons, px(14), arrowX, r.cy(), mix(theme::kDim, theme::kText, in.w->hover), open ? theme::icon::kChevronDown : theme::icon::kChevronRight);
+        focusRing(r.inset(px(2)), in.w->focus, px(theme::kRadius) - px(2));
+        return in.clicked;
     }
 
     bool segmented(std::string_view idLabel, Rect r, const std::vector<std::string> &options, int &selected, bool enabled)
@@ -636,7 +655,7 @@ namespace ui
             if (s.coasting)
             {
                 s.target = std::clamp(s.target + s.velocity * dt, 0.0f, maxScroll);
-                s.velocity *= std::exp(-dt * 3.2f);
+                s.velocity *= std::exp(-dt * (maxScroll > view.h * 6.0f ? 1.8f : 3.2f)); // a long list glides further
                 s.lastScroll = state.wall;
                 if (s.target <= 0 || s.target >= maxScroll || std::fabs(s.velocity) < px(24))
                     s.coasting = false;
@@ -732,6 +751,35 @@ namespace ui
         const Rect thumb{s.view.right() - px(7), y, px(4), thumbH};
         if (state.touch)
         {
+            // a long list (three screens or more) has a handle at the right edge to pull: the whole way down in one go
+            if (s.content > s.view.h * 3.0f)
+            {
+                const float handleH = std::min(px(72), s.view.h * 0.4f), way = s.view.h - handleH;
+                const float hy = s.view.y + (s.pos / maxScroll) * way;
+                const Interaction in = interact(wid ^ 0x5C5C5C5Cull, {s.view.right() - px(26), hy - px(6), px(26), handleH + px(12)}, false);
+                if (in.pressed)
+                {
+                    s.dragging = true;
+                    s.touching = s.panning = s.coasting = false; // the handle has the finger, not the list
+                    s.dragMouse = platform::input.mouseY;
+                    s.dragPos = s.pos;
+                }
+                if (!platform::input.down[platform::kMouseLeft])
+                    s.dragging = false;
+                if (s.dragging && way > 0)
+                {
+                    s.target = s.pos = std::clamp(s.dragPos + (platform::input.mouseY - s.dragMouse) * maxScroll / way, 0.0f, maxScroll);
+                    s.lastScroll = state.wall;
+                }
+                const bool lit = s.dragging || s.panning || s.coasting || state.wall - s.lastScroll < 0.9;
+                if (state.wall - s.lastScroll < 0.9)
+                    wakeAt(s.lastScroll + 0.9);
+                animate(s.bar, lit ? 1.0f : 0.0f, lit ? 16.0f : 5.0f);
+                const float w = px(6) + px(4) * in.w->press;
+                rect({s.view.right() - px(4) - w, s.view.y + (s.pos / maxScroll) * way, w, handleH},
+                     s.dragging ? theme::kPink : theme::ink(0.22f + 0.20f * s.bar), w * 0.5f);
+                return;
+            }
             // a finger scrolls by dragging the content: the bar only shows where it is, for a moment after
             const bool shown = s.panning || s.coasting || state.wall - s.lastScroll < 0.9;
             if (state.wall - s.lastScroll < 0.9)
@@ -778,6 +826,14 @@ namespace ui
         s.revealTop = top - s.view.y;
         s.revealBottom = bottom - s.view.y;
     }
+
+    void scrollBy(Id wid, float distance)
+    {
+        ScrollState &s = g_scrolls[wid];
+        s.target = s.pos = std::clamp(s.pos + distance, 0.0f, std::max(0.0f, s.content - s.view.h));
+        s.stick = false;
+    }
+    Rect scrollView(Id wid) { return g_scrolls[wid].view; }
 
     bool scrolledToEnd(Id wid)
     {

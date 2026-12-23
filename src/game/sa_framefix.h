@@ -11,7 +11,7 @@
 // `framefix dump ID`: the guest frame tree of the model's clump and of its first live car (modelling positions, frame names).
 #pragma once
 
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <atomic>
 #include <cstdint>
@@ -33,7 +33,7 @@ namespace sa::framefix
     // frames in frame-list order (the order RenderWare keeps the children in is voted from the frames matched without doubt).
     // modOff: the mod went off, so once no car of the model is left the model is evicted and comes back from the disc (with
     // the disc's collision and dummies); a later call with modOff false (turned on again) cancels that.
-    bool postMove(int id, const std::string &name, std::vector<sa::rwpc::Frame> from, std::vector<sa::rwpc::Frame> to, bool modOff);
+    bool postMove(int id, const std::string &name, std::vector<core::rw::pc::Frame> from, std::vector<core::rw::pc::Frame> to, bool modOff);
 
     // counters for the `moddraw` line: jobs run, frames moved, clumps touched
     std::string moddrawFields();

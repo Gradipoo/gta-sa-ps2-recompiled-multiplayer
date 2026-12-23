@@ -6,7 +6,7 @@ the layer off, `SA_MAPMODS_OBJECTS=0` only the new objects). New objects: [MODS_
 ## The id space
 
 The PS2 game has model slots 0 to 15079 (`CModelInfo` table); id 15080 and up are texture-dictionary slots and other
-streamed files. The disc's IDE files use 14686 of the slots (highest 15063), **394 are free**. `python tools/sa_free_ids.py
+streamed files. The disc's IDE files use 14686 of the slots (highest 15063), **394 are free on the disc**. The default build has 5900 more model ids (wide ids, `SA_ID_EXTRA` = 5900, ids 15080 to 20979: "Wide ids" below), so **6294 are free in a default build**; a build made with `SA_RELOCATE_IDS=0` or `SA_ID_EXTRA=0` has the 394 only. `python tools/sa_free_ids.py
 <iso>` lists the free runs of your disc image (longest: 3136-3166, 7393-7414, 3194-3213, 3222-3240, 13891-13908, 15064-15079).
 The PC game runs to model id 18630, so PC map and object mods use ids the PS2 game does not have, and PC vanilla objects the
 disc has no model for at all.
@@ -76,6 +76,9 @@ A second problem made a new archive read from the start of the disc: `CStreaming
 sector from the game's own table of disc files (filled at boot for the disc's files), not from a disc search, so a new
 archive got sector 0. The archive's sector is set from the mods layer when the table has none (log: `[sa-newids] archive 5
 MODELS\MODADD.IMG: start sector ...`).
+
+A third way to the same screen: a mod's IDE line names a texture dictionary no archive has ([MODS_MAPS.md](MODS_MAPS.md)
+"Dictionary files the game does not have"; `SA_MODS_TXD_GUARD`).
 
 ### Control command `newids`
 
@@ -176,7 +179,7 @@ files with `gta.dat` lines. Checked with Project Props (317 objects): drawn and 
 3. Scripts get `game.modelId(pcId)` for ids they know from PC lists.
 4. Capacity is 394: small map mods and prop or vehicle packs fit, big map mods (thousands of objects) do not.
 5. The expansion alternative (move the model table and streaming table into larger guest memory and shift the dictionary,
-   collision, IPL and script bases in the ~60 functions that use 15080) was weeks of work and is what the Wide ids stages below shipped (default W = 256, tables relocated by `tools/relocate_tables.py`).
+   collision, IPL and script bases in the ~60 functions that use 15080) was weeks of work and is what the Wide ids stages below shipped (default W = 5900, tables relocated by `tools/relocate_tables.py`).
 
 ## Wide ids (status)
 
@@ -186,13 +189,14 @@ recompiled code). Peds do not need it (their wide number is a host label only).
 
 Stage 0 (built, default on): `tools/relocate_tables.py apply <generated folder>` moves `CModelInfo::ms_modelInfoPtrs` (`0x09F00000`) and `CStreamingInfo` (`0x09F20000`) to their own 1 MB block in guest RAM just below the texture arena by shifting the one literal of every instruction that reaches them; `check` proves none is left. `tools/recompile.py` runs the pass by default (`SA_RELOCATE_IDS=1`, `SA_RELOCATE_TABLES=ptrs,stream`); `SA_RELOCATE_IDS=0` turns it off.
 
-Stage 0b (default `W = 256`): `relocate_tables.py apply ... --shift W` widens the model id space to `15080 + W` (default `15336`) by moving every stream kind base up by `W`. `CMakeLists.txt` defaults `SA_ID_EXTRA` to `256` (overridden by `relocate_tables.json`'s `id_extra` when present), and `sa_mapmods.cpp` hands new objects the tail ids `15080..` first by default (`SA_WIDE_IDS=0` restores disc-gap allocation). Requires `PS2_RAM_SIZE >= 192 MB` (phone/low-RAM 128 MB builds must set `SA_RELOCATE_IDS=0` / `SA_ID_EXTRA=0`). Keep the old 15080-id behaviour with `SA_RELOCATE_IDS=0` (recompile) / `SA_ID_EXTRA=0` / `SA_WIDE_IDS=0`.
+Stage 0b (default `W = 5900`; it was 256 first): `relocate_tables.py apply ... --shift W` widens the model id space to `15080 + W` (default `20980`) by moving every stream kind base up by `W`. `CMakeLists.txt` and `tools/recompile.py` default `SA_ID_EXTRA` to `5900` (overridden by `relocate_tables.json`'s `id_extra` when present), and `sa_mapmods.cpp` hands new objects the tail ids `15080..` first by default (`SA_WIDE_IDS=0` restores disc-gap allocation). Requires `PS2_RAM_SIZE >= 192 MB` (every build has a 256 MB guest RAM block, phones too). Every build's host code gets the numbers from `relocate_tables.json`: `tools/build.py` on a computer, `tools/android.py` / `tools/ios.py` through `tools/table_layout.py` (docs/ANDROID.md "The moved tables"); `src/game/sa_wideids.h` does not compile with extra ids and the old table addresses. Keep the old 15080-id behaviour with `SA_RELOCATE_IDS=0` (recompile) / `SA_ID_EXTRA=0` / `SA_WIDE_IDS=0`.
 
 Memory-card saves keep the PS2 format with wide ids: the STREAMING block holds one byte per original streaming id (20006),
 mapped to the shifted ids on save and load (`src/game/sa_savecompat.cpp`), so a save from a real PS2 (or PCSX2) loads and
 plays at full speed, and the saves written by the 11-27 / 11-28 builds (one byte per wide id) are recognised and still load.
 `SA_SAVE_STREAM_PS2=0` restores the wide block. Check: `python3 tools/save_load_check.py --exe build/sa --save <a PS2 .b>`
-(hidden run: the save must load and run at about one flip per game frame).
+(hidden run: the save must load, not end in a new game, and run at about one flip per game frame). Map mods and saves:
+[MODS_MAPS.md](MODS_MAPS.md) "Saves and map mods".
 
 ### Pool sizes follow the mods
 

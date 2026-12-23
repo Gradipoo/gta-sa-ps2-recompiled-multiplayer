@@ -7,12 +7,13 @@ For every command id 0x0000-0x0A49 the command's handler is run in a small MIPS 
 script engine, with $a1 = id) until it returns. The routines that read operands are not run but recorded:
 CollectParameters(n) = n values (the peek at the next value, 0x1F7AA0, reads nothing), StoreParameters(n) = n output variables, GetPointerToScriptVariable = one variable
 (read and written), ReadTextLabel = one text operand. Values taken from the collected parameters are followed to the
-pool lookups (ped / vehicle / object handles) and to the model table (model ids). A handler that reads the script's
-instruction pointer itself (lists of values, jumps) is marked `special`.
+pool lookups (ped / vehicle / object handles) and to the model table (model ids). A handler that moves the script's
+instruction pointer itself (lists of values, jumps) is marked `special`; one that only looks at it (the place in the script
+is the identity of a corona or a marker it draws) reads no operand with it and is marked `place`.
 
-Output, one line per handled command:  ID KINDS [cond] [special] [unhandled]
+Output, one line per handled command:  ID KINDS [cond] [special] [place] [unhandled]
   KINDS: one letter per operand in order (the letters of src/game/sa_cleo_opcodes.inc: n value, c ped, v vehicle,
-  j object, m model, s text, N output variable, w variable read and written, - none)
+  j object, m model, s text, g global variable whose address is kept, N output variable, w variable read and written, - none)
 The file holds operand kinds only (facts about the command interface), no code; keep it outside the repository. The
 game does the same analysis itself when CLEO scripts first start (src/game/sa_cleo_arity.cpp); this tool is for
 tools/cleo_survey.py --arity and for checking the hand-written table.
@@ -31,6 +32,7 @@ GROUPS = [0x1FAF00, 0x1FC470, 0x1FE500, 0x317060, 0x318910, 0x30BEA0, 0x30D2F0, 
           0x3310A0, 0x3A61F0, 0x3A7EA0, 0x3B8A20, 0x3BB520, 0x49AA20, 0x49D730, 0x4D0F90, 0x4D4380, 0x501690, 0x504430,
           0x5237E0, 0x525710, 0x527460, 0x599D80, 0x59BDF0]
 FN_COLLECT, FN_STORE, FN_VARPTR, FN_TEXT, FN_COND, FN_NEXT = 0x1F77D0, 0x1F7D20, 0x1F8300, 0x1F7200, 0x3077F0, 0x1F7AA0
+FN_GLOBAL = 0x1F8250  # reads one global variable operand and answers its place, not its value (on-screen timers and counters)
 FN_PED, FN_VEH, FN_OBJ = 0x1FFBB0, 0x1FFB70, 0x1FFB30
 PARAMS = 0x6FDFB0
 MODELINFO = 0x7A8780
@@ -64,6 +66,8 @@ class Cpu:
         a &= 0xFFFFFFFF
         if a in self.mem:
             return self.mem[a]
+        if PARAMS <= a < PARAMS + 0x80:  # what the last command left there must not choose the path (a memory dump)
+            return 0
         for base, blob in self.segs:
             if base <= a < base + len(blob):
                 return blob[a - base]
@@ -88,6 +92,7 @@ class Cpu:
         self.r[31] = RET_SENTINEL
         self.events = []
         self.special = False
+        self.place = False
         self.cond = False
         self.nparams = 0
         self.steps = 0
@@ -117,6 +122,10 @@ class Cpu:
         if target == FN_VARPTR:
             self.events.append(["w", None])
             self.ret(VARPTR)
+            return
+        if target == FN_GLOBAL:
+            self.events.append(["g", None])
+            self.ret(0)
             return
         if target == FN_TEXT:
             self.events.append(["s", None])
@@ -293,7 +302,7 @@ class Cpu:
         elif op in (32, 33, 35, 36, 37, 39, 55, 30, 34, 38, 26, 27):
             addr = (r[rs] + simm) & 0xFFFFFFFF
             if addr in (SCRIPT + 0x14, SCRIPT + 0x10) and op in (35, 39):
-                self.special = True
+                self.place = True
             n = {32: 1, 36: 1, 33: 2, 37: 2, 35: 4, 39: 4, 55: 8, 30: 8, 34: 4, 38: 4, 26: 8, 27: 8}[op]
             v = self.rd(addr, n) if op not in (34, 38, 26, 27) else 0
             if op == 32: v = v - 256 if v & 0x80 else v
@@ -309,6 +318,8 @@ class Cpu:
             self.setr(rt, v, taint)
         elif op in (40, 41, 43, 63, 31, 42, 46, 44, 45):
             addr = (r[rs] + simm) & 0xFFFFFFFF
+            if addr in (SCRIPT + 0x14, SCRIPT + 0x10):  # it moves the pointer: its operands are its own business
+                self.special = True
             n = {40: 1, 41: 2, 43: 4, 63: 8, 31: 8}.get(op)
             if n:
                 self.wr(addr, r[rt] & ((1 << (8 * n)) - 1), n)
@@ -342,7 +353,7 @@ def analyse(segs, ids):
             ret, err = 0, "error " + type(e).__name__
         kinds = "".join(e[0] for e in cpu.events)
         unhandled = ret == 0xFF and not cpu.events
-        out[op_id] = {"kinds": kinds, "cond": cpu.cond, "special": cpu.special, "unhandled": unhandled, "err": err}
+        out[op_id] = {"kinds": kinds, "cond": cpu.cond, "special": cpu.special, "place": cpu.place and not cpu.special, "unhandled": unhandled, "err": err}
     return out
 
 
@@ -366,7 +377,7 @@ def main():
         for i, r in sorted(res.items()):
             if r["unhandled"]:
                 continue
-            flags = [x for x in ("cond", "special") if r[x]] + (["error"] if r["err"] else [])
+            flags = [x for x in ("cond", "special", "place") if r[x]] + (["error"] if r["err"] else [])
             f.write("%04X %s%s\n" % (i, r["kinds"] or "-", (" " + " ".join(flags)) if flags else ""))
     handled = sum(1 for r in res.values() if not r["unhandled"])
     print("%d commands handled, %d special, %d errors" % (handled, sum(r["special"] for r in res.values()),
@@ -379,6 +390,8 @@ def main():
                 continue
             r = res.get(i)
             got = r["kinds"] if r else "?"
+            if sig == "r" or (r and r["err"]):  # raw bytes / a loop that does not end on a made-up angle: read by hand
+                continue
             if len(got) != len(sig):
                 bad += 1
                 print("%04X %-40s table %-10s elf %s%s" % (i, name, sig, got, " special" if r and r["special"] else ""))

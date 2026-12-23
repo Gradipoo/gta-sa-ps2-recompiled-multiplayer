@@ -2,7 +2,7 @@
 #pragma once
 
 #include "game/sa_modmgr.h"
-#include "game/sa_toolkeys.h"
+#include "game/sa_portkeys.h"
 #include "game/sa_trainer.h"
 #include "runtime/ps2_control.h"
 
@@ -16,12 +16,12 @@
 namespace gtasa::modscript
 {
     // A key a script may read as the game's: no overlay (trainer, Mod Bay, the keyboard menu) holds the input, and the key is not the
-    // port's own: Esc, the settings menu key, F5 / Insert, a tool's key held in its Ctrl+Shift chord (toolkeys::hiddenFromMods).
+    // port's own: Esc, the settings menu key, F5 / Insert, a tool's key held in its Ctrl+Shift chord (portkeys::hiddenFromMods).
     // [sa] Tool keys: SA_TOOL_KEYS=2 still hands the mods the plain tool keys (both react), as before.
     inline bool keysForGame(int k)
     {
         return !ps2control::gameInputBlocked() && !trainer::locksGame() && !modmgr::blocksInput() && !trainer::menuTakesKey(k) &&
-               !toolkeys::hiddenFromMods(k);
+               !portkeys::hiddenFromMods(k);
     }
 
     // Answer once: from the game thread, or from the timer when the game thread does not get to it in `timeoutMs`.

@@ -1,12 +1,12 @@
 # Shaders: one source, every backend
 
-Every shader of the game and the launcher is written once, in HLSL, and compiled at build time for each graphics
+Every shader of the games and the launcher is written once, in HLSL, and compiled at build time for each graphics
 backend the build has:
 
 | Backend | Output | Compiler | Script |
 |---|---|---|---|
 | D3D11 (Windows) | DXBC (shader model 5.0; the launcher 4.0) | `D3DCompile` in Windows' own `d3dcompiler_47.dll` (what fxc runs; no Windows SDK) | `tools/hlsl_dxbc.py` |
-| Vulkan (Linux, Android, opt-in on Windows) | SPIR-V (Vulkan 1.3; the launcher 1.1) | glslang's HLSL front end | `tools/hlsl_spirv.py` |
+| Vulkan (Linux, Android, opt-in on Windows) | SPIR-V (Vulkan 1.3, and the same shader for 1.1 as a second array for drivers below 1.3, not on Android; the launcher 1.1) | glslang's HLSL front end | `tools/hlsl_spirv.py` |
 | Metal (macOS, iOS) | MSL text (Metal 3.0), compiled by the OS when the renderer starts | glslang, then SPIRV-Cross | `tools/hlsl_msl.py` |
 
 Each script writes a C++ header holding one array (`<name>` for DXBC, `<name>_spv`, `<name>_msl`); the backend passes
@@ -19,12 +19,13 @@ the optional Android frame generation, whose shaders are read from the user's ow
 | File | Entry points | What |
 |---|---|---|
 | `src/render/shaders/present.hlsl` | 2 | the game picture to the window (a textured quad) |
+| `src/render/shaders/crt.hlsl` | 2 | the CRT filter: the game picture to the window in its place ([SETTINGS.md](SETTINGS.md)) |
 | `src/render/shaders/gs_draw.hlsl` | 47 | the GS hardware renderer: 5 vertex shaders, the pixel shader in 42 variants (7 texture reads x dual-source / single-source alpha / no depth write) |
 | `src/render/shaders/gs_util.hlsl` | 7 | full-screen quad, blit, colour / depth fill, the depth-write backdrop and fog passes |
 | `src/render/shaders/ui.hlsl` | 2 | Dear ImGui through the RHI |
 | `launcher/render/d3d11/ui.hlsl` | 2 | the launcher's UI |
 
-`python3 tools/shaderc.py --list` prints the full list (60 entry points today). On this list, the build makes about
+`python3 tools/shaderc.py --list` prints the full list (80 entry points today). On this list, the build makes about
 0.9 MB of SPIR-V and 0.5 MB of MSL text.
 
 ## Adding a shader (a post-process pass, an upscaler, a sharpen)

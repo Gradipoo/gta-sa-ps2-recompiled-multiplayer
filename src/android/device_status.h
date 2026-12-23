@@ -12,6 +12,15 @@
 
 namespace sa_android
 {
+    // The app's name for the message boxes and the texts for the exit codes of disc/sa_disc_id.h that name a game. String
+    // literals, once, before the game starts; unset: San Andreas'.
+    struct AppTexts
+    {
+        const char *name = "GTA San Andreas Recompiled";
+        const char *wrongDisc = "This disc is not the supported one (GTA: San Andreas, USA, v1.03). Choose your disc again";
+    };
+    void setAppTexts(const AppTexts &texts);
+
     // The renderer's current step ("creating the Vulkan device", "first frame" ...): a string literal. Any thread.
     void noteRendererStep(const char *step);
     const char *rendererStep();

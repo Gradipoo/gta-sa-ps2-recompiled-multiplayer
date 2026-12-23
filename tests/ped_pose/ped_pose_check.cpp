@@ -12,7 +12,7 @@
 // offsets). The posing must match within 0.1 mm; the old way (the console bones' matrices used whole) must be off by
 // centimetres, so the check is sensitive.
 #include "game/sa_pedpose.h"
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <cmath>
 #include <cstdio>
@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-using namespace sa::rwpc;
+using namespace core::rw::pc;
 
 namespace
 {

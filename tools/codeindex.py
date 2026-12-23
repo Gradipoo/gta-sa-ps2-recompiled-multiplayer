@@ -10,6 +10,8 @@ build/cache/codeindex.pickle, so a second run only reads the files that changed.
 
 Scope (SCOPE_DIRS): src/, launcher/, tools/ (Python and the tool tests), tests/. Not indexed: third_party/,
 src/rhi/vulkan/lsfg/ (vendored), generated*/, build/. Untracked files are included (new work shows up before a commit).
+load() is that scope (the gates and docs/HELPERS.md use it). load_with_games() adds the games' folders under games/ for searching;
+owner_of() says which game a file belongs to, "" for shared code.
 Known limits: macros that expand to function heads, and K&R-style C, are not understood; a constructor with a brace
 member initializer is indexed, but its body hash may be partial.
 """
@@ -29,6 +31,11 @@ SCOPE_DIRS = ("src", "launcher", "tools", "tests")
 C_EXT = (".cpp", ".cc", ".c", ".h", ".hpp", ".mm", ".m", ".inc")
 PY_EXT = (".py",)
 HEADER_EXT = (".h", ".hpp")
+GAMES_DIR = "games"
+GAMES = {"sa": "San Andreas", "bully": "Bully", "vcs": "Vice City Stories", "lcs": "Liberty City Stories",
+         "stories": "Stories (both cities)"}
+# San Andreas' own places (the game folder of the first game, before it moves to games/sa/)
+SA_PLACES = ("src/game/", "src/main.cpp", "src/android/", "src/ios/")
 EXCLUDE_PARTS = ("/lsfg/", "/third_party/", "/generated", "/build/", "/node_modules/", "/tests/tools/fixtures/")
 
 C_KEYWORDS = frozenset("""if else for while do switch case default break continue return goto struct class union enum typedef
@@ -770,6 +777,24 @@ def scan_file(path, rel):
 
 
 # ---- file list + cache ----------------------------------------------------------------------------------------------
+def owner_of(rel):
+    """Whose file it is: a key of GAMES ("stories": both cities use it), or "" for shared code."""
+    p = rel.split("/")
+    if p[0] == GAMES_DIR and len(p) > 2:
+        return p[2] if p[1] == "stories" and p[2] in ("vcs", "lcs") else p[1]
+    if rel.startswith(SA_PLACES):
+        return "sa"
+    if p[0] in ("tools", "tests") and len(p) > 1 and p[1].split("_")[0] in ("bully", "stories"):
+        return p[1].split("_")[0]
+    return ""
+
+
+def in_game(rel, game):
+    """Is the file the game's own, or shared by both Stories cities when `game` is one of them? "stories" takes both cities."""
+    own = owner_of(rel)
+    return own == game or (game in ("vcs", "lcs") and own == "stories") or (game == "stories" and own in ("vcs", "lcs"))
+
+
 def in_scope(rel):
     if not rel.endswith(C_EXT + PY_EXT):
         return False
@@ -780,20 +805,39 @@ def in_scope(rel):
     return not any(p in r for p in EXCLUDE_PARTS)
 
 
-def list_files(root=ROOT):
-    """Tracked + untracked (not ignored) files in scope, relative, '/'-separated."""
+def list_under(root, dirs):
+    """Tracked + untracked (not ignored) files under `dirs`, relative, '/'-separated."""
     try:
-        out = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "--"] + list(SCOPE_DIRS),
+        out = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "--"] + list(dirs),
                              capture_output=True, text=True, timeout=30).stdout.split("\n")
         files = [f for f in out if f]
     except Exception:
         files = []
     if not files:  # not a git checkout (tests use plain folders)
-        for d in SCOPE_DIRS:
+        for d in dirs:
             for dp, dn, fn in os.walk(os.path.join(root, d)):
-                dn[:] = [x for x in dn if x not in ("build", "generated", ".git", "__pycache__")]
+                dn[:] = [x for x in dn if x not in ("build", ".git", "__pycache__") and not x.startswith("generated")]
                 files += [os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/") for f in fn]
-    return sorted(f for f in set(files) if in_scope(f) and os.path.isfile(os.path.join(root, f)))
+    return sorted(f for f in set(files) if os.path.isfile(os.path.join(root, f)))
+
+
+def list_files(root=ROOT):
+    """The files in scope of load()."""
+    return [f for f in list_under(root, SCOPE_DIRS) if in_scope(f)]
+
+
+def game_files(root=ROOT):
+    """The code files under games/. A game that joined with its own copy of the shared code (games/stories/src/X next to src/X) is
+    listed without those copies: the shared original is the one to find."""
+    out = []
+    for rel in list_under(root, [GAMES_DIR]):
+        if not rel.endswith(C_EXT + PY_EXT) or any(p in "/" + rel for p in EXCLUDE_PARTS):
+            continue
+        inner = rel.split("/", 2)[-1]
+        if inner.split("/")[0] in SCOPE_DIRS and os.path.isfile(os.path.join(root, inner)):
+            continue
+        out.append(rel)
+    return out
 
 
 def _cache_tag():
@@ -851,6 +895,14 @@ def load(root=ROOT, cache=True, files=None, rebuild=False):
     return out
 
 
+def load_with_games(root=ROOT, cache=True, rebuild=False, game=None):
+    """load() plus the games' folders (game_files). game: only that game's files and the shared ones."""
+    out = dict(load(root, cache=cache, rebuild=rebuild))
+    own = os.path.join(root, "build", "cache", "codeindex_all_games.pickle") if cache else False
+    out.update(load(root, cache=own, files=game_files(root), rebuild=rebuild))
+    return {r: d for r, d in out.items() if not owner_of(r) or in_game(r, game)} if game else out
+
+
 def entries(index):
     """Flat list of searchable entries: functions, header declarations and constants (dicts with 'file' and 'kind')."""
     out = []
@@ -901,7 +953,7 @@ HOMES = [
     ("tests/test_files.h", "scratch files for the headless C++ checks: sa_test::writeFile (= sa_util::writeFile)", ""),
     ("src/util/bytes.h","little / big endian integers in a byte buffer (le16 / le32 / be32 / putLe16 / putLe32 / putLe64 / putLeF32 / putBe32; not guest RAM)",
      "le16 le32 be32 be16 get32 put16 put32 put64 putf putLe16 putLe32 putLe64 putLeF32 putBe32"),
-    ("src/util/sha1.h", "SHA-1 hex of a buffer (identifies the game executable)", "sha1 sha1Hex"),
+    ("src/util/sha1.h", "SHA-1, streaming class Sha1 + sha1Hex (next to src/util/sha256.h)", "sha1 sha1Hex Sha1"),
     ("src/util/sa_home.h", "the data home (sa_home): default folder, marker, resolve() of the game / saves / mods paths (tools/sa_paths.py in Python)",
      "defaultHome gameHome resolveHome dataHome"),
     ("src/util/crc32.h", "CRC-32 (0xEDB88320), continuable", "crc32 crc32Of pngCrc32"),
@@ -920,23 +972,23 @@ HOMES = [
     ("src/util/u8path.h", "std::filesystem::path <-> UTF-8 std::string: sa_util::u8 / pathOf", "u8 pathOf fromU8 u8path"),
     ("src/util/settings_rows.h", "settings registration: settings::Rows (page / section once; toggle / choice / menuKey / spec)",
      "settingsRows Rows addToggle addChoice"),
-    ("src/game/sa_hook.h", "replace a guest function with a host hook (lookup + replace + 'cannot hook' line)",
+    ("src/core/guest/hook.h", "replace a guest function with a host hook (lookup + replace + 'cannot hook' line)",
      "hook hookGuest replaceGuest"),
     ("src/game/sa_guest.h", "guest RAM view (PS2_RAM_SIZE), rd/wr accessors, CPool walking",
      "inRam rd32 rd16 rd16s rd8 rdf rdu wr32 wrf wr16 wr8 r32 rdF ram guestRam slotUsed slotAddr poolOf pedPool"),
-    ("src/game/sa_hook.h", "hook a game function (replaceFunction, keep the original, report a failure)", "replace hookFunction hookGame replaceHook"),
+    ("src/core/guest/hook.h", "hook a game function (replaceFunction, keep the original, report a failure)", "replace hookFunction hookGame replaceHook"),
     ("src/game/sa_addr.h", "game addresses + struct offsets (SLUS_209.46); relocated tables only via sa_wideids.h", ""),
     ("src/game/sa_wideids.h", "relocated / widened tables (model infos, streaming, render lists ...)", ""),
     ("src/game/sa_keygen.h", "the game's name keys (CKeyGen::GetUppercaseKey: model info +4)", "modelKey uppercaseKey keyOfName"),
     ("src/game/sa_modscript.h", "what the CLEO and Lua script hosts share: answer-once replies, keys the game may read", "once keysForGame"),
-    ("src/game/sa_vu1_window.h", "VU1 world / vehicle / ped setup: VU data rows, window-matrix fold, strip det / ADC bridging, VcsWorld constants",
+    ("src/core/vu1/vu1_window.h", "VU1 world / vehicle / ped setup: VU data rows, window-matrix fold, strip det / ADC bridging, VcsWorld constants",
      "vuRow foldWindow windowFromData homXYW stripDet det3d bridgeStrip transientStrip windowTex colourScaled colourFinal clipRowsZW primOf helperProgram"),
     ("src/game/sa_camview.h", "camera view + world-to-screen projection", "worldToScreen project camView"),
     ("src/ui/key_repeat.h", "the overlay menus' key tracker: ui::KeyRepeat (now / prev, edge, auto-repeat after 0.38 s every 60 ms)",
      "KeyRepeat keyRepeat autoRepeat"),
     ("src/game/sa_model_origin.h", "where a model comes from for the overlays: modelorigin::originOf(kind, model, imgToo) (name + disc / mod source, 2 s cache)",
      "originOf modelOrigin modelSource sourceOf"),
-    ("tools/gamectl.py", "THE hidden-run harness (HiddenGame: scratch copy, env, start, boot, quit) + control-channel commands",
+    ("tools/gamectl.py", "THE hidden-run harness (HiddenGame for SA or Bully: scratch copy, env, start, boot, quit) + control-channel commands",
      "HiddenGame add_hidden_args split_argv numbers reply_fields Checks skip_intro wait_player boot perf launch_hidden "
      "wait_ready send available cmd shot tap frames"),
     ("tools/headless.py", "build and run a headless C++ test (compiler search, incremental build, a check's main)",
@@ -958,7 +1010,7 @@ for _home, _what, _names in HOMES:
 
 
 SHARED_PY = {"gamectl.py", "sa_paths.py", "toolchain.py", "build_dir.py", "codeindex.py", "guestdb.py", "slots.py",
-             "app_ids.py", "sa_disc.py", "headless.py", "android_env.py", "deps.py", "progress.py", "pngio.py", "filehash.py", "elfio.py"}
+             "app_ids.py", "sa_disc.py", "chd.py", "headless.py", "android_env.py", "deps.py", "progress.py", "pngio.py", "filehash.py", "elfio.py"}
 
 
 def main():

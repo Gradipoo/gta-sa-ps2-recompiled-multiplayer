@@ -1,16 +1,20 @@
 // [sa] See sa_textmod.h.
 #include "game/sa_textmod.h"
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
+#include "core/text/gxt.h" // the GXT container, PC button tokens
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 #include "game/sa_mod_formats.h"
 #include "game/sa_mods.h"
+#include "game/sa_trainer.h" // guestRam
 #include "runtime/ps2_control.h"
+#include "runtime/ps2_side_executor.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <atomic>
@@ -39,7 +43,7 @@ namespace sa::textmod
         constexpr uint32_t kMissionName = 0x24u;
         constexpr uint32_t kChunk = 64u * 1024u;
         constexpr uint32_t kMaxChunks = 64u; // 4 MB of host-made strings in guest memory at most
-        constexpr uint64_t kMaxFile = 64ull << 20;
+        constexpr uint64_t kMaxFile = 0x7FFFFFFFull;
         const char *const kLangName[] = {"American", "French", "German", "Italian", "Spanish"};
         const char *const kLangFile[] = {"TEXT/AMERICAN.GXT", "TEXT/FRENCH.GXT", "TEXT/GERMAN.GXT", "TEXT/ITALIAN.GXT", "TEXT/SPANISH.GXT"};
 
@@ -150,47 +154,7 @@ namespace sa::textmod
                 st.lostCp.insert(c);
         }
 
-        // the console font's bytes -> UTF-8 (the host's toasts and the control channel)
-        std::string gameToUtf8(const std::string &s)
-        {
-            std::string o;
-            for (unsigned char b : s)
-            {
-                char32_t c = b;
-                if (b >= 0x80 && b <= kHiEnd)
-                    c = kHi[b - 0x80];
-                else if (b > kHiEnd)
-                    c = '?';
-                if (c < 0x80)
-                    o += static_cast<char>(c);
-                else
-                {
-                    o += static_cast<char>(0xC0 | (c >> 6));
-                    o += static_cast<char>(0x80 | (c & 0x3F));
-                }
-            }
-            return o;
-        }
-
         // ---- decoders (to code points) ----
-        bool validUtf8(const std::string &s, bool &multi)
-        {
-            multi = false;
-            for (size_t i = 0; i < s.size();)
-            {
-                const unsigned char c = static_cast<unsigned char>(s[i]);
-                const size_t n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 99;
-                if (n == 99)
-                    return false;
-                for (size_t k = 1; k <= n; ++k)
-                    if (i + k >= s.size() || (static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
-                        return false;
-                if (n)
-                    multi = true;
-                i += n + 1;
-            }
-            return true;
-        }
         std::u32string decodeUtf8(const std::string &s)
         {
             std::u32string o;
@@ -238,60 +202,6 @@ namespace sa::textmod
                 best = std::max(best, run);
             }
             return best >= 4;
-        }
-
-        // PC control tokens ~k~~PED_SPRINT~ -> the console's ~x~ (the pairs the PC and PS2 texts of the same line give)
-        const char *padToken(const std::string &n)
-        {
-            static const std::map<std::string, const char *> m = {
-                {"CONVERSATION_NO", "~<~"}, {"CONVERSATION_YES", "~>~"}, {"GO_LEFT", "~<~"}, {"GO_RIGHT", "~>~"}, {"GO_FORWARD", "~u~"},
-                {"GO_BACK", "~d~"}, {"GROUP_CONTROL_BWD", "~d~"}, {"GROUP_CONTROL_FWD", "~u~"}, {"PED_ANSWER_PHONE", "~K~"},
-                {"PED_CYCLE_WEAPON_LEFT", "~M~"}, {"PED_CYCLE_WEAPON_RIGHT", "~V~"}, {"PED_DUCK", "~A~"}, {"PED_FIREWEAPON", "~o~"},
-                {"PED_JUMPING", "~q~"}, {"PED_LOCK_TARGET", "~J~"}, {"PED_LOOKBEHIND", "~C~"}, {"PED_SNIPER_ZOOM_IN", "~M~"},
-                {"PED_SNIPER_ZOOM_OUT", "~V~"}, {"PED_SPRINT", "~x~"}, {"TOGGLE_SUBMISSIONS", "~C~"}, {"VEHICLE_ACCELERATE", "~x~"},
-                {"VEHICLE_BRAKE", "~q~"}, {"VEHICLE_ENTER_EXIT", "~t~"}, {"VEHICLE_FIREWEAPON_ALT", "~K~"}, {"VEHICLE_HANDBRAKE", "~J~"},
-                {"VEHICLE_HORN", "~A~"}, {"VEHICLE_LOOKLEFT", "~M~"}, {"VEHICLE_LOOKRIGHT", "~V~"}, {"VEHICLE_STEERLEFT", "~<~"},
-                {"VEHICLE_STEERRIGHT", "~>~"}, {"VEHICLE_STEERUP", "~u~"}, {"VEHICLE_STEERDOWN", "~d~"}, {"VEHICLE_TURRETUP", "~u~"},
-                {"VEHICLE_TURRETDOWN", "~d~"}, {"VEHICLE_TURRETLEFT", "~<~"}, {"VEHICLE_TURRETRIGHT", "~>~"}};
-            auto it = m.find(n);
-            return it == m.end() ? nullptr : it->second;
-        }
-        std::string convertTokens(const std::string &s, EncStats &st)
-        {
-            if (s.find("~k~~") == std::string::npos)
-                return s;
-            std::string o;
-            for (size_t i = 0; i < s.size();)
-            {
-                if (s.compare(i, 4, "~k~~") == 0)
-                {
-                    const size_t e = s.find('~', i + 4);
-                    bool ok = e != std::string::npos && e > i + 4 && e - (i + 4) <= 40;
-                    for (size_t k = i + 4; ok && k < e; ++k)
-                        ok = std::isupper(static_cast<unsigned char>(s[k])) || std::isdigit(static_cast<unsigned char>(s[k])) || s[k] == '_';
-                    if (ok)
-                    {
-                        const std::string name = s.substr(i + 4, e - i - 4);
-                        if (const char *t = padToken(name))
-                        {
-                            o += t;
-                            ++st.tokensMapped;
-                        }
-                        else
-                        {
-                            std::string w = name;
-                            for (char &c : w)
-                                c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                            o += "(" + w + ")";
-                            ++st.tokensGeneric;
-                        }
-                        i = e + 1;
-                        continue;
-                    }
-                }
-                o += s[i++];
-            }
-            return o;
         }
 
         // ---- the key hash (CText::KeyGetHash: CRC32 of the upper-case key, no final inversion) ----
@@ -385,8 +295,8 @@ namespace sa::textmod
                 bool bom = s.size() >= 3 && s.compare(0, 3, "\xEF\xBB\xBF") == 0;
                 if (bom)
                     s.erase(0, 3);
-                bool multi = false;
-                if (bom || (validUtf8(s, multi) && multi))
+                const bool multi = std::any_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
+                if (bom || (multi && sa_util::validUtf8(s)))
                 {
                     enc = "UTF-8";
                     text = decodeUtf8(s);
@@ -451,7 +361,7 @@ namespace sa::textmod
                 it.table = table;
                 it.key = key;
                 it.hash = hashKey(key);
-                it.text = convertTokens(val, p.st);
+                it.text = core::gxt::convertTokens(val, p.st.tokensMapped, p.st.tokensGeneric);
                 if (key.size() > 7)
                     ++p.longKeys;
                 ++p.perTable[table];
@@ -461,68 +371,9 @@ namespace sa::textmod
         }
 
         // ---- GXT (PC and PS2 share the layout: version 4, TABL / TKEY / TDAT) ----
-        struct RawTable
-        {
-            std::string name;
-            std::vector<std::pair<uint32_t, std::string>> e; // hash, bytes as stored (8-bit) or UTF-8-ish code units (16-bit: u16 pairs)
-        };
-        struct RawGxt
-        {
-            int bits = 8, version = 0;
-            std::vector<RawTable> tables;
-        };
-        uint32_t rd32(const std::string &d, size_t o) { uint32_t v = 0; std::memcpy(&v, d.data() + o, 4); return v; }
-        uint16_t rd16(const std::string &d, size_t o) { uint16_t v = 0; std::memcpy(&v, d.data() + o, 2); return v; }
-
-        bool readGxt(const std::string &d, RawGxt &g, std::string &err)
-        {
-            if (d.size() < 16)
-                return err = "too short for a GXT", false;
-            g.version = rd16(d, 0);
-            g.bits = rd16(d, 2);
-            if (d.compare(4, 4, "TABL") != 0)
-                return err = "GXT version " + std::to_string(g.version) + " without a TABL chunk (an older game's GXT or not a GXT)", false;
-            if (g.version != 4 || (g.bits != 8 && g.bits != 16))
-                return err = "GXT version " + std::to_string(g.version) + " / " + std::to_string(g.bits) + " bit is not the San Andreas layout (version 4, 8 or 16 bit)", false;
-            const uint32_t tsz = rd32(d, 8);
-            if (tsz % 12 || tsz / 12 > 2048 || 12ull + tsz > d.size())
-                return err = "damaged TABL chunk", false;
-            for (uint32_t i = 0; i < tsz / 12; ++i)
-            {
-                char nm[9] = {};
-                std::memcpy(nm, d.data() + 12 + i * 12, 8);
-                size_t p = rd32(d, 12 + i * 12 + 8);
-                RawTable t;
-                t.name = upper(nm);
-                if (p + 8 > d.size())
-                    return err = "table " + t.name + " lies outside the file", false;
-                if (d.compare(p, 4, "TKEY") != 0)
-                    p += 8; // a mission table starts with its name
-                if (p + 8 > d.size() || d.compare(p, 4, "TKEY") != 0)
-                    return err = "table " + t.name + ": no TKEY chunk", false;
-                const uint32_t ks = rd32(d, p + 4);
-                const size_t keys = p + 8, tdat = keys + ks;
-                if (ks % 8 || tdat + 8 > d.size() || d.compare(tdat, 4, "TDAT") != 0)
-                    return err = "table " + t.name + ": damaged TKEY / TDAT chunks", false;
-                const uint32_t ds = rd32(d, tdat + 4);
-                const size_t data = tdat + 8;
-                if (data + ds > d.size())
-                    return err = "table " + t.name + ": TDAT outside the file", false;
-                const size_t unit = g.bits / 8;
-                for (uint32_t k = 0; k < ks / 8; ++k)
-                {
-                    const uint32_t off = rd32(d, keys + k * 8), hash = rd32(d, keys + k * 8 + 4);
-                    if (off >= ds)
-                        continue;
-                    size_t e = data + off;
-                    while (e + unit <= data + ds && (unit == 1 ? d[e] != 0 : (d[e] || d[e + 1])))
-                        e += unit;
-                    t.e.emplace_back(hash, d.substr(data + off, e - (data + off)));
-                }
-                g.tables.push_back(std::move(t));
-            }
-            return true;
-        }
+        using core::gxt::RawGxt; // the GXT container and the PC button tokens: src/core/text/gxt.h
+        using core::gxt::RawTable;
+        using core::gxt::readGxt;
 
         void parseGxt(const std::string &raw, Parsed &p)
         {
@@ -552,14 +403,14 @@ namespace sa::textmod
                             else
                                 s += static_cast<char>(c);
                         }
-                        it.text = convertTokens(s, p.st);
+                        it.text = core::gxt::convertTokens(s, p.st.tokensMapped, p.st.tokensGeneric);
                     }
                     else
                     {
                         std::string s;
                         for (size_t i = 0; i + 1 < bytes.size(); i += 2)
                             putGame(s, static_cast<char32_t>(static_cast<unsigned char>(bytes[i]) | (static_cast<unsigned char>(bytes[i + 1]) << 8)), p.st);
-                        it.text = convertTokens(s, p.st);
+                        it.text = core::gxt::convertTokens(s, p.st.tokensMapped, p.st.tokensGeneric);
                     }
                     p.items.push_back(std::move(it));
                 }
@@ -576,7 +427,7 @@ namespace sa::textmod
                 p.error = "empty, unreadable or over 64 MB";
                 return p;
             }
-            const std::string leaf = path.filename().string();
+            const std::string leaf = sa_util::u8(path.filename());
             const std::string ext = lower(leaf.substr(leaf.rfind('.') == std::string::npos ? leaf.size() : leaf.rfind('.')));
             if (ext == ".gxt")
             {
@@ -646,6 +497,31 @@ namespace sa::textmod
             uint32_t base, used;
         };
         std::vector<Chunk> g_arena;
+        // [sa] texts the host sets while the game runs (setRuntime): their own 256-byte guest copy, rewritten in place
+        struct Live
+        {
+            std::string text;
+            uint32_t guest = 0;
+            bool dirty = true;
+        };
+        constexpr uint32_t kLiveBytes = 256;
+        std::unordered_map<uint32_t, Live> g_live;
+        std::atomic<bool> g_anyLive{false};
+
+        // g_mu held
+        uint32_t scriptLiveText(PS2Runtime *rt, uint8_t *rdram, Live &l)
+        {
+            if (!l.guest)
+                l.guest = ps2MainOf(rt)->guestMalloc(kLiveBytes, 16u);
+            if (l.guest && l.dirty)
+            {
+                const size_t n = std::min<size_t>(l.text.size(), kLiveBytes - 1);
+                std::memcpy(rdram + (l.guest & 0x1FFFFFFFu), l.text.c_str(), n);
+                rdram[(l.guest & 0x1FFFFFFFu) + n] = 0;
+                l.dirty = false;
+            }
+            return l.guest;
+        }
 
         void loadDisc(int lang)
         {
@@ -746,7 +622,7 @@ namespace sa::textmod
                     File file;
                     file.mod = m.name;
                     file.rel = f.rel;
-                    file.p = parseFile(m.dir / fs::path(f.rel), f.rel);
+                    file.p = parseFile(m.dir / sa_util::pathOf(f.rel), f.rel);
                     g_files.push_back(std::move(file));
                 }
             }
@@ -775,7 +651,7 @@ namespace sa::textmod
                         std::fprintf(stderr, "[sa-textmod] guest text memory is full (4 MB): the disc's text is used for the rest\n");
                     return 0;
                 }
-                const uint32_t base = rt->guestMalloc(kChunk, 16u);
+                const uint32_t base = ps2MainOf(rt)->guestMalloc(kChunk, 16u);
                 if (!base)
                     return 0;
                 g_arena.push_back({base, 0});
@@ -799,7 +675,7 @@ namespace sa::textmod
                     if (disc->generation() != g_builtGen)
                         rebuild();
                 }
-                if (g_any.load(std::memory_order_relaxed))
+                if (g_any.load(std::memory_order_relaxed) || g_anyLive.load(std::memory_order_relaxed))
                 {
                     const uint32_t self = GPR_U32(ctx, 4) & 0x1FFFFFFFu, kp = GPR_U32(ctx, 5) & 0x1FFFFFFFu;
                     if (kp && kp < PS2_RAM_SIZE - 64u && self && self < PS2_RAM_SIZE - 64u)
@@ -814,6 +690,13 @@ namespace sa::textmod
                             if (lang > 4)
                                 lang = 0;
                             std::lock_guard<std::mutex> lock(g_mu);
+                            if (const auto l = g_live.find(h); l != g_live.end())
+                                if (const uint32_t addr = scriptLiveText(runtime, rdram, l->second))
+                                {
+                                    setReturnU32(ctx, addr);
+                                    ctx->pc = GPR_U32(ctx, 31);
+                                    return;
+                                }
                             g_lang = static_cast<int>(lang);
                             if (g_effLang != g_lang)
                                 compose(g_lang);
@@ -948,6 +831,47 @@ namespace sa::textmod
         }
     }
 
+    std::string gameToUtf8(const std::string &s)
+    {
+        std::string o;
+        for (unsigned char b : s)
+        {
+            char32_t c = b;
+            if (b >= 0x80 && b <= kHiEnd)
+                c = kHi[b - 0x80];
+            else if (b > kHiEnd)
+                c = '?';
+            if (c < 0x80)
+                o += static_cast<char>(c);
+            else
+            {
+                o += static_cast<char>(0xC0 | (c >> 6));
+                o += static_cast<char>(0x80 | (c & 0x3F));
+            }
+        }
+        return o;
+    }
+
+    void setRuntime(const std::string &key, const std::string &text)
+    {
+        if (key.empty() || key.size() > 24)
+            return;
+        std::lock_guard<std::mutex> lock(g_mu);
+        const uint32_t h = hashKey(key);
+        if (g_live.size() >= 1024 && !g_live.count(h))
+            return;
+        Live &l = g_live[h];
+        if (l.text != text)
+            l.text = text, l.dirty = true;
+        g_anyLive = true;
+    }
+
+    void removeRuntime(const std::string &key)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_live.erase(hashKey(key));
+    }
+
     bool lookup(const std::string &key, std::string &utf8)
     {
         if (!g_on.load() || !g_any.load() || key.empty() || key.size() > 24)
@@ -970,6 +894,43 @@ namespace sa::textmod
             return false;
         utf8 = gameToUtf8(s->text);
         return true;
+    }
+
+    bool gameText(const std::string &key, std::string &utf8)
+    {
+        const uint8_t *ram = gtasa::trainer::guestRam();
+        auto *disc = gtasa::mods::current();
+        if (!ram || !disc || key.empty() || key.size() > 24)
+            return false;
+        std::lock_guard<std::mutex> lock(g_mu);
+        const uint32_t h = hashKey(key);
+        if (const auto l = g_live.find(h); l != g_live.end())
+            return utf8 = gameToUtf8(l->second.text), true;
+        if (g_on.load() && disc->generation() != g_builtGen)
+            rebuild();
+        const uint32_t lang = ram[::gtasa::addr::kPrefsLanguage & 0x1FFFFFFFu];
+        g_lang = lang > 4 ? 0 : static_cast<int>(lang);
+        if (g_effLang != g_lang)
+            compose(g_lang);
+        std::vector<std::string> tables;
+        const uint8_t *game = ram + (::gtasa::addr::worldrender::quicksave::kTheText & 0x1FFFFFFFu);
+        if (game[kMissionFlag])
+        {
+            char nm[9] = {};
+            std::memcpy(nm, game + kMissionName, 8);
+            tables.push_back(upper(nm));
+        }
+        tables.push_back("MAIN");
+        for (const std::string &t : tables)
+        {
+            if (const auto m = g_eff.find(t); g_on.load() && m != g_eff.end())
+                if (const auto s = m->second.find(h); s != m->second.end())
+                    return utf8 = gameToUtf8(s->second.text), true;
+            if (const auto d = g_disc[g_lang].t.find(t); d != g_disc[g_lang].t.end())
+                if (const auto s = d->second.find(h); s != d->second.end())
+                    return utf8 = gameToUtf8(s->second), true;
+        }
+        return false;
     }
 
     void registerFormats()
@@ -1018,7 +979,7 @@ namespace sa::textmod
                                  !off && gtasa::mods::current(), [] { g_on = false; });
         if (off || !gtasa::mods::current())
             return;
-        if (!sa_hook::tryReplace(runtime, ::gtasa::addr::kFnTextGet, &getHook, g_orig))
+        if (!core::hook::tryReplace(runtime, ::gtasa::addr::kFnTextGet, &getHook, g_orig))
             std::fprintf(stderr, "[sa-textmod] cannot hook CText::Get 0x%x: text mods are listed but not applied\n", ::gtasa::addr::kFnTextGet);
         // textmod [status|list|get KEY [TABLE]|reload|on|off]
         ps2control::addCommand("textmod", [](const std::string &args, ps2control::Reply reply) { command(args, std::move(reply)); });

@@ -53,8 +53,14 @@ def compile_dxbc(dll, source, entry, profile, defines):
         name, _, value = d.partition("=")
         macros[i] = ShaderMacro(name.encode(), (value or "1").encode())  # fxc's /D NAME is NAME=1
     code, errors = ctypes.c_void_p(), ctypes.c_void_p()
-    hr = fn(text, len(text), os.path.abspath(source).encode("mbcs"), macros, D3D_COMPILE_STANDARD_FILE_INCLUDE,
-            entry.encode(), profile.encode(), D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, ctypes.byref(code), ctypes.byref(errors))
+    # the name goes in as code page text, which a folder in another alphabet has no letters for: the bare name, from its own folder
+    here = os.getcwd()
+    os.chdir(os.path.dirname(os.path.abspath(source)))
+    try:
+        hr = fn(text, len(text), os.path.basename(source).encode("mbcs"), macros, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+                entry.encode(), profile.encode(), D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, ctypes.byref(code), ctypes.byref(errors))
+    finally:
+        os.chdir(here)
     messages = blob_bytes(errors).decode("utf-8", "replace") if errors.value else ""
     if hr < 0 or not code.value:
         sys.stderr.write(messages)
@@ -69,7 +75,7 @@ def fxc_dxbc(fxc, source, entry, profile, defines, folder):
         cmd = [fxc, "/nologo", "/O3", "/T", profile, "/E", entry, "/Fo", out]
         for d in defines:
             cmd += ["/D", d]
-        result = subprocess.run(cmd + [source], capture_output=True, text=True)
+        result = subprocess.run(cmd + [source], capture_output=True, text=True, errors="replace")
         if result.returncode != 0:
             sys.stderr.write(result.stdout + result.stderr)
             sys.exit("hlsl_dxbc: fxc failed on %s %s" % (source, entry))

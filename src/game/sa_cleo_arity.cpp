@@ -3,8 +3,10 @@
 // (group function, $a1 = command id) until it returns. The routines that read operands are not run but counted:
 // CollectParameters(n) = n values (the peek at the next value, 0x1F7AA0, reads nothing), StoreParameters(n) = n outputs, GetPointerToScriptVariable = a variable that is read
 // and written, ReadTextLabel = a text operand. Values taken from the collected parameters are followed into the pool
-// lookups (ped / vehicle / object handles) and the model table (model ids). Handlers that read the instruction pointer
-// themselves (lists of values, jumps) are marked special. Nothing is written to game memory: stores go to a private map.
+// lookups (ped / vehicle / object handles) and the model table (model ids). Handlers that move the instruction pointer
+// themselves (lists of values, jumps) are marked special. A handler that only looks at it reads no operand with it: the place
+// in the script is the identity of the corona or marker it draws (ADD_SPHERE, DRAW_CORONA, the LOCATE commands). Those counted
+// as special until 2026-12-19, some of them only when the last command's leftover operands asked for a marker. Nothing is written to game memory: stores go to a private map.
 // Addresses: SLUS_209.46 v1.03.
 #include "game/sa_cleo_arity.h"
 
@@ -56,6 +58,8 @@ namespace gtasa::cleo
             std::vector<Event> ev;
             bool special = false, cond = false;
             bool nullPools = false, nullDeref = false; // second pass: pool lookups answer null; did the handler use it
+            int minusParam = -1;     // third pass: this collected value is -1 ...
+            bool minusLooked = false; // ... and the handler looked it up in a pool all the same
             int nparams = 0, depth = 0;
             uint64_t steps = 0, limit = 0;
 
@@ -64,6 +68,8 @@ namespace gtasa::cleo
                 auto it = mem.find(a);
                 if (it != mem.end())
                     return it->second;
+                if (a - kParams < 0x80u) // what the last command left there must not choose the path
+                    return static_cast<int>((a - kParams) / 4) == minusParam ? 0xFF : 0;
                 return a < kRamSize ? ram[a] : 0;
             }
             uint64_t rd(uint32_t a, int n)
@@ -114,6 +120,9 @@ namespace gtasa::cleo
                 case kVarPtr:
                     ev.push_back({'w', -1});
                     return ret(kVarPtrRet);
+                case kGlobalVar:
+                    ev.push_back({'g', -1});
+                    return ret(0);
                 case kText:
                     ev.push_back({'s', -1});
                     return ret(0);
@@ -121,6 +130,7 @@ namespace gtasa::cleo
                     cond = true;
                     return ret(0);
                 case kPed: case kVeh: case kObj:
+                    minusLooked |= a1 == 0xFFFFFFFFu;
                     if (t[5] >= 0)
                         for (Event &e : ev)
                             if (e.kind == 'n' && e.param == t[5])
@@ -335,8 +345,6 @@ namespace gtasa::cleo
                     const uint32_t addr = static_cast<uint32_t>(RS + static_cast<uint64_t>(simm));
                     if (addr < 0x10000)
                         nullDeref = true;
-                    if ((addr == kScript + 0x14 || addr == kScript + 0x10) && (op == 35 || op == 39))
-                        special = true;
                     const int n = op == 32 || op == 36 ? 1 : op == 33 || op == 37 ? 2 : op == 35 || op == 39 ? 4 : 8;
                     uint64_t v = rd(addr, n);
                     if (op == 32) v = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int8_t>(v)));
@@ -358,6 +366,8 @@ namespace gtasa::cleo
                     const int n = op == 40 ? 1 : op == 41 ? 2 : op == 43 ? 4 : 8;
                     if (addr < 0x10000)
                         nullDeref = true;
+                    if (addr == kScript + 0x14 || addr == kScript + 0x10) // it moves the pointer: its operands are its own business
+                        special = true;
                     wr(addr, RT, n);
                     break;
                 }
@@ -370,7 +380,7 @@ namespace gtasa::cleo
             CommandInfo run(uint32_t fn, uint16_t id, bool nullPass = false)
             {
                 nullPools = nullPass;
-                nullDeref = false;
+                nullDeref = minusLooked = false;
                 mem.clear();
                 std::memset(r, 0, sizeof r);
                 for (int &x : t)
@@ -422,9 +432,22 @@ namespace gtasa::cleo
             CommandInfo ci = cpu.run(kGroups[id / 100], static_cast<uint16_t>(id));
             if (ci.handled && ci.kinds.find_first_of("cvj") != std::string::npos && !ci.special && !ci.error)
             {
+                const auto first = cpu.ev;
+                const bool deref = cpu.nullDeref; // of an empty field of the made-up entity
                 // again with every pool lookup answering null (a stale handle): safe when nothing then reads through it
                 const CommandInfo nullRun = cpu.run(kGroups[id / 100], static_cast<uint16_t>(id), true);
                 ci.nullSafe = !cpu.nullDeref && !nullRun.error;
+                // and once per handle with -1 in its place: "the one the sequence runs for" of the task commands, "no car", ...
+                for (size_t k = 0; k < ci.kinds.size() && k < 32; ++k)
+                {
+                    if (ci.kinds[k] != 'c' && ci.kinds[k] != 'v' && ci.kinds[k] != 'j')
+                        continue;
+                    cpu.minusParam = first[k].param;
+                    const CommandInfo minusRun = cpu.run(kGroups[id / 100], static_cast<uint16_t>(id));
+                    if (!cpu.minusLooked && cpu.nullDeref <= deref && !minusRun.error)
+                        ci.minusOk |= 1u << k;
+                    cpu.minusParam = -1;
+                }
             }
             if (ci.handled)
                 out[static_cast<uint16_t>(id)] = std::move(ci);

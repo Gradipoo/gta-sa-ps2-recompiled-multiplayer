@@ -15,9 +15,11 @@
 //   Gamepad        D-pad and A / B, as above
 // The game keeps running (and drawing) behind the panel; it only stops receiving input while the panel is open.
 #include "ui/settings_menu.h"
+#include "ui/gametext.h" // [sa] the menus' language: texts are looked up where they are measured / drawn
 #include "ui/help_card.h" // [sa] the help block's "more" and the help card (shared with F5)
 #include "ui/key_repeat.h" // the key tracker's edges and auto-repeat
 #include "ui/list_scroll.h"
+#include "ui/menu_host.h" // what is a game's own: its other menus, its rows on the first page
 #include "ui/menu_fit.h" // [sa] Compact rows, the bottom sheet (docs/UX_MENUS.md)
 #include "ui/menu_touch.h"
 #include "ui/overlay_exit.h"
@@ -26,15 +28,9 @@
 #include "ui/prompts_menus.h"
 #include "ui/theme.h"
 
-#include "game/sa_modmgr.h" // [sa] the mod manager card page draws from here too
-#include "ui/text_form.h"
-#include "game/sa_keymap_view.h" // [sa] the keyboard map page
-#include "game/sa_lua.h"    // [sa] Lua mods draw text / boxes / menus (drawScriptHud)
-#include "game/sa_diag.h"   // [sa] the report page (F10)
-#include "game/sa_glyphs.h" // [sa] the footer names the gamepad's buttons when one is in use
-#include "game/sa_trainer.h" // [sa] G2: the F5 trainer draws from here (keeps src/main.cpp untouched); notify() = toast
 
 #include "platform/platform.h"
+#include "platform/second_screen.h" // [sa] the menus on a second screen
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
 #include "settings/settings_layout.h" // [sa] F2 categories (docs/UX_MENUS.md)
@@ -122,8 +118,10 @@ namespace ui
         // keys, a group of their own, may share the on-foot keys but not the menu keys). False (with the reason in
         // g_refusal) when refused.
         std::string g_refusal;
+        std::string g_takenFrom; // the control the key belonged to until now
         bool bindKey(const settings::Spec &s, int key)
         {
+            g_takenFrom.clear();
             if (key != 0 && !s.group.empty())
                 for (const settings::Spec &o : settings::all())
                     if (&o != &s && o.type == settings::Type::Key && !o.group.empty() &&
@@ -131,10 +129,12 @@ namespace ui
                     {
                         if (!o.optional || !s.optional) // a menu key never takes a control's key, nor gives its own
                         {
-                            g_refusal = std::string(keyName(key)) + " is already \"" + settings::layout::labelOf(o) + "\" (" + settings::layout::pageOf(o) + ").";
+                            g_refusal = gametext::tagged("{0} is already \"{1}\" ({2}).", {keyName(key), settings::layout::labelOf(o), settings::layout::pageOf(o)});
                             return false;
                         }
                         settings::set(o.key, 0);
+                        if (o.key != s.partner && s.key != o.partner)
+                            g_takenFrom = settings::layout::labelOf(o);
                     }
             g_refusal.clear();
             return settings::set(s.key, key);
@@ -203,19 +203,18 @@ namespace ui
         // What the help block shows for a setting.
         std::string helpText(const settings::Spec &s)
         {
-            std::string text = s.help;
+            std::string text = gametext::tr(s.help);
             if (s.helpExtra) // [sa]
-                text += " " + s.helpExtra();
+                text += " " + gametext::trs(s.helpExtra());
             if (s.apply == settings::Apply::Restart)
-                text += " Applies the next time the game starts.";
+                text += " " + gametext::tr("Applies the next time the game starts.");
             if (settings::overridden(s.key))
-                text += " Locked: the environment variable " + s.env + " sets it for this run; start the game without it to "
-                        "change it here.";
+                text += " " + gametext::trf("Locked: the environment variable {0} sets it for this run; start the game without it to change it here.", {s.env});
             else if (s.locked && s.locked())
-                text += " " + s.lockedNote;
+                text += " " + gametext::tr(s.lockedNote);
             if (s.type == settings::Type::Key)
-                text += s.optional ? " Enter, then press a key, mouse button or wheel (Esc: cancel). Delete or right click: clear."
-                                   : " Enter, then press a key (Esc: cancel).";
+                text += " " + gametext::tr(s.optional ? "Enter, then press a key, mouse button or wheel (Esc: cancel). Delete or right click: clear."
+                                                      : "Enter, then press a key (Esc: cancel).");
             return text;
         }
 
@@ -225,7 +224,7 @@ namespace ui
             std::vector<std::string> out;
             for (const std::string &c : settings::layout::categories())
                 for (const settings::Spec &s : settings::all())
-                    if (!s.hidden && settings::layout::placeOf(s).cat == c)
+                    if (s.rowShown() && settings::layout::placeOf(s).cat == c)
                     {
                         out.push_back(c);
                         break;
@@ -237,7 +236,7 @@ namespace ui
         {
             std::vector<const settings::Spec *> v;
             for (const settings::Spec &s : settings::all())
-                if (!s.hidden && settings::layout::placeOf(s).cat == cat)
+                if (s.rowShown() && settings::layout::placeOf(s).cat == cat)
                     v.push_back(&s);
             std::stable_sort(v.begin(), v.end(), [](const settings::Spec *a, const settings::Spec *b) {
                 return settings::layout::placeOf(*a).rank < settings::layout::placeOf(*b).rank;
@@ -253,7 +252,7 @@ namespace ui
                         return n;
             return {};
         }
-        std::map<std::string, bool> g_fold; // "category|sub-category" -> opened (absent: the first sub-category is open, Advanced is closed)
+        std::map<std::string, bool> g_fold; // "category|sub-category" -> opened (absent: closed)
         bool foldOpen(const std::string &key, bool def)
         {
             const auto it = g_fold.find(key);
@@ -277,12 +276,13 @@ namespace ui
             if (r.kind == MRow::Setting && r.spec)
                 return helpText(*r.spec);
             if (r.kind == MRow::Page)
-                return "Opens the " + r.label + " settings.";
+                return gametext::trf("Opens the {0} settings.", {gametext::tr(r.label)});
             if (r.kind == MRow::Reset)
-                return "Puts every setting of this page back to its default (buttons and presets are not touched).";
+                return gametext::tr("Puts every setting of this page back to its default (buttons and presets are not touched).");
             if (r.kind == MRow::Fold)
-                return r.label == "Advanced" ? std::string("Rare, technical and testing settings of this page, closed until you open them. Enter, a tap or Right opens them, Left closes them.")
-                                             : "The " + r.label + " settings of this page. Enter, a tap or Right shows them, Left hides them.";
+                return r.label == "Advanced"  ? gametext::tr("Rare, technical and testing settings of this page, closed until you open them. Enter, a tap or Right opens them, Left closes them.")
+                       : r.label == "Presets" ? gametext::tr("The presets of this page. Enter, a tap or Right shows them, Left hides them.")
+                                              : gametext::trf("Settings of this page: {0}. Enter, a tap or Right shows them, Left hides them.", {gametext::tr(r.label)});
             return "";
         }
 
@@ -321,10 +321,7 @@ namespace ui
                 e.button = launcher ? "Exit" : "Quit";
                 e.type = settings::Type::Action;
                 e.confirm = true;
-                e.help = launcher ? "Ends the game and goes back to the launcher. Settings are saved; the game itself is saved from the pause "
-                                    "menu or at a save point."
-                                  : "Closes the game. Settings are saved; the game itself is saved from the pause menu or at a save point. "
-                                    "On an iPhone or iPad the launcher comes back when you open the app again.";
+                e.help = host::exitHelp(launcher);
                 e.onChange = [](int) {
                     close();
                     platform::exitGame("settings menu");
@@ -334,7 +331,7 @@ namespace ui
             return s;
         }
 
-        // [sa] A category's rows: its sub-categories (folds when the page holds more than 8 rows), then Advanced (closed by default).
+        // [sa] A category's rows: its sub-categories (folds, unless each holds a single row), then Advanced (closed by default).
         std::vector<MRow> buildCategoryRows(const std::string &cat)
         {
             struct Sub
@@ -344,7 +341,7 @@ namespace ui
             };
             std::vector<Sub> subs;
             Sub adv;
-            adv.name = "Advanced";
+            adv.name = TR_NOOP("Advanced");
             int plain = 0;
             for (const settings::Spec *s : categoryRows(cat))
             {
@@ -360,7 +357,7 @@ namespace ui
                     subs.push_back({pl.sub, {}}), it = subs.end() - 1;
                 it->specs.push_back(s);
             }
-            const bool folds = subs.size() > 1 && plain > 8;
+            const bool folds = subs.size() > 1 && plain > static_cast<int>(subs.size());
             const bool touchEdit = cat == "Controls" && theme::metrics().touchDevice;
             std::vector<MRow> rows;
             auto addSpec = [&](const settings::Spec *s) {
@@ -384,12 +381,14 @@ namespace ui
             };
             for (size_t i = 0; i < subs.size(); ++i)
             {
-                if (folds)
+                // [sa] one row on top (Graphics > Look), or one that is named like its sub-category (Draw distance), needs no fold around it
+                const bool single = subs[i].specs.size() == 1 && (i == 0 || settings::layout::labelOf(*subs[i].specs[0]) == subs[i].name);
+                if (folds && !single)
                 {
-                    if (!addFold(subs[i].name, static_cast<int>(subs[i].specs.size()), i == 0 || (touchEdit && subs[i].name.rfind("Touch", 0) == 0 && subs[i].name != "Touch camera")))
+                    if (!addFold(subs[i].name, static_cast<int>(subs[i].specs.size()), false))
                         continue;
                 }
-                else if (subs.size() > 1)
+                else if (subs.size() > 1 && !folds)
                 {
                     MRow h;
                     h.kind = MRow::Header;
@@ -443,7 +442,9 @@ namespace ui
                 h.kind = MRow::Header;
                 h.label = "Session";
                 rows.push_back(std::move(h));
-                for (const settings::Spec *q : {&editLayoutSpec(), &exitSpec()})
+                std::vector<const settings::Spec *> session = host::sessionRows();
+                session.insert(session.end(), {&editLayoutSpec(), &exitSpec()});
+                for (const settings::Spec *q : session)
                 {
                     if (q == &editLayoutSpec() && !theme::metrics().touchDevice)
                         continue; // a computer reaches the editor from the Touch controls page
@@ -479,20 +480,20 @@ namespace ui
         {
             switch (s.type)
             {
-            case settings::Type::Toggle: return v ? "On" : "Off";
+            case settings::Type::Toggle: return gametext::tr(v ? "On" : "Off");
             case settings::Type::Choice:
                 if (s.displayValue) // [sa] V-sync: "Off (frame generation)"
                     if (const std::string t = s.displayValue(v); !t.empty())
-                        return t;
-                return shortChoice(choiceLabel(s, v));
+                        return gametext::trs(t);
+                return shortChoice(gametext::tr(choiceLabel(s, v)).c_str());
             case settings::Type::Integer:
             {
                 char buf[48];
-                std::snprintf(buf, sizeof buf, s.format.c_str(), v);
+                std::snprintf(buf, sizeof buf, gametext::tr(s.format).c_str(), v); // a language may word the unit; tools/i18n.py check keeps its % the same
                 return buf;
             }
             case settings::Type::Key: return v == 0 ? "-" : platform::keyName(v);
-            case settings::Type::Action: return s.button.empty() ? s.label : s.button;
+            case settings::Type::Action: return gametext::tr(s.button.empty() ? s.label : s.button);
             }
             return "";
         }
@@ -504,8 +505,8 @@ namespace ui
             {
                 if (s.displayValue)
                     if (const std::string t = s.displayValue(v); !t.empty())
-                        return t;
-                return choiceLabel(s, v);
+                        return gametext::trs(t);
+                return gametext::tr(choiceLabel(s, v));
             }
             return valueText(s, v);
         }
@@ -514,30 +515,36 @@ namespace ui
         bool lockedBySetting(const settings::Spec &s) { return !lockedByEnv(s) && s.locked && s.locked(); }
         int shownValue(const settings::Spec &s) { return lockedBySetting(s) ? (s.lockedValueFn ? s.lockedValueFn() : s.lockedValue) : settings::value(s.key); }
 
-        void say(const std::string &text) { gtasa::trainer::notify(text); }
+        using host::say;
 
         // A change of a setting from the menu: the same toast whatever started it (key, click, gamepad).
         void changeTo(const settings::Spec &s, int v)
         {
             if (lockedByEnv(s))
             {
-                say(settings::layout::labelOf(s) + ": set by " + s.env + " for this run");
+                say(gametext::tagged("{0}: set by {1} for this run", {settings::layout::labelOf(s), s.env}));
                 return;
             }
             if (lockedBySetting(s))
             {
-                say(settings::layout::labelOf(s) + ": not available with the current settings (see the help)");
+                say(gametext::tagged("{0}: not available with the current settings (see the help)", {settings::layout::labelOf(s)}));
                 return;
             }
             if (!settings::set(s.key, v))
             {
-                say(settings::layout::labelOf(s) + ": not changed");
+                say(gametext::tagged("{0}: not changed", {settings::layout::labelOf(s)}));
                 return;
             }
-            std::string text = settings::layout::labelOf(s) + ": " + valueText(s, v);
-            if (restartPending(s))
-                text += " (next start)";
-            say(text);
+            // [sa] the value as the English menu shows it: the toast (and its log line) stay English, the screen shows the language
+            const std::string value = [&] {
+                const std::string t = s.type == settings::Type::Choice && s.displayValue ? s.displayValue(v) : std::string();
+                return s.type == settings::Type::Choice ? (t.empty() ? shortChoice(choiceLabel(s, v)) : t)
+                       : s.type == settings::Type::Toggle ? std::string(v ? "On" : "Off")
+                       : s.type == settings::Type::Integer ? [&] { char buf[48]; std::snprintf(buf, sizeof buf, s.format.c_str(), v); return std::string(buf); }()
+                                                           : valueText(s, v);
+            }();
+            say(restartPending(s) ? gametext::tagged("{0}: {1} (next start)", {settings::layout::labelOf(s), value})
+                                  : gametext::tagged("{0}: {1}", {settings::layout::labelOf(s), value}));
         }
 
         // dir = +1 / -1: Right / Left, 0: Enter
@@ -583,7 +590,7 @@ namespace ui
                     target = p;
             if (lockedByEnv(*target) || lockedBySetting(*target))
             {
-                say(settings::layout::labelOf(row) + ": not available now");
+                say(gametext::tagged("{0}: not available now", {settings::layout::labelOf(row)}));
                 return;
             }
             g_capturing = target->key;
@@ -620,9 +627,10 @@ namespace ui
                     continue;
                 const std::string label = settings::layout::labelOf(*s);
                 if (bindKey(*s, key))
-                    say(label + ": " + platform::keyName(key));
+                    say(g_takenFrom.empty() ? gametext::tagged("{0}: {1}", {label, platform::keyName(key)})
+                                            : gametext::tagged("{0}: {1}. {2} lost this key.", {label, platform::keyName(key), g_takenFrom}));
                 else
-                    say("Not changed: " + g_refusal);
+                    say(gametext::tagged("Not changed: {0}", {gametext::plainText(g_refusal)}));
                 g_capturing.clear();
                 g_mouseHold = s->optional;
                 break;
@@ -634,7 +642,7 @@ namespace ui
             for (const settings::Spec &s : settings::all())
                 if (settings::layout::pageOf(s) == page && s.type != settings::Type::Action && !s.transient)
                     settings::set(s.key, s.defaultValue);
-            say(page + ": defaults restored");
+            say(gametext::tagged("{0}: defaults restored", {page}));
         }
 
         // ---- look: the shared theme (ui/theme.h), as the trainer, the Mod Bay and the CLEO list ----
@@ -647,7 +655,8 @@ namespace ui
         {
             ImFont *font = theme::font();
             const float room = maxX - x;
-            auto wid = [&](float sz) { return font->CalcTextSizeA(sz, FLT_MAX, 0.0f, label.c_str()).x; };
+            const std::string &shown = gametext::tr(label);
+            auto wid = [&](float sz) { return font->CalcTextSizeA(sz, FLT_MAX, 0.0f, shown.c_str()).x; };
             auto lineH = [&](float sz) { return (font->GetFontBaked(sz)->Ascent - sz * 0.36f) * 2.0f; }; // as the rows' top()
             const float slack = std::max(1.0f, theme::metrics().px * 2.0f);
             float sz = theme::snap(fs);
@@ -661,7 +670,7 @@ namespace ui
                 return;
             }
             const float two = theme::snap(fs * 0.68f);
-            const float h = font->CalcTextSizeA(two, FLT_MAX, room, label.c_str()).y;
+            const float h = font->CalcTextSizeA(two, FLT_MAX, room, shown.c_str()).y;
             if (h <= rowH - 4.0f)
             {
                 const float y = mid - h * 0.5f;
@@ -849,7 +858,7 @@ namespace ui
             ImFont *font = ImGui::GetFont();
             const touchmenu::Kind k = rowKind(r);
             const float size = theme::snap(k == touchmenu::Kind::Value ? fs : fs * 0.84f);
-            auto w = [&](const std::string &t) { return t.empty() ? 0.0f : font->CalcTextSizeA(size, 1e9f, 0.0f, t.c_str()).x; };
+            auto w = [&](const std::string &t) { return t.empty() ? 0.0f : font->CalcTextSizeA(size, 1e9f, 0.0f, gametext::tr(t).c_str()).x; };
             float out = w(rowValue(r));
             if (r.spec && r.spec->type == settings::Type::Choice)
                 for (const settings::Choice &c : r.spec->choices)
@@ -872,7 +881,6 @@ namespace ui
         }
 
         // the rows' window on the screen and the layout inside it (every row, headings too, one row high)
-        touchmenu::Rect bodyRect(const Geo &g) { return {g.x0, g.by, g.x0 + g.w, g.by + g.rowH * static_cast<float>(g.shown)}; }
         const list::Layout &rowLayout(const Geo &g, int n)
         {
             static list::Layout l;
@@ -925,7 +933,7 @@ namespace ui
         float chromeNeed(const std::vector<MRow> &rows, const Geo &g)
         {
             ImFont *font = ImGui::GetFont();
-            auto tw = [&](float size, const std::string &t) { return t.empty() ? 0.0f : font->CalcTextSizeA(size, 1e9f, 0.0f, t.c_str()).x; };
+            auto tw = [&](float size, const std::string &t) { return t.empty() ? 0.0f : font->CalcTextSizeA(size, 1e9f, 0.0f, gametext::tr(t).c_str()).x; };
             float need = 0.0f;
             int selectable_ = 0;
             for (const MRow &r : rows)
@@ -957,7 +965,7 @@ namespace ui
         {
             g_f2Need.begin(std::to_string(g_level) + "/" + std::to_string(static_cast<int>(g0.fs)) + "/" + std::to_string(rows.size()));
             ImFont *font = ImGui::GetFont();
-            auto tw = [&](float size, const std::string &t) { return t.empty() ? 0.0f : font->CalcTextSizeA(size, 1e9f, 0.0f, t.c_str()).x; };
+            auto tw = [&](float size, const std::string &t) { return t.empty() ? 0.0f : font->CalcTextSizeA(size, 1e9f, 0.0f, gametext::tr(t).c_str()).x; };
             Geo g = g0;
             g.x0 = 0.0f;
             g.w = 100000.0f; // the controls sit at the right: their room is what is left of the label
@@ -982,10 +990,10 @@ namespace ui
                     const touchmenu::RowRects rr = rowRects(r, 0.0f, g, true);
                     controls = g.w - (rr.labelRight - g.fs * 0.3f);
                 }
-                need = std::max(need, g.pad + 2.0f + tw(g.fs, r.label + " *") + controls + g.fs * 0.3f);
+                need = std::max(need, g.pad + 2.0f + tw(g.fs, gametext::tr(r.label) + " *") + controls + g.fs * 0.3f);
             }
             g_valueCol = keep;
-            const float title = tw(theme::metrics().title, "SETTINGS") + tw(g.small, platform::keyName(settings::value("controls.menu_key")));
+            const float title = tw(theme::metrics().title, gametext::tr("SETTINGS")) + tw(g.small, platform::keyName(settings::value("controls.menu_key")));
             need = std::max(need, title + g.headH * 4.0f + g.fs * 1.5f);
             if (menufit::fitFullOn()) // [sa] ui_audit 2026-11-29 (SA_MENU_FIT_FULL=0: rows and title only, as UX2 shipped it)
                 need = std::max(need, chromeNeed(rows, g));
@@ -1014,7 +1022,7 @@ namespace ui
         else if (!s->optional)
             return settings::layout::labelOf(*s) + " cannot be cleared.";
         if (!bindKey(*s, bound))
-            return g_refusal;
+            return gametext::plainText(g_refusal); // the control channel's answer stays English
         return "";
     }
 
@@ -1094,8 +1102,33 @@ namespace ui
         return out;
     }
 
-    bool settingsMenuBlocksInput() { return g_open || g_releaseWait || gtasa::modmgr::blocksInput() || ui::textform::blocksKeys() || gtasa::diag::pageOpen() || gtasa::keymap::view::pageIsOpen() || ui::overlay::holdsInput() || touch::editing(); } // [sa] + the report page; [exit] + the keys of a close, held
-    bool settingsMenuWaitingForKey() { return g_open && !g_capturing.empty(); }
+    void installSettingsMenuCommand()
+    {
+        // menu <page>|close|scroll <0..1> -> ok: the settings menu opened on a page (screenshots of it in hidden runs)
+        ps2control::addCommand("menu", [](const std::string &args, ps2control::Reply reply) {
+            if (args == "close")
+                closeSettingsMenu();
+            else if (args.rfind("scroll ", 0) == 0)
+                scrollSettingsMenu(static_cast<float>(std::atof(args.c_str() + 7)));
+            else if (args.rfind("click ", 0) == 0) // [sa] click FX FY [right]: a mouse click at that point (fractions of the window)
+            {
+                float fx = 0.0f, fy = 0.0f;
+                char side[8] = {};
+                std::sscanf(args.c_str() + 6, "%f %f %7s", &fx, &fy, side);
+                clickSettingsMenu(fx, fy, side[0] == 'r');
+            }
+            else if (args == "state")
+                return reply("ok " + settingsMenuState());
+            else if (args == "rows") // [uipolish2] the page's rows with the length of their help text (tools/ui_audit.py)
+                return reply("ok " + settingsMenuRows());
+            else
+                openSettingsMenu(args);
+            reply("ok");
+        });
+    }
+
+    bool settingsMenuBlocksInput() { return !ui::overlay::touchOwned() && (g_open || g_releaseWait || host::othersOpen() || ui::overlay::holdsInput() || touch::editing()); } // [sa] + the report page; [exit] + the keys of a close, held; [sa] not a menu worked by touch on the second screen
+    bool settingsMenuWaitingForKey() { return (g_open && !g_capturing.empty()) || host::typing(); } // [sa] + typing in another page of the game's
 
     namespace
     {
@@ -1111,7 +1144,9 @@ namespace ui
             for (const ui::prompts::Item &it : its)
                 need += ui::prompts::itemWidth(it, sz) + sz * 1.1f;
             const float pad = sz * 0.6f, w = std::min(need + pad * 2.0f, m.x1 - m.x0), h = sz * 1.32f + pad * 1.2f;
-            const float x = (m.x0 + m.x1 - w) * 0.5f, y = m.y1 - h - pad;
+            float x = 0.0f, y = 0.0f;
+            if (!touch::editorHintSpot(w, h, x, y)) // beside the editor's bar, off the controls
+                return;
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), theme::withAlpha(theme::palette().panel, 0.88f), h * 0.3f);
             ui::prompts::draw(dl, x + pad, y + h * 0.5f, x + w - pad, sz, its, theme::palette().dim, 1);
@@ -1128,13 +1163,10 @@ namespace ui
             overlay::declare({"settings", [] { return g_open; }, [] { openSettingsMenu(""); }, [] { closeSettingsMenu(); },
                               [] { return g_open && g_level >= 0 ? (g_level = -1, true) : false; }});
         }
-        gtasa::modmgr::draw(); // [sa] mod manager: drops, installs, the card page
-        ui::textform::draw();  // [sa] the text form of the Mods pages (rename, find, install path)
-        gtasa::lua::drawScriptHud(); // [sa] Lua mods: text, boxes and menus a script draws (sa_lua_hud.cpp)
-        gtasa::trainer::draw(); // [sa] G2: F5 trainer (own window, own key); a hidden run draws it only when opened
-        gtasa::keymap::view::draw(); // [sa] F2 > Keyboard & mouse > Keyboard map
-        gtasa::diag::frame(); // [sa] F10 report page, report toasts, plugins switched off after errors
-        touch::setEditorOverlay(&drawEditorHints); // drawn by the touch controls, over the editor's toolbar
+        host::drawOthers();
+        platform::second::Scope there(host::onSecondScreen()); // [sa] the settings menu
+        touch::setEditorOverlay(&drawEditorHints); // drawn by the touch controls, beside the editor's bar
+        touch::setTranslator(&ui::gametext::trs);
         if (ps2control::hiddenMode() && !g_open) // a hidden run opens it only through openSettingsMenu
         {
             g_releaseWait = false; // no physical input to wait for
@@ -1190,9 +1222,9 @@ namespace ui
                 int first = sel; // a heading right above the row stays in view
                 if (first > 0 && rows[static_cast<size_t>(first - 1)].kind == MRow::Header)
                     --first;
-                list::ListView(bodyRect(g), rowLayout(g, n), top).ensureVisible(first, sel);
+                list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).ensureVisible(first, sel);
             }
-            list::ListView(bodyRect(g), rowLayout(g, n), top).clamp();
+            list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).clamp();
         };
         if (g.fs != g_lastFs) // Menu size changed (live): the pixel position means something else now
             g_follow = true;
@@ -1201,7 +1233,7 @@ namespace ui
         settle(g_follow);
         if (g_scrollTo >= 0.0f)
         {
-            list::ListView lv(bodyRect(g), rowLayout(g, static_cast<int>(rows.size())), g_top[static_cast<size_t>(g_level + 1)]);
+            list::ListView lv(touchmenu::listWindow(g), rowLayout(g, static_cast<int>(rows.size())), g_top[static_cast<size_t>(g_level + 1)]);
             lv.setOffset(g_scrollTo * lv.maxOffset());
             g_scrollTo = -1.0f;
         }
@@ -1294,7 +1326,8 @@ namespace ui
                     {
                         g_confirming = "reset";
                         g_confirmUntil = ImGui::GetTime() + 3.0;
-                        say(ui::prompts::confirmWord() + " again to restore every setting of " + pages[static_cast<size_t>(g_level)] + " (this page, its sub-categories and Advanced)");
+                        say(gametext::tagged("{0} again to restore every setting of {1} (this page, its sub-categories and Advanced)",
+                                             {ui::prompts::confirmWord(), pages[static_cast<size_t>(g_level)]}));
                     }
                     return;
                 }
@@ -1323,14 +1356,16 @@ namespace ui
                 {
                     if (lockedByEnv(s) || lockedBySetting(s))
                     {
-                        say(settings::layout::labelOf(s) + ": not available now");
+                        say(gametext::tagged("{0}: not available now", {settings::layout::labelOf(s)}));
                         break;
                     }
                     if (s.confirm && !(g_confirming == s.key && ImGui::GetTime() < g_confirmUntil))
                     {
                         g_confirming = s.key;
                         g_confirmUntil = ImGui::GetTime() + 3.0;
-                        say(settings::layout::labelOf(s) + ": " + (ui::prompts::device() == ui::prompts::Device::Touch ? "tap" : "press " + ui::prompts::confirmWord()) + " again to confirm");
+                        say(ui::prompts::device() == ui::prompts::Device::Touch
+                                ? gametext::tagged("{0}: tap again to confirm", {settings::layout::labelOf(s)})
+                                : gametext::tagged("{0}: press {1} again to confirm", {settings::layout::labelOf(s), ui::prompts::confirmWord()}));
                         break;
                     }
                     g_confirming.clear();
@@ -1339,7 +1374,7 @@ namespace ui
                     if (s.onChange)
                         s.onChange(0);
                     if (s.key.rfind("presets.", 0) != 0) // a preset says what it set itself
-                        say(settings::layout::labelOf(s) + ": done");
+                        say(gametext::tagged("{0}: done", {settings::layout::labelOf(s)}));
                     break;
                 }
                 }
@@ -1352,7 +1387,7 @@ namespace ui
                     if (const settings::Spec *p = findSpec(r.spec->partner))
                         t = p;
                 if (t->optional && settings::set(t->key, 0))
-                    say(settings::layout::labelOf(*r.spec) + ": cleared");
+                    say(gametext::tagged("{0}: cleared", {settings::layout::labelOf(*r.spec)}));
             };
 
             const MRow *cur = n && sel < n ? &rows[static_cast<size_t>(sel)] : nullptr;
@@ -1386,7 +1421,7 @@ namespace ui
             auto rowAt = [&](float x, float y) {
                 if (!inPanel(x, y) || y < g.by)
                     return -1;
-                const int i = list::ListView(bodyRect(g), rowLayout(g, n), top).itemAt(x, y);
+                const int i = list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).itemAt(x, y);
                 return i >= 0 && i < n && selectable(rows[static_cast<size_t>(i)]) ? i : -1;
             };
             if (!relayout)
@@ -1397,7 +1432,7 @@ namespace ui
                     helpcard::scrollCard(hcard, g_helpCard, g_gesture, inPanel(p.x, p.y) ? p.wheel : 0.0f, g.small);
                 else
                 {
-                    list::ListView lv(bodyRect(g), rowLayout(g, n), top);
+                    list::ListView lv(touchmenu::listWindow(g), rowLayout(g, n), top);
                     scrolled = lv.drag(g_gesture, touchmenu::Rect{g.x0, g.by, g.x0 + g.w, g.y0 + g.h}); // a drag from the help well scrolls too
                     if (p.wheel != 0.0f && inPanel(p.x, p.y))
                         lv.scrollBy(-p.wheel * 3.0f * g.rowH), scrolled = true;
@@ -1430,7 +1465,7 @@ namespace ui
                     const MRow &r = rows[static_cast<size_t>(h)];
                     const bool wasSel = h == sel;
                     const touchmenu::Kind kind = rowKind(r);
-                    const touchmenu::RowRects rr = rowRects(r, list::ListView(bodyRect(g), rowLayout(g, n), top).itemTop(h), g, wasSel);
+                    const touchmenu::RowRects rr = rowRects(r, list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).itemTop(h), g, wasSel);
                     const touchmenu::Do d = touchmenu::decide(kind, touchmenu::hit(rr, kind, tx, ty), wasSel);
                     if (!wasSel)
                         sel = h, g_slot = 0;
@@ -1486,7 +1521,7 @@ namespace ui
         // ================= drawing =================
         const int n = static_cast<int>(rows.size());
         const int sel = g_sel[static_cast<size_t>(g_level + 1)];
-        const list::ListView lview(bodyRect(g), rowLayout(g, n), g_top[static_cast<size_t>(g_level + 1)]);
+        const list::ListView lview(touchmenu::listWindow(g), rowLayout(g, n), g_top[static_cast<size_t>(g_level + 1)]);
         int vFirst = 0, vLast = -1;
         lview.visible(vFirst, vLast);
         const int top_ = lview.firstIndex();
@@ -1523,21 +1558,21 @@ namespace ui
         touchmenu::headerButtons(x0, y0, x0 + w, g.headH - 3.0f, g_level >= 0, amber, backR, closeR);
         const float hx = backR.empty() ? x0 + pad : backR.x1 + fs * 0.45f, hr = touchmenu::headerTextRight(closeR) - fs * 0.35f;
         const float titleCy = y0 + g.headH * 0.36f, crumbCy = y0 + g.headH * 0.72f; // the two header lines
-        theme::bold(dl, M.title, hx, top(titleCy, M.title), amber, "SETTINGS");
+        theme::bold(dl, M.title, hx, top(titleCy, M.title), amber, TR_NOOP("SETTINGS"));
         if (ui::prompts::device() == ui::prompts::Device::Keyboard) // [sa] a key name only where there are keys
         {
             std::string keyLabel = platform::keyName(settings::value("controls.menu_key"));
             const ImVec2 ks = font->CalcTextSizeA(sm, 1e9f, 0.0f, keyLabel.c_str());
             dl->AddText(font, sm, ImVec2(hr - ks.x, top(titleCy, sm)), P.faint, keyLabel.c_str());
         }
-        std::string crumb = "Pages";
+        std::string crumb = gametext::tr("Pages");
         if (g_level >= 0)
-            crumb += "  \xE2\x80\xBA  " + pages[static_cast<size_t>(g_level)]; // U+203A
+            crumb += "  \xE2\x80\xBA  " + gametext::tr(pages[static_cast<size_t>(g_level)]); // U+203A
         {
             // [sa] the page's live note (settings::setPageNote), right of the breadcrumb
             const std::string note = g_level >= 0 ? menuPageNote(pages[static_cast<size_t>(g_level)]) : std::string();
             // both on one line: the size steps down to 80 %, then the "Pages" lead is dropped
-            auto wd = [&](const std::string &t, float z) { return t.empty() ? 0.0f : font->CalcTextSizeA(z, 1e9f, 0.0f, t.c_str()).x; };
+            auto wd = [&](const std::string &t, float z) { return t.empty() ? 0.0f : font->CalcTextSizeA(z, 1e9f, 0.0f, gametext::tr(t).c_str()).x; };
             const float gap = fs * 0.8f, avail = hr - hx;
             float csz = theme::snap(sm);
             const float cmin = theme::snap(sm * 0.8f);
@@ -1571,7 +1606,7 @@ namespace ui
             else if (idx + 1 < n && idx + 1 != sel && rows[static_cast<size_t>(idx + 1)].kind != MRow::Header)
                 theme::separator(dl, x0 + pad, rx1 - pad * 0.3f, ry + rowH - 1.0f);
             float right = x0 + w - pad;
-            std::string label = r.label;
+            std::string label = gametext::tr(r.label);
             ImU32 labelCol = isSel ? P.textSel : text;
             const touchmenu::Kind kind = rowKind(r);
             bool locked = false, on = false;
@@ -1598,7 +1633,7 @@ namespace ui
                 const settings::Spec *second = s.partner.empty() ? nullptr : findSpec(s.partner);
                 auto chip = [&](const settings::Spec &ks, float rx, bool slotSel) {
                     const bool cap = g_capturing == ks.key;
-                    const std::string t = cap ? "press a key..." : valueText(ks, shownValue(ks)); // [uipolish2] the key really in use (the PS2 layout's fixed ones)
+                    const std::string t = cap ? gametext::tr("press a key...") : valueText(ks, shownValue(ks)); // [uipolish2] the key really in use (the PS2 layout's fixed ones)
                     const float cw = fs * 6.0f, ch = std::min(rowH - 8.0f, fs * 1.6f);
                     const ImVec2 p0(rx - cw, cy - ch * 0.5f);
                     dl->AddRectFilled(p0, ImVec2(p0.x + cw, p0.y + ch), cap ? theme::withAlpha(amber, 0.28f) : P.control, fs * 0.28f);
@@ -1644,7 +1679,7 @@ namespace ui
                           theme::withAlpha(P.surface, 0.9f), fs * 0.3f);
         std::string help = n && sel < n ? mrowHelp(rows[static_cast<size_t>(sel)]) : std::string();
         if (!g_refusal.empty())
-            help = "Not changed: " + g_refusal;
+            help = gametext::tr("Not changed: ") + gametext::tr(g_refusal);
         // [uipolish2] with the help panel beside (below) the menu the line keeps whole sentences and the panel the whole text
         const theme::HelpBox hb = theme::helpBoxFor(x0, y0, x0 + w, y0 + g.h);
         const helpcard::Block hl = helpLine(g, help, !g_refusal.empty(), hb.valid);
@@ -1699,12 +1734,12 @@ namespace ui
                 if (r.kind == MRow::Setting && r.spec)
                 {
                     const settings::Spec &s = *r.spec;
-                    title = settings::layout::labelOf(s);
+                    title = gametext::trs(settings::layout::labelOf(s));
                     body = help;
                     if (s.type != settings::Type::Action && s.type != settings::Type::Key)
-                        body += "\n\nNow: " + valueFull(s, shownValue(s)) + "   Default: " + valueFull(s, s.defaultValue);
+                        body += "\n\n" + gametext::tr("Now:") + " " + valueFull(s, shownValue(s)) + "   " + gametext::tr("Default:") + " " + valueFull(s, s.defaultValue);
                     if (s.type == settings::Type::Integer)
-                        body += "   Range: " + valueText(s, s.min) + " to " + valueText(s, s.max);
+                        body += "   " + gametext::trf("Range: {0} to {1}", {valueText(s, s.min), valueText(s, s.max)});
                 }
                 else if (r.kind == MRow::Page)
                 {
@@ -1712,7 +1747,7 @@ namespace ui
                     body = help + "\n\n";
                     for (const settings::Spec &s : settings::all())
                         if (settings::layout::pageOf(s) == r.label && !s.hidden && s.type != settings::Type::Action)
-                            body += settings::layout::labelOf(s) + "\n";
+                            body += gametext::trs(settings::layout::labelOf(s)) + "\n";
                 }
                 else
                 {

@@ -21,7 +21,7 @@
         constexpr int kPlSpriteWaypoint = 41;
         // script commands
         constexpr uint16_t kOpAlterWanted = 0x010D, kOpClearWanted = 0x0110, kOpSetMaxWanted = 0x01F0, kOpGetMaxWanted = 0x050F;
-        constexpr uint16_t kOpWarpIntoCar = 0x036A, kOpWarpAsPassenger = 0x0430, kOpWarpFromCar = 0x0362;
+        constexpr uint16_t kOpWarpIntoCar = 0x036A, kOpWarpAsPassenger = 0x0430; // kOpWarpFromCar: sa_trainer.cpp
         constexpr uint16_t kOpGroundZ = 0x02CE; // kOpClearTasksNow: sa_trainer.cpp
 
         struct PlayerOpts
@@ -129,9 +129,19 @@
             if (!script::call(kOpClearWanted, {Arg::integer(0)}, [](const script::Result &) { g_pl.clearBusy = false; }))
                 g_pl.clearBusy = false;
         }
+        void plForbidden()
+        {
+            if (!g_pl.neverWanted.load())
+                return;
+            const int prev = g_pl.prevMax.load();
+            script::call(kOpSetMaxWanted, {Arg::integer(prev > 0 ? prev : 6)}, [](const script::Result &) {});
+            g_pl.maxApplied = false; // the switch stays on: it is applied again when the trainer may work
+        }
         // level 0 clears it; above 0 "never wanted" goes off first (its maximum of 0 would cap the new level)
         void plSetWanted(int level, ps2control::Reply reply = nullptr)
         {
+            if (g_forbidden.load())
+                return refuseAction(reply);
             level = std::clamp(level, 0, 6);
             auto finish = [level, reply](const script::Result &r) {
                 const uint32_t ped = playerPed(), w = ped ? plWanted(ped) : 0u;
@@ -199,8 +209,10 @@
         // ---- health / armour (game thread, every frame) ----
         void plTick()
         {
-            if (g_plOff)
+            if (g_plOff || g_forbidden.load())
                 return;
+            if (g_pl.neverWanted.load() || g_pl.infArmour.load() || g_pl.regen.load()) // [sa] achievements: a switch that keeps changing the game
+                gtasa::achievements::cheatUsed("trainer switch on");
             const uint32_t ped = playerPed();
             if (!ped)
             {
@@ -255,9 +267,9 @@
             });
         }
         // WARP_CHAR_FROM_CAR_TO_COORD: out of the vehicle at once, 2.5 m to its left (the driver's side), a little above the ground
-        void plEject(ps2control::Reply reply = nullptr)
+        void plEject(ps2control::Reply reply = nullptr, const char *said = "Ejected from the vehicle")
         {
-            post([reply](Game &) {
+            post([reply, said](Game &) {
                 const uint32_t ped = playerPed();
                 uint32_t veh = 0;
                 if (!ped || !inVehicle(ped, veh))
@@ -267,8 +279,8 @@
                     return plReply(reply, "error vehicle has no matrix"), std::string("ok");
                 const float x = rdf(m + 0x30) - 2.5f * rdf(m + 0x00), y = rdf(m + 0x34) - 2.5f * rdf(m + 0x04), z = rdf(m + 0x38) + 0.5f;
                 if (!script::call(kOpWarpFromCar, {Arg::integer(static_cast<int32_t>(h)), Arg::real(x), Arg::real(y), Arg::real(z)},
-                                  [reply](const script::Result &r) {
-                                      plReply(reply, r.ok ? "ok" : "error " + r.error, r.ok ? "Ejected from the vehicle" : "Eject failed");
+                                  [reply, said](const script::Result &r) {
+                                      plReply(reply, r.ok ? "ok" : "error " + r.error, r.ok ? said : "Eject failed");
                                   }))
                     plReply(reply, "error script layer unavailable");
                 return std::string("ok");
@@ -300,7 +312,7 @@
                 const float s = std::min(kPlBoostMax, std::max(0.0f, along) + kPlBoost);
                 for (int i = 0; i < 3; ++i)
                     wrf(veh + 0x44u + 4u * i, f[i] * s);
-                toast(fmt<256>("Speed-up: %.0f km/h", s * 180.0f));
+                toast(gt::tagged("Speed-up: {0} km/h", {fmt<48>("%.0f", s * 180.0f)}));
                 return fmt<256>("ok speed=%.0f", s * 180.0f);
             }, std::move(reply));
         }

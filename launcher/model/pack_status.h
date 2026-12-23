@@ -2,8 +2,8 @@
 // whole, and how a new one is imported. One implementation for every platform: the Android app's launcher is this one (its
 // old Java GamePack is gone).
 //
-// A pack is one file, GTASARecompiled-pack.sapack: a zip of pack.json (format, game, the interface id of the runtime it
-// was built against, the disc executable's SHA-1, the library's size and SHA-256) and libsa_game.so. Importing it puts
+// A pack is one file, GTASARecompiled-pack.sapack (another game's: core/game.h packFileName): a zip of pack.json (format, game, the interface id of the runtime it
+// was built against, the disc executable's SHA-1, the library's size and SHA-256) and lib<game>_game.so. Importing it puts
 // the library, read-only, and pack.json into the app's pack folder (Android: files/pack). The launcher reads that folder
 // for the Pack card and Setup step; the game's native side checks it once more when it loads the library.
 //
@@ -13,6 +13,8 @@
 // (launcher/model/android_bridge.cpp) opens the picked document's descriptor and hands it to this one. A deflated library is
 // inflated as a stream (zlib build): never held whole in memory.
 #pragma once
+
+#include "core/game.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -28,21 +30,48 @@ namespace launcher::pack
     struct Expect
     {
         uint32_t format = 1;                                                  // src/android/pack_abi.h kFormat
-        std::string game = "sa";
+        std::string game = core::kGame.id;
         std::string abi;
-        // the git commit the app was built from (SA_PACK_COMMIT, the same compile-time route as `abi`); empty = not known. A
-        // pack whose pack.json names another commit is called old: the interface id only covers the runtime's headers, so
-        // two builds with the same headers would otherwise pass. A pack without a commit (older) stays accepted.
-        std::string commit;
-        std::string elfSha1 = "f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf";     // src/disc/sa_disc_id.h
-        std::string library = "libsa_game.so";                                // kLibraryName
+        // What the app does NOT hold a pack to: the commit, the version, the date. Only what really stops a pack from working
+        // refuses it (checkInfo): format, game, `abi`, the processor baseline, `layout`, a `content_rev` below `minRevision`,
+        // the disc's executable, the library. The rest is `content`:
+        //   content: the id (tools/pack_content.py, SA_PACK_CONTENT, made the same way for the app, the computer's pack and the
+        //   phone's) of what the pack's code is made of; empty = not known (a desktop run): then no pack is called newer or older.
+        //   A pack with another id, or none (made by 0.1.0 / 0.1.1), still plays: Status::newer is set and the player is told
+        //   once, calmly, that a newer pack can be made.
+        std::string content;
+        // the guest addresses the app's tables sit at ("SA_CARGEN_BASE=...,..."), as pack.json's `layout` says them for the pack
+        // (tools/pack_content.py layout_from_flags: what the app was compiled with); empty = not known. Another layout in a pack is refused: the code would read
+        // other memory than the app. A pack without one is accepted.
+        std::string layout;
+        // THE place to say a pack made before some change no longer works with this app: tools/pack_content.py MIN_REVISION
+        // (SA_PACK_MIN_REVISION). A pack's `content_rev` below it is refused ("revision"); default 0: never.
+        int minRevision = 0;
+        // the fix a pack has to have (tools/pack_content.py PACK_REVISION, SA_PACK_REVISION; 0 = none): a pack with a lower
+        // `content_rev` still plays, but Status::fixWanted is set and the player is told what it lacks (launcher/model/fixes.h)
+        int revision = 0;
+        std::string elfSha1 = core::kTitles[0].elfSha1;
+        std::string library = std::string("lib") + core::kGame.id + "_game.so"; // (with several titles all three are the shown one's: expected())
         std::string appVersion;                                               // VERSION's first line, for the text only
+        // The processor this app runs on, for the pack's `arch` (pack.json): "armv8.0" = no LSE atomics or RDM (a Cortex-A53 /
+        // A73 phone: Snapdragon 662, 680), then only a pack built for "armv8.0" runs; "armv8.2" = every pack runs; empty = not
+        // known (a desktop run, iOS): no check. cpuBaseline() reads it on Android; SA_PACK_CPU overrides it (tests).
+        std::string cpu;
     };
+    // "armv8.2" when this processor has LSE atomics, RDM and CRC32 (HWCAP_ATOMICS, ASIMDRDM, CRC32), "armv8.0" when it is an
+    // arm64 Android phone without them, else "" (SA_PACK_CPU=armv8.0|armv8.2 says it for a test)
+    std::string cpuBaseline();
+    // what pack.json says the library needs: its `arch`, and "armv8.2" for a pack made before the field (tools/device_pack.py
+    // arch_name: the -march it was built with)
+    std::string packArch(const std::string &arch);
     // the app's: SA_PACK_ABI when it was compiled in, else the environment's SA_PACK_ABI (desktop runs), unless set
     const Expect &expected();
     void setExpected(const Expect &expect);
 
-    constexpr const char *kFileName = "GTASARecompiled-pack.sapack";
+    // where the installed pack is: SA_PACK_DIR, else <app>/pack; a folder in it for each title when there are several
+    std::filesystem::path installedIn(const std::filesystem::path &app);
+    // how a pack's file name ends: ".sapack", ".bullypack"
+    std::string fileEnding();
     constexpr const char *kInfoName = "pack.json";
 
     enum class State
@@ -54,7 +83,8 @@ namespace launcher::pack
     };
 
     // The answer of every check here. `code` says why, for the code and the tests; the player's text is line() / help().
-    //   none, ok, abi, commit, no_info, format, game, elf, library, no_library, not_elf, size, damaged, not_pack, unreadable,
+    //   none, ok, fix (ready, but made before a fix every player should have), newer (ready, but another content id: a newer pack can be made), unknown (ready, the pack names no content
+    //   id: made by 0.1.0 / 0.1.1), abi, revision, layout, arch (built for a newer processor than this phone's), no_info, format, game, elf, library, no_library, not_elf, size, damaged, not_pack, unreadable,
     //   no_inflate, no_space, store
     struct Status
     {
@@ -63,8 +93,14 @@ namespace launcher::pack
         uint64_t size = 0;      // the library's size in bytes (pack.json's when only the description was read)
         std::string source;     // the version of the source it was built from ("0.1.0 (a1b2c3d4e5)")
         std::string abi;        // the pack's interface id
+        std::string commit;     // the commit of the source it was made from ("" = not named); shown, never compared
+        std::string content;    // the pack's content id ("" = not named)
+        int revision = 0;       // its content_rev (0 = not named)
+        std::string arch;       // the processor baseline it was built for (packArch of pack.json's `arch`)
         int64_t made = 0;       // when it was made (seconds since 1970), 0 = unknown
         bool verified = false;  // the library's SHA-256 was read and matched
+        bool newer = false;     // Ready, but made from other content than this app's (or none named): works, a newer one can be made
+        int fixWanted = 0;      // Ready, but it lacks a fix: the app's `revision` (the pack's own is `revision`); 0 = nothing is missing
         bool ready() const { return state == State::Ready; }
     };
 
@@ -78,7 +114,7 @@ namespace launcher::pack
 
     // ---- a .sapack file ---------------------------------------------------------------------------------------------
     // Raw deflate (zip method 8) of `size` bytes into `out`, at most `limit` bytes: the same shape as
-    // src/game/sa_mod_install.h's Inflater, so the one zlib wrapper serves both. A stored entry needs none. Used for the
+    // src/core/mods/mod_install.h's Inflater, so the one zlib wrapper serves both. A stored entry needs none. Used for the
     // small entries (pack.json) and where this build has no zlib streaming; with SA_MODS_ZLIB the library is inflated in chunks.
     using Inflater = std::function<bool(const uint8_t *data, size_t size, size_t limit, std::vector<uint8_t> &out)>;
     // zlib's, when this build has it (SA_MODS_ZLIB), else empty
@@ -125,6 +161,14 @@ namespace launcher::pack
     PackImporter &importer();
     void setImporter(PackImporter *importer);
 
+    // ---- a copy for the player --------------------------------------------------------------------------------------
+    // The platform's hook (Android: PackSaver.java): the installed pack as one .sapack where the player finds it (Downloads).
+    // Answers the file's name there, "" when it was not saved. Slow (the whole library is read): called on a worker thread.
+    using Saver = std::function<std::string(const std::filesystem::path &packDir, const std::string &library, const std::string &sha256)>;
+    void setSaver(Saver saver);
+    bool canSave(); // a hook is set
+    std::string saveCopy(const std::filesystem::path &packDir, const Expect &expect);
+
     // ---- text for the player (translated) ---------------------------------------------------------------------------
     // one short line: "Ready: 213 MB, made from your disc", "No game pack yet", "Made for another version of the app"
     std::string line(const Status &status);
@@ -134,6 +178,6 @@ namespace launcher::pack
     std::string reason(const Status &status);
 
     // ---- a pack for tests and screenshots ---------------------------------------------------------------------------
-    // The status a screenshot shows for `--demo pack:none|ok|old|bad` (no files read); false for any other word
+    // The status a screenshot shows for `--demo pack:none|ok|newer|fix|old|bad` (no files read); false for any other word
     bool demoStatus(const std::string &word, Status &out);
 }

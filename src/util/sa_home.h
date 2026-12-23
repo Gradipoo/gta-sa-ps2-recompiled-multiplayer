@@ -64,6 +64,35 @@ namespace sa_home
         return sa_util::trimEnds(std::move(s), "\n\r \t", " \t");
     }
 
+    // A game's own folder in the system's place for a program's data (Windows: LOCALAPPDATA, macOS: Application Support, else
+    // XDG_DATA_HOME or ~/.local/share), named `folder` (core/game_info.h dataFolder); `override` (the game's dataEnv) names another
+    // one for a run; `fallback` when the system has no such place. location.txt in that folder names the one the player chose instead
+    // (tools/data_dir.py). Bully's and GTA Stories' data folder; San Andreas keeps its own rules in src/main.cpp (GTASARecomp/SA, the
+    // data home).
+    inline fs::path userDataFolder(const char *folder, const char *overrideEnv, const fs::path &fallback)
+    {
+        if (overrideEnv)
+            if (const std::string o = env(overrideEnv); !o.empty())
+                return fromUtf8(o);
+        fs::path base;
+#if defined(_WIN32)
+        if (const std::string d = env("LOCALAPPDATA"); !d.empty())
+            base = fromUtf8(d);
+#elif defined(__APPLE__)
+        if (const std::string d = env("HOME"); !d.empty())
+            base = fromUtf8(d) / "Library" / "Application Support";
+#else
+        if (const std::string d = env("XDG_DATA_HOME"); !d.empty() && d[0] == '/')
+            base = fromUtf8(d);
+        else if (const std::string h = env("HOME"); !h.empty())
+            base = fromUtf8(h) / ".local" / "share";
+#endif
+        if (base.empty())
+            return fallback;
+        const std::string chosen = readTrimmed(base / folder / kLocation);
+        return chosen.empty() ? base / folder : fromUtf8(chosen);
+    }
+
     inline bool isHome(const fs::path &dir)
     {
         std::error_code ec;

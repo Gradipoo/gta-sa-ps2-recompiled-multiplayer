@@ -27,6 +27,7 @@ namespace screens::modprof
     // the profile bar in r from r.y; the y under it
     float profileBar(App &app, Rect r);
     // in a mod's details: its category, tags and note, and (with `editable`) the button that opens the edit sheet; the y under them
+    bool hasProfiles();
     float detailRows(App &app, Rect r, float y, const std::string &folder, bool editable);
     // the edit sheet over the page, when open (call after everything else on the page)
     void drawEditSheet(App &app, Rect window);

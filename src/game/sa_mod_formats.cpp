@@ -2,6 +2,7 @@
 #include "game/sa_mod_formats.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_modconv.h"
+#include "core/rw/rwpc.h" // clumpStart
 
 #include <algorithm>
 #include <cctype>
@@ -29,10 +30,13 @@ namespace gtasa::mods::formats
             Probe p;
             if (d.size() < 24)
                 return p;
-            if (u32(0) != 0x10)
-                return {Format::Invalid, "not a RenderWare clump"};
+            // (a UV animation dictionary may come first; the console's own files with one are played by the game)
+            const size_t clump = core::rw::pc::clumpStart(d.data(), d.size());
+            if (clump >= d.size())
+                return {Format::Invalid, u32(0) == 0x2B ? "a UV animation dictionary without a RenderWare clump behind it" : "not a RenderWare clump"};
+            const size_t body = clump + 12;
             // clump -> geometry list (0x1A) -> geometry (0xF) -> struct: format flags, rpGEOMETRYNATIVE = 0x01000000
-            std::vector<std::pair<size_t, size_t>> stack{{12, std::min<size_t>(d.size(), 12ull + u32(4))}};
+            std::vector<std::pair<size_t, size_t>> stack{{body, std::min<size_t>(d.size(), body + static_cast<size_t>(u32(clump + 4)))}};
             int geoms = 0;
             while (!stack.empty())
             {
@@ -42,7 +46,7 @@ namespace gtasa::mods::formats
                 {
                     const uint32_t type = u32(o);
                     uint32_t size = u32(o + 4);
-                    if (o == 12 && type == 0x1 && o + 12ull + size > end) // [sa] a "protected" clump struct size (0x0100000C)
+                    if (o == body && type == 0x1 && o + 12ull + size > end) // [sa] a "protected" clump struct size (0x0100000C)
                         size &= 0xFFFFu;
                     if (type == 0x1A)
                         stack.push_back({o + 12, std::min<size_t>(end, o + 12 + size)});
@@ -140,7 +144,7 @@ namespace gtasa::mods::formats
             add(".txd", "texture dictionary", Kind::Disc, probeTxd);
             add(".col", "collision", Kind::Disc, probeCol);
             add(".ifp", "animations", Kind::Disc, probeIfp);
-            table()[".ifp"].planned = "animation pack: planned. Only an .ifp that has the name of a disc animation file replaces it";
+            table()[".ifp"].planned = "an .ifp with the name of a disc animation file replaces it; one with a new name (up to 15 letters) is added, for scripts that ask for it";
             if (!sa_env::off("SA_MODS_IFP"))
                 table()[".ifp"].converts = sa_env::off("SA_MODS_IFP_MERGE")
                     ? "whole file checked (ANP3 structure, frame types and sizes, bone ids)"
@@ -158,6 +162,7 @@ namespace gtasa::mods::formats
             add(".dat", "data file", Kind::Data);
             add(".cfg", "data file", Kind::Data);
             add(".zon", "zones", Kind::Data);
+            add(".fxs", "effect (Effects Loader layout, sa_fxmod.h)", Kind::Data); // [sa] put into MODELS/EFFECTS.FXP
             add(".txt", "text / readme", Kind::Doc);
             add(".lua", "Lua script", Kind::Script);
             add(".cs", "CLEO script", Kind::Program, nullptr, kCleo);

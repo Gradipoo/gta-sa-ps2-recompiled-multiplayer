@@ -1,9 +1,10 @@
-// Plain C++ check of the shared pad navigation (src/ui/pad_nav_core.h) and the pad's menu chord (src/game/sa_padchord_core.h): the act map
+// Plain C++ check of the shared pad navigation (src/ui/pad_nav_core.h) and the pad's menu chord (src/core/input/pad_chord_core.h): the act map
 // (D-pad and stick are one direction, shoulders are tabs, triggers are pages, Select / Start), the report decoding of the F5 menu's
 // pad filter, auto-repeat and its dead zone, the chord's timing (tap passes Select on release, the chord hides both buttons and Start
 // after it, Start alone is the game's). No game, no SDL.
-#include "game/sa_padchord_core.h"
-#include "game/sa_padlock.h"
+#include "core/input/pad_chord_core.h"
+#include "game/sa_padlayout_core.h"
+#include "core/input/pad_lock.h"
 #include "ui/pad_nav_core.h"
 
 #include <cstdio>
@@ -59,7 +60,7 @@ static void testActs()
 
 static void testReport()
 {
-    using namespace gtasa::padlock;
+    using namespace core::padlock;
     // the PS2 report is active low: 0xFFFF = nothing
     CHECK(held(fromReport(0xFFFFu, 0, 0)) == 0);
     CHECK(held(fromReport(static_cast<uint16_t>(~kUp), 0, 0)) == bit(Up));
@@ -84,7 +85,7 @@ static void testReport()
     got = filter(b, lx, ly, rx, ry, true);
     CHECK((got >> 10 & 15u) == 11u); // Square (10), L2 (11), Select (13)
     CHECK(b == 0xFFFFu && ly == 0.0f && rx == 0.0f);
-    b = static_cast<uint16_t>(~gtasa::padchord::kR3); // R3 is not a menu button: it stays the game's unless the pad is locked
+    b = static_cast<uint16_t>(~core::padchord::kR3); // R3 is not a menu button: it stays the game's unless the pad is locked
     filter(b, lx, ly, rx, ry, false);
     CHECK((b & 0x0004u) == 0);
 }
@@ -113,7 +114,7 @@ static void testTracker()
 
 static void testChord()
 {
-    using namespace gtasa::padchord;
+    using namespace core::padchord;
     const uint16_t none = 0xFFFFu;
     auto sel = static_cast<uint16_t>(~kSelect), st = static_cast<uint16_t>(~kStart), r3 = static_cast<uint16_t>(~kR3);
     {
@@ -209,6 +210,64 @@ static void testChord()
         CHECK(b & kSelect); // no tap after a combination
     }
     {
+        // a script has asked for Select + D-pad (pad.chord): the game sees neither, until both are up; the D-pad alone stays the game's
+        for (const Mode mode : {Mode::BackStart, Mode::Off})
+        {
+            Layer l;
+            l.setDpad(true);
+            const uint16_t up = static_cast<uint16_t>(~0x0010u);
+            uint16_t b = up;
+            Out o = l.step(b, 0.9, mode, true);
+            CHECK(o.dpad == 0 && b == up);
+            b = none;
+            l.step(b, 0.95, mode, true);
+            b = sel;
+            l.step(b, 1.0, mode, true);
+            b = static_cast<uint16_t>(sel & up);
+            o = l.step(b, 1.1, mode, true);
+            CHECK(o.dpad == 0x0010u && b == none && !o.open);
+            b = up; // Select let go first
+            o = l.step(b, 1.15, mode, true);
+            CHECK(o.dpad == 0 && b == none);
+            b = none;
+            l.step(b, 1.2, mode, true);
+            CHECK(b == none); // no tap of Select
+            b = up;
+            l.step(b, 1.3, mode, true);
+            CHECK(b == up);
+            b = sel; // a tap of Select is still one
+            l.step(b, 1.4, mode, true);
+            b = none;
+            l.step(b, 1.5, mode, true);
+            CHECK((b & kSelect) == 0);
+        }
+        Layer l; // nobody asked: as ever
+        uint16_t b = static_cast<uint16_t>(sel & ~0x0010u);
+        CHECK(l.step(b, 1.0, Mode::BackStart, true).dpad == 0 && (b & 0x0010u) == 0);
+    }
+    {
+        // Select + L3 = quick save, once; L3 never reaches the game, also when it is let go last; alone it is the game's
+        Layer l;
+        const auto l3 = static_cast<uint16_t>(~kL3), both = static_cast<uint16_t>(sel & l3);
+        uint16_t b = sel;
+        l.step(b, 1.0, Mode::BackStart, true);
+        b = both;
+        Out o = l.step(b, 1.1, Mode::BackStart, true);
+        CHECK(o.save && !o.open && !o.capture && (b & kL3));
+        b = both;
+        CHECK(!l.step(b, 1.2, Mode::BackStart, true).save);
+        b = l3;
+        l.step(b, 1.3, Mode::BackStart, true);
+        CHECK((b & kL3) && (b & kSelect));
+        b = none;
+        l.step(b, 1.4, Mode::BackStart, true);
+        b = l3;
+        CHECK(!l.step(b, 1.5, Mode::BackStart, true).save && !(b & kL3));
+        l.setMasks(kL3, kStart, kR3); // L3 chosen as the button to hold: no quick save on it
+        b = l3;
+        CHECK(!l.step(b, 1.6, Mode::BackStart, true).save);
+    }
+    {
         // off, or a menu owns the pad: untouched
         Layer l;
         uint16_t b = static_cast<uint16_t>(sel & st);
@@ -220,9 +279,28 @@ static void testChord()
     }
 }
 
+static void testLayout()
+{
+    using namespace gtasa::padlayout;
+    auto down = [](unsigned mask) { return static_cast<uint16_t>(~mask); };
+    Layout l;
+    CHECK(l.apply(down(kR2), false) == down(kR2)); // Classic, or not in a car
+    l.apply(down(0), true);
+    CHECK(l.apply(down(kR2), true) == down(kCross));
+    CHECK(l.apply(down(kR2 | kL2), true) == down(kCross | kSquare));
+    CHECK(l.apply(down(kR2 | 0x0800u), true) == down(kCross | 0x0800u)); // the others stay
+    CHECK(l.apply(down(kR2), false) == down(kCross)); // out of the car with the gas held: still that button
+    CHECK(l.apply(down(0), false) == down(0));
+    CHECK(l.apply(down(kR2), false) == down(kR2)); // pressed again: the weapon change
+    l.apply(down(0), true);
+    CHECK(l.apply(down(kCross | kSquare), true) == down(kR2 | kL2)); // look behind
+    l.apply(down(0), true);
+    CHECK(l.apply(down(kCross), true, kCross) == down(kCross)); // the touch controls' own button
+}
+
 int main()
 {
-    void (*const suites[])() = {testActs, testReport, testTracker, testChord};
+    void (*const suites[])() = {testActs, testReport, testTracker, testChord, testLayout};
     for (auto run : suites)
         run();
     std::printf("pad_nav_check: %s (%d failure(s))\n", g_fail ? "FAILED" : "ok", g_fail);

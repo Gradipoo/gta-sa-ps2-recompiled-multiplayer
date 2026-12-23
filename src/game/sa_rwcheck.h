@@ -3,10 +3,14 @@
 #pragma once
 
 class PS2Runtime;
+struct R5900Context;
 
 namespace gtasa::rwcheck
 {
     // Main thread, after the ELF is loaded. SA_RW_SHARED_GUARD=0 / SA_RW_LOOP_GUARD=0: the game's own code;
     // SA_RW_CHECK=1: dangling RwObjects logged (slow). `rwguard` control command: counters.
     void install(PS2Runtime &runtime);
+
+    // Before the game's RemoveTxd(slot) (a0) runs: kept so that a later search in that dictionary can name who removed it.
+    void noteTxdRemoved(const R5900Context *ctx);
 }

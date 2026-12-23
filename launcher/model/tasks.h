@@ -4,29 +4,36 @@
 // `@sa {...}` events (tools/toolchain.py) that become a Task's stages, progress, error and result.
 #pragma once
 
+#include "util/quicksave_file.h"
 #include "util/lsfg_store.h"
 
 #include <chrono>
 
 #include "caps.h"
+#include "core/game.h"
 #include "disc_check.h"
 #include "game_launcher.h"
 #include "graphics.h"
 #include "json.h"
 #include "mods_native.h"
+#include "netplay.h"
 #include "pack_status.h"
 #include "process.h"
 #include "tasklog.h"
 
+#include "../../src/settings/look.h" // the Look choice (shared with the game)
 #include "../../src/settings/profiles.h" // profiles, backups, versioned settings (shared with the game)
+#include "../../src/util/https.h" // the one HTTPS request (the catalogue's list)
 #include "../../src/util/sa_home.h" // the data home: the one resolver the game and tools/sa_paths.py share
 #include "../../src/util/update_apply.h" // what "Update" does: the hash, the swap, the way (shared)
 #include "../../src/util/update_check.h" // the update check's logic (shared)
 #include "tasks_update_job.h"
 
 #include <deque>
+#include <future>
 #include <mutex>
 #include <filesystem>
+#include <map>
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -50,8 +57,12 @@ namespace launcher
         int done = 0, total = 0, eta = -1;
         double lastStep = 0; // when the step count last moved (a stage starting counts): tells a slow file from a stuck build
         std::string note;
+        Json progress; // the last progress event as it came: tools/mods.py adds bytes_done, bytes_total, mods_done, mods_total, mod
         std::deque<std::string> log;
         std::string errorCode, errorMessage, errorLog;
+        // mod_password (tools/mods.py): what the archive's comment offers as its password, and whether the one given did not fit
+        std::string passwordHint, passwordName;
+        bool passwordWrong = false;
         // a failed download that reads like a blocked one (a certificate, TLS, proxy or connection error: model/offline.h): the
         // task's card offers "Blocked? Install manually"; manualEntry is the Manual setup entry it is about ("": the page's top)
         bool manualBlocked = false;
@@ -80,10 +91,16 @@ namespace launcher
         std::string language = "system";      // system (the OS's), or a code from launcher/lang (core/i18n.h)
         std::string theme = "system";         // system (the OS's appearance), light, dark
         int uiSize = 100;                     // "Interface size", percent (theme::kUiSizes)
+        bool mpOwnSave = false;               // the Multiplayer page: the player's story save instead of free roam
+        bool mpWithoutMods = false;           // the Multiplayer page's "Start without mods": its own starts only, never Play
+        std::string askedFirewall;            // the game's program whose start as a host has brought up Windows' firewall question: once for each
+        int playedWithoutFix = 0;             // "Play anyway" was pressed for a build or pack without this fix (model/fixes.h): not asked again
+        std::string discOffer;                // the one question "Make the disc image smaller?": "" never due, "due" after the first build, "done" asked
         bool skipIntro = true;                // Play sets SA_SKIP_MOVIES: the Rockstar logos and the intro movie are skipped
         bool checkUpdates = true;             // once a day, a plain GET of the latest release (docs/LAUNCHER.md, Update check)
         bool updatePrerelease = false;        // also offer pre-releases
         std::string updateChannel = "releases"; // "releases" (published releases) or "main" (the newest commit; for testers)
+        std::vector<std::string> openPacks;     // the Mods page's packs that are open (their keys)
     };
 
     class App
@@ -91,6 +108,12 @@ namespace launcher
     public:
         bool init(std::string &error);
         void update(double now); // polls the processes; call every frame
+
+        // Mods > "Refresh catalogue": fetches the published list (site/catalogue.json) on a thread, only on that press. A newer
+        // list is kept in <build>/catalogue.json and read again at the next start (model/mod_packs.h useFetchedCatalogue).
+        void refreshCatalogue();
+        bool catalogueRefreshing() const { return m_catalogueGet != nullptr; }
+        std::string catalogueStatus; // "" or one line about the last press
 
         // the source (where tools/build.py is: a clone the launcher sits in, or the copy of the source the launcher's
         // app carries, kept in <data home>/source) and the build folder (launcher.ini, the game, sa.ini): the data
@@ -101,9 +124,21 @@ namespace launcher
         bool homeMode() const { return paths.homeMode(); }
         // the environment every tool and the game get: SA_HOME when the data home is used
         std::vector<std::pair<std::string, std::string>> homeEnv() const;
-        const std::string gameId = "sa";
-        std::filesystem::path gameBuild() const { return build; }
+        // the title that is open (core/game.h kTitles): most launchers have one, and nothing to choose
+        std::string gameId = core::openTitle().id;
+        bool partTab = false; // the game part's own tab is open (model/game_part.h), over the title chosen before
+        bool hasTabs() const;
+        bool canSwitch(std::string *why = nullptr) const; // not while the game runs or a task works
+        bool selectTitle(std::string_view id);            // its disc, its build, its saves and mods; remembered in launcher.ini
+        bool selectPartTab();
+        // the disc of a title as its settings file names it (launcher.ini's neighbour), checked once per path; empty: none chosen
+        std::filesystem::path knownDisc(const core::Title &title);
+        bool rememberDisc(const core::Title &title, const std::filesystem::path &path); // a good disc of a title that is not open; false: said why
+        std::filesystem::path titleBuild(const core::Title &title) const;
+        std::filesystem::path titleData(const core::Title &title) const;
+        std::filesystem::path gameBuild() const { return titleBuild(core::openTitle()); } // the game, its settings file and logs
         std::string gameExe() const;      // sa (sa.exe on Windows)
+        std::filesystem::path gameProgram() const; // where it is
         const char *title() const;        // "San Andreas"
         std::vector<std::string> python;  // the interpreter (+ args): python3 (Windows: python / py -3)
         std::string pythonText;
@@ -133,10 +168,20 @@ namespace launcher
         std::vector<std::filesystem::path> appOwnedFolders() const;
         bool discDeletable() const;       // the chosen disc is a file inside those folders
         bool deleteChosenDisc();          // removes it and forgets it; says why when it can't
+        // "Make the disc image smaller" (model/disc_shrink.h): a .chd next to the .iso, checked, then used. The .iso is never deleted.
+        bool discShrinkable() const; // a computer, and the chosen disc is an .iso
+        void startShrinkDisc();
+        // The same, offered once after the first setup (screens/overlays.cpp): due, and it would work here and now (an .iso, room for the
+        // copy, none there yet). Never in a folder RecompLauncher set up: it only takes the .iso. Looks at the disk: not for every frame.
+        bool shrinkOfferDue() const;
+        void shrinkOfferShown(); // kept in launcher.ini: never asked again, whatever the answer
 
         std::unique_ptr<Task> task; // the one long thing running (or finished, until dismissed)
         bool busy() const { return task && !task->finished; }
+        bool nativeJobRuns() const { return m_modsJob != nullptr; } // the running task is work in this process, not a tool
         void startBuild();
+        void startBuildOf(const core::Title &title); // that title's, from the disc it is known to have
+        void startBuildAgain() { startBuildOf(m_lastBuild ? *m_lastBuild : core::openTitle()); } // "Try again" after a build
         void startInstallTools();
         void startBackup();
         void startRestore(const std::string &backup);
@@ -150,6 +195,8 @@ namespace launcher
         void startSavesImport(const std::filesystem::path &source);
         void startSavesExport(const std::filesystem::path &zip = {});
         void startSavesExportOne(const std::string &save, const std::string &format, const std::filesystem::path &dest = {});
+        void startSavesExportQuick(const std::string &file, const std::filesystem::path &dest = {}); // a quick save or autosave
+        void deleteQuickSave(const std::string &file);
         void startSavesExportCard(const std::filesystem::path &dest = {});
         std::string savesNote, savesError;
         bool nativeSaves() const;
@@ -169,8 +216,6 @@ namespace launcher
         // or the run's marker (logs/.running) left behind (src/game/sa_diag.cpp). abnormalAsk: the screens ask once
         std::string abnormalReason;
         bool abnormalAsk = false;
-        // the .rar / .7z names an install just left in the inbox; on a phone the screens warn about them once
-        std::string queuedArchives;
         double gameStartWall = 0;
         void checkGameEnd(bool stoppedByLauncher);
         // copy the last report to a folder (Desktop, or one chosen): the copy's path, or "" (error in `error`)
@@ -178,6 +223,10 @@ namespace launcher
         void startRipList();
         // the build folder (tools/build_dir.py): check what a chosen folder means, then use it
         void startBuildDirCheck(const std::filesystem::path &path);
+        // one tool as the task (args: its path, then its arguments); nothing while another runs
+        void runTool(const std::string &kind, const std::string &title, const std::vector<std::string> &args);
+        // a tool of the open title: "--game <id>" goes along when the launcher has several titles
+        std::vector<std::string> titleTool(const char *name, const std::vector<std::string> &args = {}) const;
         void startBuildDirSet(const std::filesystem::path &path);
         Json buildDirCheck; // the last check's answer, for the confirmation
         bool buildCustom() const;
@@ -185,6 +234,7 @@ namespace launcher
         void cancelTask();
         void dismissTask() { if (task && task->finished) task.reset(); }
         Json backups, drives;
+        std::vector<sa_util::quicksave::Info> quickSaves; // the quick saves and autosaves, newest first
         Json saves; // the game's files on the card (backup.py list: saves)
         std::string reportPath; // the last report (report.py): its zip
 
@@ -243,6 +293,9 @@ namespace launcher
         bool iosInstalledRun = false;       // installed and started from the page since the app was last built
         bool iosDiscPushed = false;         // the disc was copied over the cable from the page
         bool iosAppBuilt() const;           // build/ios/out[-nolto]/GTASARecompiled.app is there
+        // without Xcode, on any computer (kGame.iosShell): the release's app without a game + a pack made here = the player's own .ipa
+        std::filesystem::path iosShellFile, iosOwnFile;
+        void startIosFile();        // ios.py insert --shell iosShellFile
         void startIosStatus();
         void startIosProvision();   // setup --provision: registers the app id (and device) with the player's team
         void startIosBuild();       // iosOpt: "" (the tool's default, ThinLTO), "lto" or "quick" (--opt)
@@ -257,16 +310,27 @@ namespace launcher
         void startMigrate(bool dryRun);
         void startHomeSet(const std::filesystem::path &path);
         void startHomeReset();
+        std::string dataTool() const;
+        // where a game with a data folder of its own keeps it: the usual place, one the player chose, or one another program names (fixed)
+        enum class DataPlace
+        {
+            Usual,
+            Chosen,
+            Fixed,
+        };
+        DataPlace dataPlace() const;
         void startCopyDisc();
         // everything from the disc to the game in one go (tools/prepare.py): data home, disc, tools, recompile, build
         void startPrepare(bool android = false);
         void startBugReport();       // tools/bugreport.py: the newest crash / capture, run log, sa.ini (docs/REPORTING.md)
         std::string bugReportPath;
+        // where the game puts its settings, pictures and bug captures: next to its program, or in its data folder
+        std::filesystem::path playFolder() const { return core::kGame.playsInData ? savesFolder() : gameBuild(); }
         std::filesystem::path logsFolder() const { return gameBuild() / "logs"; }
-        std::filesystem::path crashesFolder() const { return gameBuild() / "crashes"; }
-        std::filesystem::path capturesFolder() const { return gameBuild() / "captures"; }
-        std::filesystem::path screenshotsFolder() const { return gameBuild() / "screenshots"; }
-        std::filesystem::path photosFolder() const { return gameBuild() / "photos"; } // the in-game camera's (SA_PHOTO_DIR moves it)
+        std::filesystem::path crashesFolder() const { return playFolder() / "crashes"; }
+        std::filesystem::path capturesFolder() const { return playFolder() / "captures"; }
+        std::filesystem::path screenshotsFolder() const { return playFolder() / "screenshots"; }
+        std::filesystem::path photosFolder() const { return core::kGame.photos ? playFolder() / "photos" : std::filesystem::path(); } // the in-game camera's (SA_PHOTO_DIR moves it); empty: the game keeps none
         std::filesystem::path recordingsFolder() const { return savesFolder() / "recordings"; }
         std::filesystem::path androidPack() const; // where android.py writes it (build/android/out/...)
         std::string androidPackPath;               // the last one made in this run (the task's result)
@@ -276,10 +340,23 @@ namespace launcher
         Json mods;
         std::string modsError, modsNote;
         bool modsErrorOfList = false; // the error came from reading the list: the next good list clears it (a failed install's stays)
-        // a mod over the size limit (mod_ask_big): the question, and the command that is the yes (the same one with --big)
-        std::string modsAsk;
-        std::vector<std::string> modsAskArgs;
-        std::string modsAskTitle;
+        Json modsResult;           // the last mods command's answer (the Mod packs page's result card); null after a failure
+        std::string modsErrorCode; // the failure's code (no_space, mod_unsafe, ...) of the last mods command
+        bool modsCancelled = false; // the last mods command was stopped by the person
+        // a copy with a password (mod_password): the box under the Mods page's title. `text` is what is typed (a secret: wiped when the
+        // box closes); the install is run again with it in the environment of tools/mods.py (SA_MOD_PASSWORD), never as an argument
+        struct ModsPassword
+        {
+            bool active = false, wrong = false;
+            std::string name, hint, text;
+            std::vector<std::string> args;
+            std::string title;
+        };
+        ModsPassword modsPass;
+        bool canAskModsPassword() const; // a computer: tools/mods.py can take it (a phone keeps the plain refusal)
+        void modsPasswordGiven();        // the box's OK: runs the install again with what was typed
+        void modsPasswordClose();        // the box's Cancel
+        std::string modsRecognised; // the catalogue entry the last install was (model/mod_packs.h), "" none
         // the same commands without Python (model/mods_native.h): on a phone (no tools to run), or with --native-mods
         
 #ifdef SA_NO_TOOLS
@@ -304,6 +381,8 @@ namespace launcher
         bool gameKilled = false;
         bool gameStopping() const { return gameRunning && gameStopAsked > 0; }
         void stopGame();
+        bool canShowGame() const; // a way back to the running game (Android)
+        void showGame();
         std::filesystem::path gameLog;
         std::filesystem::path bootLog;  // this start's mods boot log (model/modlog.h), written when the game starts and ends
                                         // (when the mods were not read yet: when the list arrives, or the game ends first)
@@ -311,7 +390,9 @@ namespace launcher
         std::filesystem::path taskLogsFolder() const { return logsFolder() / "launcher"; } // every task's output (model/tasklog.h)
         // the last lines of a task's log for the clipboard: from its file, else what the screen holds; scrubbed
         std::string taskLogForCopy(const Task &t) const;
-        bool play(std::string &error);
+        // `net`: the Multiplayer page's start (model/netplay.h); Play has none, and its game never hosts or joins by itself
+        // `slot`: straight into the save of that slot (1..8, core/game.h slotEnv); 0: the title screen
+        bool play(std::string &error, const netplay::Start *net = nullptr, int slot = 0);
         std::string gameExitText() const;
 
         Settings settings;
@@ -326,6 +407,33 @@ namespace launcher
         // 5 Spanish; the game's own F2 setting, src/game/sa_language.h). Read from the file again when it changed.
         int gameLanguage();
         bool setGameLanguage(int value); // false: the file could not be written
+        // The game's own multiplayer settings in sa.ini (src/game/sa_multiplayer_page.cpp has the same ones): the host's join code ("off": none
+        // is asked for), how many play, and the last address and code joined with.
+        struct NetChoice
+        {
+            std::string code, address, joinCode;
+            int64_t codeMade = 0; // sa_net::codeSecondsLeft()
+            int players = 4;
+            bool online = false;    // "Friends with my code" is chosen, here or on the game's page, and there is a meeting point (src/net/meet_address.h)
+            bool explained = false; // what that means has been read once
+            bool chosen = false;    // the player has said who can find the game: the launcher does not ask again
+        };
+        NetChoice netChoice() const;
+        bool setGameKeys(const std::vector<std::pair<std::string, std::string>> &keys); // false: not written (also while the game runs: it would overwrite them)
+        // The keys of the game's tools as the player presses them, read from the game's sa.ini by the game's own rules
+        // (src/core/input/tool_keys_core.h setupFromIni: controls.tool_keys, tool_chord, the per-tool keys; a new install = Chord
+        // Ctrl+Shift, an sa.ini from before defaults.version 5 = plain F-keys). `tool` is a core::toolkeys::Tool as int
+        // (0 screenshot, 1 bug capture, 2 record, 3 report page, 4 debug overlay, 5 performance log). "" = no direct key (mode Off, or
+        // none bound): the tool is then in the trainer menu's Tools tab. Looked at again when sa.ini changed.
+        std::string toolKey(int tool);
+        bool hasTool(int tool) const; // the game has this tool (core::kGame.toolKeys)
+        std::string toolKeyOrTrainer(int tool); // toolKey(), or toolKeyTrainer() when it has no key
+        // sa.ini as the game reads it (the same copy toolKey() uses); `legacy`: from before defaults.version 5 (plain tool keys)
+        const std::vector<std::pair<std::string, std::string>> &gameIni(bool *legacy = nullptr);
+        uint64_t playedSeconds(); // the time played in all runs together (util/playtime.h); 0: none yet
+        std::string toolKeyTrainer();           // "F5 > Tools" (the trainer menu's key, controls.trainer_key)
+        std::string settingsKeyName();          // the settings menu's key (controls.menu_key), "F2"
+        std::string trainerKeyName();           // the trainer menu's key (controls.trainer_key), "F5"
         // Which game languages can be applied (bit v-1 for value v, 1..5): the disc's TEXT/<LANG>.GXT, or a file of that name in
         // the languages folder (a table of the player's own European disc; the game reads the same place, src/game/sa_mods.h).
         // The disc is read once per image; the folder again every few seconds. Bit 0 (American) is set for an unreadable disc.
@@ -336,7 +444,16 @@ namespace launcher
         // A text file the player supplies for one of the four spare slots (value 2 French .. 5 Spanish): a GXT text table
         // (a file, or a folder holding one) is checked and copied into the languages folder as that slot's file, and `name`
         // (may be empty: the slot's own name) is what the launcher shows for it (languages/names.ini). false: `error` says why.
+        // The game converts a table of the PC version when it loads it (src/core/text/gxt.h), so the copy is byte for byte.
         bool installGameLanguage(const std::filesystem::path &source, int value, const std::string &name, std::string &error);
+        // What the panel says about a picked file (or a folder holding one): the slot its name asks for ("french.gxt" = 2; 0 = the
+        // name says nothing) and whether it is a GXT table, and of which version of the game
+        struct LanguageFile
+        {
+            int slot = 0;
+            bool table = false, pc = false;
+        };
+        LanguageFile inspectGameLanguage(const std::filesystem::path &source) const;
         // Lossless Scaling frame generation (Settings > Graphics, Android): the game's own display.lsfg* keys in sa.ini, and the
         // player's Lossless.dll kept in the game's private folder (src/util/lsfg_store.h; bring your own, nothing is shipped)
         struct LsfgChoice
@@ -347,6 +464,9 @@ namespace launcher
         };
         LsfgChoice lsfgChoice();
         bool setLsfgChoice(const LsfgChoice &choice); // false: sa.ini could not be written; "on" turns Frame interpolation off
+        // The way up the game is played on a phone or tablet: its own display.orientation (src/core/display/orientation.h)
+        int gameOrientation();                 // 0 Auto, 1 Portrait, 2 Landscape
+        bool setGameOrientation(int value);    // false: the settings file could not be written
         sa_lsfg_store::Info lsfgDll();
         bool installLsfgDll(const std::filesystem::path &source, std::string &error); // copies the picked file (or document)
         void removeLsfgDll();
@@ -360,19 +480,32 @@ namespace launcher
         int gameLangValue = 0;
         std::filesystem::file_time_type gameLangStamp{};
         bool gameLangRead = false;
+        std::string toolKeyTexts[6], trainerKeyText, menuKeyText;
+        std::vector<std::pair<std::string, std::string>> gameIniPairs;
+        bool gameIniLegacy = false;
+        uint64_t played = 0; // playedSeconds(), read again every few seconds
+        std::chrono::steady_clock::time_point playedRead{};
+        std::filesystem::file_time_type toolKeysStamp{};
+        bool toolKeysRead = false;
+        void readToolKeys();
         void profileAction(const std::string &verb, const std::string &name, const std::string &arg = "");
         // The Graphics block (model/graphics.h, Settings and Setup's DLSS row; Windows): the renderer and the upscaler the
         // game starts with (its sa.ini keys) and whether DLSS can run. Files are looked at again every few seconds, the
         // graphics cards once per run.
         const graphics::Probe &graphicsProbe();
         bool setGraphics(const graphics::Choices &choices); // false: sa.ini could not be written
+        // Settings > Look (the game's F2 Graphics > Look): settings/look.h on the game's sa.ini
+        settings::look::IniState lookState();
+        bool setLook(settings::look::Look look); // false: sa.ini could not be written
         void startDlssGet(); // Get DLSS files: tools/deps.py streamline --game-dir <the game's folder>, a task
         graphics::Probe gfxProbe;
         std::chrono::steady_clock::time_point gfxAt{};
         std::vector<graphics::Adapter> gfxGpus;
         bool gfxGpusRead = false;
+        std::string lookKept; // keepSettings: the sa.ini text of this run's choice (nothing written)
         bool gfxKept = false; // keepSettings: the choice of this run (nothing written)
         graphics::Choices gfxKeptChoices;
+        bool writeGameKeys(std::vector<std::pair<std::string, std::string>> keys); // ... with these lines changed
         bool writeGameIni(const std::string &text); // the game's sa.ini replaced (a temporary file, then a rename)
 
         // The update check (src/util/update_check.h): at most once a day, never blocks; the banner offers the release page
@@ -381,9 +514,18 @@ namespace launcher
         bool updateChecking = false, updateChecked = false;
         std::string updateStatus; // "" or one line ("Up to date", "Could not check")
         void startUpdateCheck(bool manual);
-        bool updateBanner() const; // an update the player has not dismissed
-        void dismissUpdate();
-        void openUpdatePage() const;
+        // Home's banner (update::bannerFor): stays until the player has updated, from the saved state with no connection; a phone
+        // only for a release with a newer APK. "Check for updates" off silences it.
+        update::Banner updateBannerInfo() const;
+        bool updateBanner() const { return updateBannerInfo().show; }
+        // the game pack's fate for this release, on a phone with a pack (Unknown: say nothing)
+        update::PackAdvice updatePackAdvice(const update::Release &release) const;
+        void openUpdatePage() const; // the banner's release page (https://github.com/ only)
+        // "New in X.Y.Z: ..." once after an update (docs/LAUNCHER.md): checkNews() at the start decides; newsOpen until the next start
+        std::string newsText; // the sentence that ships with the build (NEWS), set only when it is due
+        bool newsOpen = false;
+        void checkNews();
+        std::string newsSentenceText() const; // NEWS of the source folder, else the one the app was built with, for the installed version
         update::Channel updateChannelValue() const { return update::channelFromText(settings.updateChannel); }
         void setUpdateChannel(const std::string &channel); // "releases" / "main": forgets the offer, asks again
 
@@ -391,6 +533,7 @@ namespace launcher
         // opens a panel (updatePanelOpen) that says what will happen; "Update" runs the work as the task "self_update".
         // Desktop only: updateAvailable() is false without tools or the update check.
         bool updatePanelOpen = false;
+        bool updateNoteOpen = false; // the phone's small panel behind Home's update pill
         bool updateUnverifiedOk = false;         // the player ticked "install without a checksum"
         update::InstallFacts updateFacts;        // what the install allows; read when the panel opens
         update::MethodChoice updateMethod;
@@ -410,6 +553,12 @@ namespace launcher
         std::string updatePrevVersion() const;
         void rollbackUpdate();
         void removeUpdatePrev();
+        // "Delete build files" (model/build_clean.h): what the compiler's build folders hold, asked on a thread (-1: not asked yet,
+        // -2: asking), and the delete as a quiet task (kind "clean_build"); not while a task, the game or an update runs
+        long long buildFilesBytes = -1;
+        void measureBuildFiles();
+        bool canCleanBuild() const;
+        void startCleanBuild();
         void readUpdateNote();                   // the hand-off's note file, once, at start
         std::string installedVersionText() const; // VERSION's first line
         bool keepSettings = false; // screenshots and the self-test: launcher.ini is never written
@@ -419,12 +568,46 @@ namespace launcher
         void say(const std::string &text, double now = -1);
 
         bool shortcut(std::string &error);
+        std::filesystem::path quickSavesFolder() const;
         std::filesystem::path savesFolder() const; // the game's data folder (the memory card, mods, backups)
         std::string next() const; // doctor's "next" with the launcher's own disc check over it; "recheck" when it failed
+        // what is built (the pack, on a phone) was converted before a fix every player should have: {its number, the number wanted};
+        // second 0 = nothing is missing (model/fixes.h)
+        std::pair<int, int> missingFix() const;
 
     private:
         std::unique_ptr<Process> m_doctor;
         std::unique_ptr<Process> m_update; // curl, one plain GET
+        // a phone's check: the platform's HTTPS hook (phone::UpdateHooks) on a thread
+        struct PhoneGet
+        {
+            std::thread thread;
+            std::atomic<bool> done{false};
+            int status = 0;
+            std::string body;
+            ~PhoneGet()
+            {
+                if (thread.joinable())
+                    thread.join();
+            }
+        };
+        std::unique_ptr<PhoneGet> m_phoneGet;
+        struct CatalogueGet
+        {
+            std::thread thread;
+            std::atomic<bool> done{false}, cancel{false};
+            sa_https::Response answer;
+            ~CatalogueGet()
+            {
+                cancel = true;
+                if (thread.joinable())
+                    thread.join();
+            }
+        };
+        std::unique_ptr<CatalogueGet> m_catalogueGet;
+        bool m_catalogueLoaded = false; // the kept list was read
+        void pollCatalogue();
+        void finishUpdateCheck(int status, const std::string &body); // the answer of either kind of request
         // the self-update's thread (tasks_update.cpp): the install's facts, or the whole update as the task "self_update"
         struct UpdateJob
         {
@@ -443,6 +626,7 @@ namespace launcher
             }
         };
         std::unique_ptr<UpdateJob> m_updateJob;
+        std::future<long long> m_buildMeasure;
         void pollUpdateJob();             // update(): the thread's lines and its end
         bool spawnUpdateHandoff(std::string &error); // tools/update_handoff.py, then the launcher closes
         update::Channel m_updateAsked = update::Channel::Releases; // the channel the running check asks about
@@ -454,9 +638,16 @@ namespace launcher
         {
             std::thread thread;
             std::atomic<bool> done{false};
+            std::atomic<bool> cancel{false}; // Cancel: the install stops at its next step and undoes what it moved
+            std::mutex lock;
+            std::vector<std::string> lines;  // the install's progress events (JSON), taken by update()
+            modsnative::Sink sink;
             modsnative::Outcome outcome;
+            bool stopOnClose = false; // the launcher is closed: give up (a smaller disc copy) instead of finishing first (an install)
             ~ModsJob()
             {
+                if (stopOnClose)
+                    cancel = true;
                 if (thread.joinable())
                     thread.join();
             }
@@ -465,21 +656,29 @@ namespace launcher
         void runModsNative(const std::string &kind, const std::string &title, const std::vector<std::string> &args);
         // one native job on a thread (the mods' and the saves' commands): `command` is what the task's log says it ran
         void runNativeJob(const std::string &kind, const std::string &title, const std::string &command,
-                          std::function<modsnative::Outcome()> work);
+                          std::function<modsnative::Outcome(const modsnative::Sink *)> work);
         void runSavesNative(const std::string &kind, const std::string &title, const std::vector<std::string> &args);
         std::filesystem::path m_updateBody;
         std::vector<std::string> m_doctorOut;
+        std::map<std::string, std::filesystem::path> m_knownDiscs; // knownDisc()'s answers by title
+        bool m_titleChosen = false; // launcher.ini named the tab, or the player did (else the first disc found decides)
+        std::string isoKey(const core::Title &title) const;
+        std::filesystem::path savedIso(const std::filesystem::path &folder, const core::Title &title) const;
+        void bringSettings(const std::filesystem::path &to) const;
         double m_now = 0;
         bool findPython(std::string &error);        // tasks_tools.cpp: the interpreter the tools run with
         bool syncBundledSource(std::string &error); // tasks_tools.cpp: the app's source copied into the data home
         void checkToolScripts();                    // tasks_tools.cpp: sets toolsProblem
         void loadGame(); // the disc (sa.ini, else a scan) and the last doctor answer, then a check
-        void runTool(const std::string &kind, const std::string &title, const std::vector<std::string> &args);
+        std::vector<std::pair<std::string, std::string>> m_toolEnv; // added to the environment of the next runTool only (then emptied)
+        std::string m_modsPassTitle;
+        std::vector<std::string> m_modsPassArgs; // the install a password box is about, as it was given
         void handleLine(Task &t, const std::string &line);
         void openTaskLog(Task &t, const std::string &command, const std::vector<std::string> &envKeys);
         void finishTask(Task &t);
         void loadSettings();
         void loadFolder();
-        bool writeIsoToIni(const std::filesystem::path &path);
+        bool writeIsoToIni(const std::filesystem::path &path, const core::Title &title);
+        const core::Title *m_lastBuild = nullptr;
     };
 }

@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "id": "proper-fixes",
+  "name": "Proper Fixes",
+  "version": "2026-06",
+  "authors": [
+    "MixMods"
+  ],
+  "page": "https://www.mixmods.com.br/2026/06/sa-proper-fixes/",
+  "page_is": "mod",
+  "summary": "Thousands of repairs to the map and its models: gaps, wrong textures, floating objects.",
+  "credits": "Built by MixMods and its community. The authors are named on the mod's page.",
+  "download_mb": 553,
+  "unpacked_mb": 1500,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "proper fixes"
+    ],
+    "inside": [
+      "additional textures/properfixestxdp.ide",
+      "additional models/properfixes.ide"
+    ]
+  },
+  "platforms": {
+    "windows": "untested",
+    "macos": "works_in_part",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": "(optionals)",
+      "main": false,
+      "status": "untested",
+      "leave_off": true,
+      "note": "The mod's optional extras, switched off at first."
+    },
+    {
+      "match": null,
+      "main": true,
+      "status": "partly",
+      "note": null
+    }
+  ],
+  "never_installed": [
+    {
+      "what": "ProperFixes.asi",
+      "note": "PC programs cannot run here"
+    }
+  ],
+  "known_issues": [
+    "About 300 objects are missing.",
+    "Some cutscene movements stay as in the original game."
+  ],
+  "source": "docs/MOD_INDEX.md#map-mods"
+}

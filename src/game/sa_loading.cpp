@@ -36,7 +36,7 @@
 #include "game/sa_addr.h" // its guest addresses
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
-#include "game/game_functions.h"
+#include "core/guest/game_function.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ee_fast_clock.h"

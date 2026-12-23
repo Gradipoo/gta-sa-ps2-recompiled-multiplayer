@@ -29,12 +29,12 @@ namespace
 namespace
 {
     // main thread: the sheet, or false when there is nothing to show it over
-    bool present(NSArray<NSURL *> *urls, NSString *subject)
+    bool present(NSArray *items, NSString *subject)
     {
         UIViewController *top = topController();
         if (!top)
             return false;
-        UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:urls applicationActivities:nil];
+        UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:items applicationActivities:nil];
         [sheet setValue:subject forKey:@"subject"];
         UIPopoverPresentationController *popover = sheet.popoverPresentationController;
         if (popover)
@@ -61,5 +61,17 @@ extern "C" int sa_ios_share_files(const char *const *paths, int count, const cha
     if (NSThread.isMainThread)
         return present(urls, subject) ? 1 : 0;
     dispatch_async(dispatch_get_main_queue(), ^{ present(urls, subject); });
+    return 1;
+}
+
+// The same for a short text: a multiplayer invite.
+extern "C" int sa_ios_share_text(const char *text, const char *title)
+{
+    NSString *t = @(text), *subject = @(title ? title : "");
+    if (!t.length)
+        return 0;
+    if (NSThread.isMainThread)
+        return present(@[ t ], subject) ? 1 : 0;
+    dispatch_async(dispatch_get_main_queue(), ^{ present(@[ t ], subject); });
     return 1;
 }

@@ -1,0 +1,648 @@
+// [sa fork] See sa_coop_bridge.h.
+#include "game/sa_coop_bridge.h"
+
+#include "game/sa_addr.h"
+#include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
+#include "game/sa_fork.h"
+#include "game/sa_emotes.h"
+#include "game/sa_guest.h"
+#include "game/sa_net_crowd.h"
+#include "game/sa_net_world.h"
+#include "game/sa_overlays.h"
+#include "game/sa_networld.h"
+#include "game/sa_puppet.h"
+#include "game/sa_script.h"
+#include "game/sa_trashtalk.h"
+#include "game/sa_wingman.h"
+
+#include "core/guest/hook.h"
+#include "settings/settings.h"
+#include "util/settings_rows.h"
+#include "ps2_runtime.h"
+
+#include "util/env.h"
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <atomic>
+#include <set>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <utility>
+
+namespace gtasa::net::coop
+{
+    namespace
+    {
+        namespace a = ::gtasa::addr;
+        namespace n = ::gtasa::addr::net;
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24; // our old message types (20: new, a player's look)
+        constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
+        constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
+
+        Seat g_seats[sa_net::kMaxPlayers];
+        int g_own = -1;
+        bool g_in = false;
+        uint16_t g_seq = 0;
+        std::atomic<bool> g_storyOn{false}; // the host's switch, read on the game thread
+
+        // ---- each player's own CJ: their look (clothes description with fat / muscle, starting character) on their ghost here ----
+        struct Look
+        {
+            bool known = false;
+            uint8_t clothes[puppet::kClothesDescSize] = {};
+            int character = 0;
+            uint32_t version = 0; // +1 per change heard
+        };
+        Look g_looks[sa_net::kMaxPlayers];
+        int32_t g_dressedPed[sa_net::kMaxPlayers] = {};
+        uint32_t g_dressedVersion[sa_net::kMaxPlayers] = {};
+        // ---- a driver's visible car damage on its car's copies (tyres, doors, lights, panels: sa_puppet.h NetCar) ----
+        constexpr uint32_t kVehType = 0x5D0u, kDmgWheels = 0x5E5u, kDmgDoors = 0x5E9u, kDmgLights = 0x5F0u, kDmgPanels = 0x5F4u;
+        struct Damage
+        {
+            bool known = false;
+            uint8_t wheels[4] = {}, doors[6] = {};
+            uint32_t lights = 0, panels = 0;
+            bool operator==(const Damage &o) const
+            {
+                return known == o.known && !std::memcmp(wheels, o.wheels, 4) && !std::memcmp(doors, o.doors, 6) && lights == o.lights && panels == o.panels;
+            }
+        };
+        Damage g_damage[sa_net::kMaxPlayers], g_myDamage;
+        int32_t g_damageCar[sa_net::kMaxPlayers] = {};
+        uint8_t g_dmgWant[sa_net::kMaxPlayers][17] = {}, g_dmgTries[sa_net::kMaxPlayers][17] = {};
+        double g_damageSentAt = -1e9, g_damageNext[sa_net::kMaxPlayers] = {};
+        bool hasDamageManager(uint32_t veh) // automobiles (sa_vehfeat.cpp), not bikes, boats, trains
+        {
+            const uint32_t t = sa_guest::rd8(veh + kVehType);
+            return t <= 4u || t == 7u || t == 8u || t == 11u;
+        }
+        std::vector<uint8_t> damageBody(const Damage &d)
+        {
+            std::vector<uint8_t> b(18);
+            std::memcpy(b.data(), d.wheels, 4), std::memcpy(b.data() + 4, d.doors, 6), std::memcpy(b.data() + 10, &d.lights, 4), std::memcpy(b.data() + 14, &d.panels, 4);
+            return b;
+        }
+        void damageHeard(int from, const std::vector<uint8_t> &b)
+        {
+            if (b.size() < 18)
+                return;
+            Damage &d = g_damage[from];
+            d.known = true;
+            std::memcpy(d.wheels, b.data(), 4), std::memcpy(d.doors, b.data() + 4, 6), std::memcpy(&d.lights, b.data() + 10, 4), std::memcpy(&d.panels, b.data() + 14, 4);
+        }
+        // the game's own way (doors and panels change their models, tyres their state), a few commands at a time, each component tried
+        // at most twice for one state (the copy of our old sa_puppet matchDamage)
+        void matchDamage(int p, int32_t h, const Damage &want, double now)
+        {
+            const uint32_t veh = net::world::carOf(h);
+            if (!veh || !hasDamageManager(veh) || now < g_damageNext[p])
+                return;
+            g_damageNext[p] = now + 330.0;
+            if (g_damageCar[p] != h)
+                g_damageCar[p] = h, std::memset(g_dmgWant[p], 0xFF, 17), std::memset(g_dmgTries[p], 0, 17);
+            sa_guest::wr32(veh + kDmgLights, want.lights);
+            using script::Arg;
+            int budget = 4;
+            const Arg car = Arg::integer(h);
+            auto cmd = [&](uint16_t op, std::vector<Arg> args) { --budget, script::call(op, std::move(args), [](const script::Result &) {}); };
+            auto tryOnce = [&](int k, uint8_t w) {
+                if (g_dmgWant[p][k] != w)
+                    g_dmgWant[p][k] = w, g_dmgTries[p][k] = 0;
+                return g_dmgTries[p][k] < 2 ? (++g_dmgTries[p][k], true) : false;
+            };
+            for (int d = 0; d < 6 && budget > 0; ++d)
+            {
+                const uint8_t w = want.doors[d], have = sa_guest::rd8(veh + kDmgDoors + static_cast<uint32_t>(d));
+                if (w == have || w > 4 || !tryOnce(d, w))
+                    continue;
+                if (w == 4)
+                    cmd(0x0689, {car, Arg::integer(d), Arg::integer(1)}); // POP_CAR_DOOR
+                else if (w >= 2 && have < 2)
+                    cmd(0x073C, {car, Arg::integer(d)}); // DAMAGE_CAR_DOOR
+                else if ((w < 2 && have >= 2) || have == 4)
+                    cmd(0x068A, {car, Arg::integer(d)}); // FIX_CAR_DOOR
+            }
+            const uint32_t havePanels = sa_guest::rd32(veh + kDmgPanels);
+            for (int i = 0; i < 7 && budget > 0; ++i)
+            {
+                const uint32_t w = want.panels >> (4 * i) & 0xFu, have = havePanels >> (4 * i) & 0xFu;
+                if (w == have || !tryOnce(6 + i, static_cast<uint8_t>(w)))
+                    continue;
+                if (w == 0)
+                    cmd(0x0698, {car, Arg::integer(i)}); // FIX_CAR_PANEL
+                else if (w >= 3 && have < 3)
+                    cmd(0x0697, {car, Arg::integer(i), Arg::integer(1)}); // POP_CAR_PANEL
+                else if (have == 0)
+                    cmd(0x0730, {car, Arg::integer(i)}); // DAMAGE_CAR_PANEL
+            }
+            for (int w = 0; w < 4 && budget > 0; ++w)
+            {
+                const uint8_t ww = want.wheels[w], have = sa_guest::rd8(veh + kDmgWheels + static_cast<uint32_t>(w));
+                if ((ww != 0) == (have != 0) || !tryOnce(13 + w, ww))
+                    continue;
+                cmd(ww ? 0x04FE : 0x0699, {car, Arg::integer(w)}); // BURST_CAR_TYRE / FIX_CAR_TYRE
+            }
+        }
+
+        // ---- a player's phone out (a script gave their CJ TASK_USE_MOBILE_PHONE 0729): their ghost here holds one too ----
+        bool g_phone[sa_net::kMaxPlayers] = {}, g_myPhone = false;
+        int32_t g_phonePed[sa_net::kMaxPlayers] = {};   // the ghost that was given the phone task (0: none)
+        bool g_phoneOn[sa_net::kMaxPlayers] = {};
+        double g_phoneSentAt = -1e9, g_phoneNext[sa_net::kMaxPlayers] = {};
+
+        // ---- a driver's horn: while it is held, their car's copy here sounds (found on the PC: CVehicle +0x51C counts down the
+        // horn's frames, +0x520 its pattern; the game counts it down, so it is written every frame) ----
+        constexpr uint32_t kVehHornCounter = 0x51Cu, kVehHornPattern = 0x520u;
+        bool g_horn[sa_net::kMaxPlayers] = {}, g_myHorn = false;
+        double g_hornSentAt = -1e9;
+
+        // ---- the game's hospital hints (script HELP, after CJ's first hospital stay) give the camera and the controls back when they
+        // end (02EB, 01B4), whatever runs then: a story cutscene that began meanwhile loses its camera and never ends. That needs a
+        // teleport in single player, but online a joiner is put beside the host when a mission starts. While online, hints that are
+        // showing are held while a cutscene is loaded and end right after it (v1.03's script: the hint part of HELP; tested on the PC).
+        // `release`: leaving the game, a held hint goes on at once.
+        bool g_hintsHeld = false;
+        void holdHospitalHints(bool release)
+        {
+            const bool scene = !release && sa_guest::rd32(::gtasa::addr::kCutsceneLoadStatus) != 0u;
+            if (!scene && !g_hintsHeld)
+                return;
+            uint32_t at = sa_guest::rd32(::gtasa::addr::kActiveScripts);
+            for (int n = 0; at && n < 256; ++n, at = sa_guest::rd32(at))
+            {
+                if (!sa_guest::inSpan(at, 0xD0))
+                    break;
+                char name[5] = {};
+                for (int k = 0; k < 4; ++k)
+                    name[k] = static_cast<char>(sa_guest::rd8(at + 8u + static_cast<uint32_t>(k)) | 0x20);
+                if (std::strcmp(name, "help") || sa_guest::rd8(at + 12u))
+                    continue;
+                const uint32_t ip = sa_guest::rd32(at + 0x14u);
+                if ((ip >= 0x6C90B8u && ip < 0x6C9110u) || (ip >= 0x6C9178u && ip < 0x6C91D0u))
+                {
+                    if (scene && !g_hintsHeld)
+                        std::fprintf(stderr, "[sa-coop] the hospital hints wait while a cutscene is loaded\n");
+                    sa_guest::wr32(at + 0xCCu, scene ? 0x7FFFFFFFu : 0u); // its WAIT: held, or over at once
+                    g_hintsHeld = g_hintsHeld || scene;
+                    return;
+                }
+                break;
+            }
+            g_hintsHeld = false; // no hint showing (any more)
+        }
+
+        Look g_myLook;
+        double g_lookSentAt = -1e9;
+        std::vector<uint8_t> lookBody(const Look &l)
+        {
+            std::vector<uint8_t> b(l.clothes, l.clothes + puppet::kClothesDescSize);
+            b.push_back(1); // body version
+            b.push_back(static_cast<uint8_t>(l.character));
+            return b;
+        }
+        void lookHeard(int from, const std::vector<uint8_t> &b)
+        {
+            if (b.size() < puppet::kClothesDescSize + 2 || b[puppet::kClothesDescSize] != 1)
+                return;
+            Look &l = g_looks[from];
+            const int character = b[puppet::kClothesDescSize + 1];
+            if (l.known && l.character == character && !std::memcmp(l.clothes, b.data(), puppet::kClothesDescSize))
+                return;
+            std::memcpy(l.clothes, b.data(), puppet::kClothesDescSize);
+            l.character = character, l.known = true, ++l.version;
+        }
+        std::atomic<bool> g_storyHosting{false};
+
+        // ---- the co-op memory card: online, saves go to a card of their own (first a copy of the normal one), so playing
+        // the story together never writes over single player's saves; the normal card is back when the game ends.
+        // SA_COOP_CARD=0: the normal card online too (upstream's way).
+        namespace fs = std::filesystem;
+        fs::path g_normalCard;
+        bool g_onCoopCard = false;
+        void useCoopCard(bool host)
+        {
+            if (g_onCoopCard || g_normalCard.empty() || sa_env::off("SA_COOP_CARD"))
+                return;
+            const std::string name = g_normalCard.filename().string();
+            const fs::path card = g_normalCard.parent_path() / "coop" / ((host ? "card-host" : "card-guest") + (name == "mc0" ? std::string{} : "-" + name));
+            std::error_code ec;
+            if (!fs::exists(card, ec) && fs::exists(g_normalCard, ec))
+            {
+                fs::create_directories(card.parent_path(), ec);
+                fs::copy(g_normalCard, card, fs::copy_options::recursive, ec);
+            }
+            fs::create_directories(card, ec);
+            PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();
+            paths.mcRoot = card;
+            PS2Runtime::setIoPaths(paths);
+            g_onCoopCard = true;
+            std::fprintf(stderr, "[sa-coop] saves go to the co-op card %s while online\n", card.string().c_str());
+        }
+        void useNormalCard()
+        {
+            if (!g_onCoopCard)
+                return;
+            PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();
+            paths.mcRoot = g_normalCard;
+            PS2Runtime::setIoPaths(paths);
+            g_onCoopCard = false;
+            std::fprintf(stderr, "[sa-coop] saves go to the normal card again\n");
+        }
+
+        // the parts of a body from one player, as they come (in order: events keep it)
+        struct Partial
+        {
+            uint16_t seq = 0;
+            uint8_t next = 0, parts = 0;
+            uint32_t bytes = 0;
+            std::vector<uint8_t> body;
+        };
+        std::map<std::pair<int, uint8_t>, Partial> g_partial;
+
+        void deliver(uint8_t type, int from, const std::vector<uint8_t> &body)
+        {
+            switch (type)
+            {
+            case kTalk: trashtalk::netReceived(from, body.data(), body.size()); break;
+            case kEmotes: emotes::netReceived(from, body.data(), body.size()); break;
+            case kWingman: wingman::netReceived(from, body.data(), body.size()); break;
+            case kModList: coopmods::netReceived(from, body.data(), body.size()); break;
+            case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
+            case kLook: lookHeard(from, body); break;
+            case kDamage: damageHeard(from, body); break;
+            case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
+            case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0; break;
+            default: break;
+            }
+        }
+        void take(const sa_net::ModEvent &e)
+        {
+            if (e.count < 2 || e.from >= sa_net::kMaxPlayers || e.from == g_own)
+                return;
+            const uint8_t type = static_cast<uint8_t>(e.id - kEventBase);
+            const uint16_t seq = static_cast<uint16_t>(e.value[0] >> 16);
+            const uint8_t part = static_cast<uint8_t>(e.value[0] >> 8), parts = static_cast<uint8_t>(e.value[0]);
+            const uint32_t bytes = e.value[1];
+            if (!parts || part >= parts || bytes > kMostBytes || bytes > parts * kPartBytes)
+                return;
+            Partial &p = g_partial[{e.from, type}];
+            if (part == 0)
+                p = Partial{seq, 0, parts, bytes, {}};
+            if (p.seq != seq || p.next != part || p.parts != parts || p.bytes != bytes)
+                return; // a part of a body whose beginning was not seen (a game that joined in its middle)
+            const size_t here = std::min(kPartBytes, static_cast<size_t>(bytes) - p.body.size());
+            const size_t had = p.body.size();
+            p.body.resize(had + here);
+            std::memcpy(p.body.data() + had, &e.value[2], here);
+            if (++p.next == parts)
+            {
+                deliver(type, e.from, p.body);
+                p = Partial{};
+            }
+        }
+        void put(uint8_t type, const std::vector<uint8_t> &body, uint8_t to, std::vector<sa_net::ModEvent> &send)
+        {
+            if (body.empty() || body.size() > kMostBytes)
+                return;
+            for (sa_net::ModEvent &e : split(type, g_seq++, body, to))
+                send.push_back(e);
+        }
+    }
+    int32_t ghostPedOf(int p) { return p >= 0 && p < sa_net::kMaxPlayers && p != g_own && g_seats[p].here ? g_seats[p].ped : 0; }
+    const Seat &seatOf(int p)
+    {
+        static const Seat none;
+        return p >= 0 && p < sa_net::kMaxPlayers && p != g_own ? g_seats[p] : none;
+    }
+    int ownId() { return g_in ? g_own : -1; }
+
+    std::vector<sa_net::ModEvent> split(uint8_t type, uint16_t seq, const std::vector<uint8_t> &body, uint8_t to)
+    {
+        std::vector<sa_net::ModEvent> out;
+        const size_t parts = std::max<size_t>(1, (body.size() + kPartBytes - 1) / kPartBytes);
+        for (size_t k = 0; k < parts && parts <= 255; ++k)
+        {
+            sa_net::ModEvent e;
+            e.id = kEventBase + type, e.to = to;
+            const size_t from = k * kPartBytes, here = std::min(kPartBytes, body.size() - std::min(body.size(), from));
+            e.count = static_cast<uint8_t>(2 + (here + 3) / 4);
+            e.whole = static_cast<uint16_t>((1u << e.count) - 1u); // all whole numbers: no float check on the bytes
+            e.value[0] = static_cast<uint32_t>(seq) << 16 | static_cast<uint32_t>(k) << 8 | static_cast<uint32_t>(parts);
+            e.value[1] = static_cast<uint32_t>(body.size());
+            if (here)
+                std::memcpy(&e.value[2], body.data() + from, here);
+            out.push_back(e);
+        }
+        return out;
+    }
+
+    void frame(bool in, int own, const Seat (&seats)[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &arrived, std::vector<sa_net::ModEvent> &send)
+    {
+        std::copy(std::begin(seats), std::end(seats), g_seats);
+        if (!in)
+        {
+            if (g_in) // the game ended: the mods go back to playing alone
+            {
+                std::vector<trashtalk::Packet> a, b;
+                const trashtalk::NetPlayer tnone[sa_net::kMaxPlayers] = {};
+                trashtalk::netTick(false, false, -1, tnone, a, b);
+                std::vector<coopmods::Packet> c;
+                coopmods::netTick(false, false, -1, c);
+                std::vector<emotes::Packet> d;
+                const emotes::NetPlayer enone[sa_net::kMaxPlayers] = {};
+                emotes::netTick(false, false, -1, enone, d);
+                std::vector<wingman::Packet> w;
+                const wingman::NetPlayer wnone[sa_net::kMaxPlayers] = {};
+                wingman::netTick(false, false, -1, wnone, w);
+                std::vector<coopstory::Packet> st; // a joiner held by the host's cutscene gets its controls back
+                coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
+            }
+            useNormalCard();
+            if (g_hintsHeld) // left during a cutscene: held hints still wait for its end, then go on
+                holdHospitalHints(false);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
+            g_myLook = {}, g_lookSentAt = -1e9;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                g_damage[p] = {}, g_damageCar[p] = 0, g_damageNext[p] = 0;
+            g_myDamage = {}, g_damageSentAt = -1e9;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
+            g_myPhone = false, g_phoneSentAt = -1e9;
+            std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
+            g_in = false, g_own = -1, g_storyHosting = false;
+            g_partial.clear();
+            return;
+        }
+        const bool host = own == 0;
+        if (own >= 0)
+            useCoopCard(host); // once: nothing when already on it
+        g_in = true, g_own = own;
+        holdHospitalHints(false);
+        g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed);
+        for (const sa_net::ModEvent &e : arrived)
+            take(e);
+        const uint8_t toHost = 0, toAll = sa_net::kToAll;
+        { // CJ Trash Talk: a guest's to the host (its referee), the host's to everybody
+            trashtalk::NetPlayer tp[sa_net::kMaxPlayers];
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (const Seat &s = seats[p]; s.here)
+                    tp[p] = {true, s.inVehicle, s.x, s.y, s.z, s.health, static_cast<uint16_t>(s.firing && !s.inVehicle ? puppet::kCircle : 0),
+                             p == own ? -1 : (s.ped ? p : -1)};
+            std::vector<trashtalk::Packet> up, down;
+            trashtalk::netTick(true, host, own, tp, up, down);
+            for (const auto &b : host ? down : up)
+                put(kTalk, b, host ? toAll : toHost, send);
+        }
+        { // the host's co-op mod switches
+            std::vector<coopmods::Packet> list;
+            coopmods::netTick(true, host, own, list);
+            if (host)
+                for (const auto &b : list)
+                    put(kModList, b, toAll, send);
+        }
+        { // the story: the host's with Story together on (a host without it shares none: its missions are locked)
+            std::set<int> players;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (seats[p].here)
+                    players.insert(p);
+            const Seat &me = own >= 0 && own < sa_net::kMaxPlayers ? seats[own] : Seat{};
+            const bool share = !host || g_storyHosting;
+            std::vector<coopstory::Packet> st;
+            coopstory::netTick(share, host, share ? own : -1, players, me.x, me.y, me.z, me.area, st);
+            for (const auto &b : st)
+                put(kStory, b, host ? toAll : toHost, send);
+        }
+        { // each player's own CJ: this game's look to everybody (on a change, and every 5 s for who came later); theirs on their ghosts
+            Look now;
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            if (puppet::localLook(now.clothes, now.character))
+            {
+                const bool changed = !g_myLook.known || g_myLook.character != now.character || std::memcmp(g_myLook.clothes, now.clothes, puppet::kClothesDescSize);
+                if (changed || t - g_lookSentAt > 5000.0)
+                {
+                    now.known = true;
+                    g_myLook = now, g_lookSentAt = t;
+                    put(kLook, lookBody(now), toAll, send);
+                }
+            }
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const int32_t ped = p == own ? 0 : seats[p].ped;
+                if (!ped || !g_looks[p].known)
+                {
+                    if (!ped && g_dressedPed[p])
+                        puppet::undressPed(g_dressedPed[p]), g_dressedPed[p] = 0;
+                    continue;
+                }
+                if (g_dressedPed[p] == ped && g_dressedVersion[p] == g_looks[p].version)
+                    continue;
+                g_dressedPed[p] = ped, g_dressedVersion[p] = g_looks[p].version;
+                puppet::dressPed(ped, g_looks[p].clothes, g_looks[p].character); // a ghost with a skin stays as it is (tried again when remade)
+            }
+        }
+        { // car damage: a driver's to everybody (on a change, and every 2 s while driving); the others' on their cars' copies here
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            puppet::LocalState ls;
+            Damage d;
+            if (puppet::localState(ls) && ls.inVehicle && ls.car.driver && ls.car.hasDamage)
+            {
+                d.known = true;
+                std::memcpy(d.wheels, ls.car.wheels, 4), std::memcpy(d.doors, ls.car.doors, 6), d.lights = ls.car.lights, d.panels = ls.car.panels;
+                if (!(d == g_myDamage) || t - g_damageSentAt > 2000.0)
+                    g_myDamage = d, g_damageSentAt = t, put(kDamage, damageBody(d), toAll, send);
+            }
+            else
+                g_myDamage = {};
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own && seats[p].car && g_damage[p].known)
+                    matchDamage(p, seats[p].car, g_damage[p], t);
+        }
+        { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            puppet::LocalState ls;
+            const bool horn = puppet::localState(ls) && ls.inVehicle && ls.car.driver && (ls.in.buttons & puppet::kL3);
+            if (horn != g_myHorn || (horn && t - g_hornSentAt > 1000.0))
+                g_myHorn = horn, g_hornSentAt = t, put(kHorn, std::vector<uint8_t>{static_cast<uint8_t>(horn ? 1 : 0)}, toAll, send);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own && g_horn[p] && seats[p].car)
+                    if (const uint32_t veh = net::world::carOf(seats[p].car))
+                        sa_guest::wr32(veh + kVehHornPattern, 2), sa_guest::wr32(veh + kVehHornCounter, 37);
+        }
+        { // the phone: this game's on a change (and every 3 s), the others' on their ghosts on foot
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            puppet::LocalState ls;
+            const bool phone = puppet::localState(ls) && ls.phone && !ls.inVehicle;
+            if (phone != g_myPhone || t - g_phoneSentAt > 3000.0)
+                g_myPhone = phone, g_phoneSentAt = t, put(kGear, std::vector<uint8_t>{static_cast<uint8_t>(phone ? 1 : 0)}, toAll, send);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const int32_t ped = p == own || seats[p].inVehicle ? 0 : seats[p].ped;
+                if (ped != g_phonePed[p])
+                    g_phonePed[p] = ped, g_phoneOn[p] = false; // a new ghost holds nothing yet
+                if (!ped || g_phone[p] == g_phoneOn[p] || t < g_phoneNext[p])
+                    continue;
+                g_phoneNext[p] = t + 1000.0;
+                const bool want = g_phone[p];
+                if (script::call(0x0729, {script::Arg::integer(ped), script::Arg::integer(want ? 1 : 0)}, [](const script::Result &) {})) // TASK_USE_MOBILE_PHONE
+                    g_phoneOn[p] = want;
+            }
+        }
+        { // Emotes and Wingman: to everybody (the host passes a guest's on)
+            emotes::NetPlayer ep[sa_net::kMaxPlayers];
+            wingman::NetPlayer wp[sa_net::kMaxPlayers];
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (const Seat &s = seats[p]; p != own && s.here)
+                {
+                    ep[p] = {true, s.inVehicle, s.x, s.y, s.z, s.ped ? p : -1};
+                    wp[p] = {true, s.inVehicle, s.x, s.y, s.z, s.health, s.ped ? p : -1};
+                }
+            std::vector<emotes::Packet> eo;
+            emotes::netTick(true, host, own, ep, eo);
+            for (const auto &b : eo)
+                put(kEmotes, b, toAll, send);
+            std::vector<wingman::Packet> wo;
+            wingman::netTick(true, host, own, wp, wo);
+            for (const auto &b : wo)
+                put(kWingman, b, toAll, send);
+        }
+    }
+}
+
+namespace gtasa::net::coop
+{
+    namespace
+    {
+        PS2Runtime::RecompiledFunction o_processOneCommand = nullptr;
+        // CRunningScript::ProcessOneCommand: a command is about to run (sa_coopstory watches 0417, cutscenes, M_PASS)
+        PS2_GUEST_CC void hProcessOneCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
+            {
+                const uint32_t script = getRegU32(ctx, 4);
+                if (g_in)
+                    coopstory::observe(script);
+                puppet::observeScript(script); // CJ taking his phone out or putting it away (LocalState.phone)
+            }
+            o_processOneCommand(rdram, ctx, runtime);
+        }
+    }
+    void registerSettings()
+    {
+        const settings::Rows rows{"Gameplay", "Online co-op"};
+        rows.toggle("coop.story_together", "Story together",
+                    "When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, "
+                    "and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.",
+                    0, "SA_NET_STORY", [](int v) { g_storyOn = v != 0; }); // applyAll() calls it with the saved value
+        // the look picker: the starting look (proportions, hair, body) the others see on this game's CJ; clothes stay the game's own
+        std::vector<settings::Choice> looks;
+        for (size_t k = 0; k < puppet::characters().size(); ++k)
+            looks.push_back({puppet::characters()[k].name, static_cast<int>(k)});
+        rows.choice("coop.character", "Your CJ", "The body and haircut your CJ starts with; the others see it, and your clothes, online. Clothes shops, "
+                    "barbers and the gym change him as always.", looks, 0, "",
+                    [](int v) {
+                        static int last = 0; // at start-up the plain CJ needs no rebuild
+                        if (v != last)
+                            last = v, puppet::setSelfCharacter(v, nullptr);
+                    });
+    }
+    void install(PS2Runtime &runtime)
+    {
+        g_normalCard = PS2Runtime::getIoPaths().mcRoot; // main.cpp set it (mc0, or a free roam / mod script card)
+#if !SA_FORK_COOP // with the old modules built, sa_networld.cpp's hook does this
+        core::hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "coopstory");
+#else
+        (void)runtime, (void)&hProcessOneCommand;
+#endif
+    }
+    bool storyTogether() { return g_storyHosting.load(std::memory_order_relaxed); }
+}
+
+// ---- what our mods asked our old puppets and shared streets, answered from upstream's ghosts and streets ----
+#if !SA_FORK_COOP // (with the old modules built, sa_puppet.cpp and sa_networld.cpp answer)
+namespace gtasa::puppet
+{
+    uint32_t scriptHandle(int index) { return static_cast<uint32_t>(net::coop::ghostPedOf(index)); }
+    bool isPlayerEntity(uint32_t ent)
+    {
+        if (!ent)
+            return false;
+        for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            if (const net::coop::Seat &s = net::coop::seatOf(p); s.ped || s.car)
+                if (net::world::pedOf(s.ped) == ent || net::world::carOf(s.car) == ent)
+                    return true;
+        return false;
+    }
+}
+namespace gtasa::networld
+{
+    namespace
+    {
+        namespace a = ::gtasa::addr;
+        namespace n = ::gtasa::addr::net;
+        constexpr uint32_t kPedHealth = 0x580u, kPedModel = 0x22u;
+        bool emergencyPed(int m) { return m >= 274 && m <= 288; }
+    }
+    uint32_t copyHandle(int owner, uint16_t id)
+    {
+        const int own = net::coop::ownId();
+        if (own < 0 || owner == own)
+            return 0;
+        const uint32_t ent = net::crowd::entityNamed(static_cast<uint32_t>(owner) << 16 | id, own);
+        return ent ? static_cast<uint32_t>(net::world::scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ent)) : 0u;
+    }
+    bool isCopy(uint32_t ent)
+    {
+        const int own = net::coop::ownId();
+        uint32_t which = 0;
+        return own >= 0 && ent && net::crowd::sharedName(ent, own, which) && static_cast<int>(which >> 16) != own;
+    }
+    bool copyKey(uint32_t handle, int &owner, uint16_t &id)
+    {
+        const int own = net::coop::ownId();
+        const uint32_t ent = net::world::pedOf(static_cast<int32_t>(handle));
+        uint32_t which = 0;
+        if (own < 0 || !ent || !net::crowd::sharedName(ent, own, which) || static_cast<int>(which >> 16) == own)
+            return false;
+        owner = static_cast<int>(which >> 16), id = static_cast<uint16_t>(which & 0xFFFFu);
+        return true;
+    }
+    // our puppets' parked-car takeover: upstream's ghosts make their own car copies (sa_net.cpp), puppets are not driven online
+    uint32_t claimCar(int, float, float, float, const std::vector<uint32_t> &) { return 0; }
+    void setHold(int owner, uint16_t id, bool on) { net::crowd::hold(static_cast<uint32_t>(owner) << 16 | id, on); }
+    void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out)
+    {
+        out.clear();
+        const int own = net::coop::ownId();
+        const uint32_t cj = sa_guest::rd32(a::kPlayersPed);
+        if (own < 0 || !cj)
+            return;
+        net::world::eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
+            if (ped == cj || net::world::vehicleOf(ped) || sa_guest::rdf(ped + kPedHealth) <= 0.0f ||
+                emergencyPed(static_cast<int>(sa_guest::rd16(ped + kPedModel))) || puppet::isPlayerEntity(ped))
+                return;
+            float at[3];
+            net::world::entityPosition(ped, at);
+            Person p{};
+            p.x = at[0], p.y = at[1], p.z = at[2];
+            const float dx = p.x - x, dy = p.y - y, dz = p.z - z;
+            p.d2 = dx * dx + dy * dy + dz * dz;
+            if (p.d2 > radius * radius)
+                return;
+            const float mx = sa_guest::rdf(ped + 0x44u), my = sa_guest::rdf(ped + 0x48u);
+            p.standing = mx * mx + my * my < 0.0004f; // under 1 m/s
+            p.handle = static_cast<uint32_t>(h);
+            uint32_t which = 0;
+            if (!net::crowd::sharedName(ped, own, which))
+                return; // a person the streets do not share (a mission's, a ghost's driver)
+            p.owner = static_cast<int>(which >> 16), p.id = static_cast<uint16_t>(which & 0xFFFFu), p.own = p.owner == own;
+            out.push_back(p);
+        });
+    }
+}
+#endif

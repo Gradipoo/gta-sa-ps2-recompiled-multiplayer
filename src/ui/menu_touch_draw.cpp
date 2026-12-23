@@ -1,5 +1,6 @@
 // See menu_touch.h. The Dear ImGui half: touch mode, the pointer, and the drawn arrows / switches / buttons.
 #include "ui/menu_touch.h"
+#include "ui/gametext.h"
 
 #include "platform/touch/touch.h"
 #include "runtime/ps2_control.h"
@@ -136,7 +137,9 @@ namespace ui::touchmenu
         const float h = std::min(r.y1 - r.y0, (r.x1 - r.x0)) * 0.78f;
         const Rect b{r.x0 + 2.0f, r.cy() - h * 0.5f, r.x1 - 2.0f, r.cy() + h * 0.5f};
         dl->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), accent, h * 0.3f);
-        text(dl, h * 0.48f, b, P().onAccent, label, 0.5f);
+        const std::string &word = gametext::tr(label); // another language's word may be longer than "Go"
+        const float size = h * 0.48f, w = theme::font()->CalcTextSizeA(size, 1e9f, 0.0f, word.c_str()).x, room = b.x1 - b.x0 - 4.0f;
+        text(dl, w > room ? size * room / w : size, b, P().onAccent, word.c_str(), 0.5f);
     }
 
     void headerRects(float x0, float y0, float x1, float headH, bool back, Rect &backRect, Rect &closeRect)

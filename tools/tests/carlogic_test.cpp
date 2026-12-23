@@ -1,5 +1,5 @@
 // Offline test of src/game/sa_carlogic.cpp (CARLOGIC S1, the vehicle logic stand-in builder). Standalone, no game:
-//   tools/carlogic_check.py builds and runs it (clang++ -std=c++17 -I src this.cpp sa_carlogic.cpp sa_rwpc.cpp disc/iso_image.cpp).
+//   tools/carlogic_check.py builds and runs it (clang++ -std=c++17 -I src this.cpp sa_carlogic.cpp rwpc.cpp disc/iso_image.cpp).
 //   carlogic_test --self                         synthetic COL3 -> COLL checks
 //   carlogic_test --iso DISC.iso --mods DIR...   every PC .dff below the mod folders that is a vehicle of the disc (name in gta3.img with
 //                                                an embedded collision chunk, PC file with one too): builds the stand-in and checks it
@@ -7,7 +7,7 @@
 // Your files, read only: nothing is written but the optional csv. Exit code 1 on any failed check.
 #include "disc/iso_image.h"
 #include "game/sa_carlogic.h"
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 #include "util/bytes.h"   // le32 / putLe16 / putLe32 / putLeF32
 #include "util/file_io.h" // readFile
 #include "util/str.h"     // lower
@@ -272,13 +272,13 @@ static int realRun(const std::string &isoPath, const std::vector<std::string> &m
         CHECK(buildStandIn(pcf, dentry, row.name, out2, &R2, why2) && out2 == out, "%s: not byte identical twice", row.name.c_str());
         // 2. whole sectors, parses back, size
         CHECK(out.size() % 2048 == 0 && out.size() >= R.outBytes, "%s: size %zu", row.name.c_str(), out.size());
-        sa::rwpc::Clump o, pc, dsc;
+        core::rw::pc::Clump o, pc, dsc;
         std::string perr;
-        CHECK(sa::rwpc::parseDff(out.data(), out.size(), o, perr), "%s: stand-in parse: %s", row.name.c_str(), perr.c_str());
-        CHECK(sa::rwpc::parseDff(pcf.data(), pcf.size(), pc, perr), "%s: pc parse", row.name.c_str());
+        CHECK(core::rw::pc::parseDff(out.data(), out.size(), o, perr), "%s: stand-in parse: %s", row.name.c_str(), perr.c_str());
+        CHECK(core::rw::pc::parseDff(pcf.data(), pcf.size(), pc, perr), "%s: pc parse", row.name.c_str());
         if (sa::carlogic::damOkEnabled())
             sa::carlogic::damagedAtOk(pc); // the stand-in puts a `_dam` frame at its `_ok` sibling's place (HDPARTS)
-        CHECK(sa::rwpc::parseDff(dentry.data(), dentry.size(), dsc, perr), "%s: disc parse", row.name.c_str());
+        CHECK(core::rw::pc::parseDff(dentry.data(), dentry.size(), dsc, perr), "%s: disc parse", row.name.c_str());
         CHECK(o.frames.size() == dsc.frames.size() && o.geometries.size() == dsc.geometries.size() && o.atomics.size() == dsc.atomics.size(),
               "%s: frame / geometry / atomic counts changed", row.name.c_str());
         // 3. frames: matched ones sit at the PC file's absolute transform; the rest keep the disc's local matrix when their

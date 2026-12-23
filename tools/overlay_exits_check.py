@@ -29,7 +29,7 @@ ALLOW = {
     "src/ui/menu_touch_draw.cpp": "the shared header buttons themselves",
     "src/ui/menu_touch.h": "the shared header buttons' declaration",
     "src/ui/unified_menu_draw.cpp": "the trainer's rail and help panel: drawn by the trainer, which declares and reads the keys",
-    "src/game/sa_record.cpp": "the recording indicator: a dot, takes no input",
+    "src/core/capture/record.cpp": "the recording indicator: a dot, takes no input",
     "src/android/smoke_main.cpp": "the graphics test app, not the game (its editor leaves with Done)",
     "src/platform/touch/touch_overlay.cpp": "the layout editor's panel: its name field is one input inside it (OK / Cancel / Done leave)",
     "src/ui/text_form.cpp": "a form inside the menus: Save / Cancel buttons (a pad: Start / Select), Escape and the shared keys; declared here",
@@ -96,7 +96,10 @@ def audit():
         rows.append((rel, "declared" if has_declare else "-", "keys" if has_keys else "NO KEYS", "button" if draws_header else "NO BUTTON"))
         problems += [rel + ": " + s for s in status]
 
-    docs = read(os.path.join(ROOT, "docs", "CONTROLS.md"))
+    page = os.path.join(ROOT, "docs", "CONTROLS.md")  # San Andreas' page and its live check: another game's public repository has neither
+    if not os.path.isfile(page):
+        return rows, declared, problems
+    docs = read(page)
     live = read(os.path.join(ROOT, "tools", "overlay_exits_live.py")) if os.path.exists(os.path.join(ROOT, "tools", "overlay_exits_live.py")) else ""
     for oid, rel in sorted(declared.items()):
         if "`" + oid + "`" not in docs:

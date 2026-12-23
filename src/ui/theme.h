@@ -61,6 +61,9 @@ namespace ui::theme
     std::string ellipsize(const std::string &text, float size, float maxW);
     // Draws `text` at x, y cut to end at maxX (an ellipsis when it does not fit); `align` 0 left .. 1 right within x..maxX.
     void text(ImDrawList *dl, float size, float x, float y, float maxX, ImU32 col, const std::string &text, float align = 0.0f);
+    // `text` in capitals (UTF-8: accents, the Turkish i, Cyrillic), for a title that is drawn in capitals; look the text up first
+    // (gametext::tr) so the capitals are the language's.
+    std::string capitals(const std::string &text);
     // A heading: drawn twice a pixel apart (Inter has one weight here), so it reads bold.
     void bold(ImDrawList *dl, float size, float x, float y, ImU32 col, const char *text);
     // Wrapped text in a box; the size steps down (to 80 %) until it fits, then the last line is cut. Returns the size used.
@@ -110,5 +113,5 @@ namespace ui::theme
     // A hairline between rows.
     void separator(ImDrawList *dl, float x0, float x1, float y);
     // A scroll indicator at x (its right edge) from y0 to y1: `first` .. `first + shown` of `total`.
-    void scrollbar(ImDrawList *dl, float x, float y0, float y1, float first, float shown, float total);
+    void scrollbar(ImDrawList *dl, float x, float y0, float y1, float first, float shown, float total, float width = 0.0f);
 }

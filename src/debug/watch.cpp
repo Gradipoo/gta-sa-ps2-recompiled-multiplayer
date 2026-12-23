@@ -6,8 +6,8 @@
 //                                   $ra among them) - who called the function that wrote
 //   SA_WATCH_STRIDE=<stride>,<offset>   hex; only writes touching bytes offset..offset+7 of each stride-sized entry from lo
 //                                   (one field of every entry of a pool, e.g. 0xD20,0x1C8 for the peds' flags at +0x1C8)
+#include "debug/watch.h"
 #include "ps2_runtime.h"
-#include "game/sa_addr.h" // kGuestRamLow / the scan bound
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "ps2_runtime_macros.h"
 
@@ -24,8 +24,9 @@ namespace
     uint8_t *g_watchRam = nullptr;
     bool g_watchStack = false;
     uint32_t g_watchLo = 0, g_watchStride = 0, g_watchOffset = 0;
+    uint32_t g_codeLow = 0, g_codeEnd = 0; // the game's code (configureWatch): where a return address can point
 
-    // words above sp that look like return addresses into the game's code (.text 0x100000..0x480000)
+    // words above sp that look like return addresses into the game's code (San Andreas: .text 0x100000..0x480000)
     std::string stackCallers(const R5900Context *ctx)
     {
         std::string out;
@@ -37,7 +38,7 @@ namespace
         {
             uint32_t w;
             std::memcpy(&w, g_watchRam + sp + off, 4);
-            if (w >= ::gtasa::addr::kGuestRamLow && w < ::gtasa::addr::kRaScanEnd && (w & 3u) == 0u)
+            if (w >= g_codeLow && w < g_codeEnd && (w & 3u) == 0u)
             {
                 char buf[24];
                 std::snprintf(buf, sizeof(buf), " %x@+%x", w, off);
@@ -87,11 +88,10 @@ void ps2ReadWatchHit(uint32_t guestAddr, uint32_t size, const R5900Context *ctx)
 
 namespace gtasa
 {
-    bool armWatch(const char *spec);
-
-    void configureWatch(uint8_t *rdram)
+    void configureWatch(uint8_t *rdram, uint32_t codeLow, uint32_t codeEnd)
     {
         g_watchRam = rdram;
+        g_codeLow = codeLow, g_codeEnd = codeEnd;
         g_watchStack = sa_env::is1("SA_WATCH_STACK");
         if (const char *st = sa_env::rawValue("SA_WATCH_STRIDE"))
         {

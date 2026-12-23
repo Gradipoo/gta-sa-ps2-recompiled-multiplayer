@@ -103,7 +103,7 @@ FSR 1. The start-up log says what this machine has: `[rhi] metal: MetalFX spatia
 (reversed: `depthReversed`), motion RG16F (input pixels, current -> previous, y down: MetalFX's own convention, scale 1),
 the jitter in input pixels, `reset` on a cut / teleport / new size / a picture without inputs, no exposure (an LDR picture,
 `preExposure` 1). Made for the display texture's size and the output size; the used region is `inputContentWidth/Height`.
-`render/upscaler.cpp` gets the inputs from a motion source the game sets (`src/game/sa_upscale.cpp`: `gsHwMotionFrame`) and runs
+`render/upscaler.cpp` gets the inputs from a motion source the game sets (`src/core/display/upscale_settings.cpp`: `gsHwMotionFrame`) and runs
 the scaler once per new picture (a picture presented again shows the same result); a capture (screenshot, bug capture,
 recording) of the window's size takes the window's result, any other size FSR 1 (a second history would see every other
 frame only). A picture without inputs (a 2D frame: menus, loading screens; MSAA on) is enlarged by FSR 1 and the next
@@ -169,12 +169,12 @@ $env:SA_RHI_VULKAN='1'; $env:SA_STREAMLINE='1'; python tools/build.py --quick
 
 The archive is the optional `streamline-windows` entry of the offline manifest (docs/OFFLINE_SETUP.md).
 
-**In the launcher** (Windows; docs/LAUNCHER.md "Graphics"): Settings > Graphics has the Renderer (D3D11 default / Vulkan), the
+**In the launcher** (Windows; docs/LAUNCHER.md "Graphics"): Settings > Graphics has the Renderer (Direct3D 11 recommended / Vulkan; the same two rows are in Setup's build step, and choosing Vulkan adds it to the next build, also without DLSS), the
 Upscaler (Off / FSR 1 / DLSS: the same `display.renderer` / `display.upscaler` keys as the F2 rows) and a DLSS status line
 (no RTX card, built without SA_STREAMLINE, files missing, needs Vulkan, ready); **Get DLSS files...** shows what is downloaded and
 NVIDIA's licences, and only on **Accept and download** runs `python tools/deps.py streamline --game-dir <game folder>` (the
 command above, plus the 4 DLLs copied next to sa.exe). Setup's build step has the same as an optional row. Once the SDK is in
-`deps-nvidia/streamline`, the launcher's builds pass `SA_RHI_VULKAN=1 SA_STREAMLINE=1`. Checked with one hidden run: sa.ini with
+`deps-nvidia/streamline`, the launcher's builds pass `SA_RHI_VULKAN=1 SA_STREAMLINE=1`; without it they pass `SA_RHI_VULKAN=1` only when Vulkan is chosen. DLSS needs Vulkan: a game that is asked for it on Direct3D 11 runs without it. Checked with one hidden run: sa.ini with
 only `display.renderer=1` and `display.upscaler=10` (no SA_RHI / SA_UPSCALE / SA_DLSS_PRELOAD) starts Vulkan with Streamline and
 `upscale` answers `kind=dlss running=dlss`. Licences:
 Streamline's own code is MIT (the SDK's `license.txt`); the DLSS library `nvngx_dlss.dll` is under the NVIDIA RTX SDKs
@@ -292,7 +292,7 @@ the start when DLSS **or** frame generation is chosen (`DeviceDesc::streamline`,
 `slvk::requestFrameGen`). Later changes of the multiplier, and Off, which pauses it, apply at once. Chosen while
 Streamline is not loaded, the `upscale` reply's `fg_why` says "restart needed".
 
-* **Without DLSS** (`sa_upscale.cpp applyKind`): frame generation keeps what DLSS would have: the GS renderer's motion vectors and
+* **Without DLSS** (`core/display/upscale_settings.cpp applyKind`): frame generation keeps what DLSS would have: the GS renderer's motion vectors and
   depth (`gsHwSetMotion` vectors, **no jitter**: the picture must not shake without a temporal upscaler), the picture at the
   frame's size (`gsHwSetDisplayAtFrameSize`) and the HUD-less copy (`gsHwSetHudless`). render/upscaler.cpp takes this frame's
   depth / motion from the motion source (`plainInputs`). FSR 1 then enlarges the HUD-less picture and the HUD goes after it
@@ -377,7 +377,7 @@ the backends only apply it. Every part has an off-switch.
 | Runtime enable | Frame generation | `SA_FG_PRELOAD=1` (default off) | Frame generation is loaded at start when the setting is on or an RTX is present with `SA_FG_PRELOAD=1` (DLSS-G loaded, mode off, V-sync forced only while it runs); then it switches without a restart. Otherwise the first enable after start says "restart needed" |
 
 **FPS counter.** Simple = the rate the screen shows. Detailed = "N fps (DLSS FG 2x, M real, 240 Hz)": shown, real, and the display Hz the
-limits use. F9 `state.txt` (command `upscale`) has `fg_real_fps`, `fg_shown_fps`, `display_hz`, `vrr`, `fg_held`, `fg_output_limit_us`,
+limits use. The bug capture's `state.txt` (command `upscale`) has `fg_real_fps`, `fg_shown_fps`, `display_hz`, `vrr`, `fg_held`, `fg_output_limit_us`,
 `reflex_mode`, `reflex_loaded`, `marker_frames`, `vsync_forced_off`, `low_latency`, `fg_guard_why`.
 
 **Per platform.** DLSS (Windows, Vulkan): everything above. MetalFX (macOS / iOS): the cap counts real frames (confirmed in
@@ -470,9 +470,9 @@ time (nothing is loaded at the start).
   frame generation runs there and that the presenter handed every 3D frame's inputs over (`fg_diag` in the `upscale` reply: `ok`,
   `no_picture` = menu / loading frames, `no_inputs`, `no_textures`). Frame generation is also checked headless by `framegen_check.py`.
 * **Frame cap = what the screen shows**: the real frames are held to `cap / 2` by a wait at the end of `present()` (`setFrameLimitUs`,
-  the same `applyFrameLimit` as DLSS-G's Reflex limit). Unlimited: no limit. **Below 60** (cap 30 would need 15 real frames) no limit is
+  the same `applyFrameLimit` as DLSS-G's Reflex limit). Unlimited: no limit. **Below 60** no limit is
   set: a sleep in `present()` holds the host loop that drives the game (measured: cap 30 -> 8 real fps, game at 22 fps), so the real
-  frames stay at the game's own cap (30) and the screen shows 60 (`fg_why` says so). At cap 30 the game draws every other VBlank; the
+  frames stay at the game's own cap (30) and the screen shows 60 (`fg_why` says so). With `SA_TIMING_PACE=vblank` the game draws every other VBlank; the
   GS renderer used to take each drawn-nothing frame for a camera cut (no frame generation, a temporal upscaler reset every frame): a
   frame that drew nothing is now skipped by the pairing (`gs_hw.cpp frameDrewNothing`, `SA_MOTION_BLANK=0` = the old rule), and
   cap 30 gives 30 real / 60 shown with MetalFX temporal at 0 resets in 91 runs.

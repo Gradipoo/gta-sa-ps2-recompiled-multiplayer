@@ -27,6 +27,27 @@ the ones next to the camera, and the collision sound got a voice ahead of louder
 it many times a minute. The FPU compares now compare such values as the PS2 does (`docs/PS2RECOMP_PATCHES.md`;
 `PS2X_FPU_CMP_IEEE=1` = the old host compare).
 
+## Engine sounds of cars and bikes
+
+The player's car or bike plays one engine sound at a time (two while the throttle is let go), from the disc's vehicle
+banks at 18 kHz: **idle** (loop), **rev** (loop; standing with the throttle down, wheelspin), **accelerate** (one long
+recording of 3.5 s, played once per "audio gear", each gear at a lower pitch), **cruise** (loop; after the last gear, or on
+a climb that no longer gains speed) and **let-off** (once). Other vehicles cross-fade two loops by their speed.
+
+Compared with the original (PCSX2 and our game, the same Greenwood on the same runway, standing 4 s, full throttle 12 s,
+throttle off 4 s): the same sounds, volumes and pitches, gear changes within 0.1 s, the level in each gear within 1 dB.
+The engine is dull in the original too: the recordings hold nothing above 9 kHz, and at full throttle the part above
+2 kHz is about 16 dB and the part above 4 kHz about 24 dB below the whole sound.
+
+### Fixed: the engine ran out of gears at high frame rates
+
+The game picks the sound once per game frame and counts frames while it does. After a gear change it waits 10 frames
+before it looks whether the accelerate sound has ended, because the sound interface still reports the old sound's position
+for about 0.1 s. At 30 fps that wait is 333 ms; at 120 fps it was 83 ms, so the old position ended the new sound as well
+and the engine went up two to four gears at once, then stayed on the flat cruise loop. Below the 30 fps step this code now
+runs 30 times a game second (`src/game/sa_timing_engine.cpp`). 30 and 60 fps sound as before. `SA_TIMING_ENGINE=0` = the
+old behaviour, `timing engine [0|1|reset]` switches it in a running game; `tools/engine_tick_check.py` checks the rate.
+
 ## Reporting a sound problem: `audio3d`
 
 `audio3d` (control channel, `tools/gamectl.py audio3d [N|all]`) answers, after the next sound-manager update, with the
@@ -48,7 +69,7 @@ listener and the N loudest sounds (default 24), one per `|`:
 - Flags: `FE` frontend sound; `LOUD-FAR` at least 40 m away and less than 6 dB under its own volume; `NOT-AT-ENTITY`
   more than 5 m from the entity it follows; `MISMATCH` the game's final volume differs from `check`.
 
-The F9 bug capture puts `audio3d all` into `state.txt`. `SA_AUDIO_TRACE=1` prints a snapshot to the log every
+The bug capture (Ctrl+Shift+F9; plain F9 in the old Plain F-keys mode) puts `audio3d all` into `state.txt`. `SA_AUDIO_TRACE=1` prints a snapshot to the log every
 `SA_AUDIO_TRACE_EVERY` updates (default 30), only sounds at least `SA_AUDIO_TRACE_MIN_DIST` metres away, and reports
 at once any sound created with, or holding, a volume that is not a number (with the calling address) and any frame
 whose hardware mix holds one; `audio3d trace on [every N] [min D]` / `audio3d trace off` switch the periodic part at

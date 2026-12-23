@@ -296,7 +296,7 @@ def describe_mod(root, folder, meta, state=None):
     m = meta["mods"].get(folder) or {}
     ini = mods.mod_ini(os.path.join(root, folder))
     se = seed_entry(folder) or {}
-    # mod.ini name=: the player's own when `edited=` names it (the Mod Bay, sa_modmgr_meta.h saveMeta), else the author's or
+    # mod.ini name=: the player's own when `edited=` names it (the Mod Bay, src/core/mods/mod_meta.h saveMeta), else the author's or
     # the installer's (a pack part's name, e.g. "Other shit"): that one comes after the cleaned name in the mod index
     ini_name = ini.get("name", "").strip().strip('"')
     edited = "name" in [e.strip().lower() for e in ini.get("edited", "").split(",")]

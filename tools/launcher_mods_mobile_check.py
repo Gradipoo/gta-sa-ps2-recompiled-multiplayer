@@ -44,22 +44,25 @@ def run(work, env, name, script="", wait=1.5, demo=True):
 
 def demo_checks(work, env):
     base = run(work, env, "base")
-    f, m, p = lh.find_hit(base, "#mods-filter"), lh.find_hit(base, "#mods-more"), lh.find_hit(base, "#pack")
-    check(f is not None and m is not None and p is not None, "the page shows the filter button, the ... button and a pack row")
+    f, m, p = lh.find_hit(base, "#mods-filter"), lh.find_hit(base, "Add mod"), lh.find_hit(base, "#pack")
+    check(f is not None and m is not None and p is not None, "the page shows the filter button, Add mod and a pack row")
     if not (f and m and p):
         return
-    hits = run(work, env, "filters", lh.tap(*lh.center(f), 0.6))
+    # the panel is longer than a small phone: scroll to its two buttons
+    hits = run(work, env, "filters", lh.join(lh.tap(*lh.center(f), 0.6), lh.drag_script((180, 650), (180, 250), 1.2)), wait=2.8)
     check(lh.find_hit(hits, "Done") is not None and lh.find_hit(hits, "Clear filters", enabled=False) is not None, "the filter button opens its panel")
-    hits = run(work, env, "more", lh.tap(*lh.center(m), 0.6))
-    check(all(lh.find_hit(hits, t) for t in ("Install files...", "Install a folder...", "Profile", "Boot log", "Refresh")),
-          "the ... button opens install, profile, boot log, refresh")
+    tabs = all(lh.find_hit(base, x) for x in ("My mods 9", "Catalogue", "Profile"))
+    check(tabs, "the top has the switch between My mods, Catalogue and Profile")
     opened = run(work, env, "pack", lh.tap(*lh.center(p), 0.6))
     parts = [h for h in lh.find_all(opened, "#row") if h.x > p.x + 8]
     check(len(parts) == 2 and not [h for h in lh.find_all(base, "#row") if h.x > p.x + 8], "a tap on the pack shows its 2 parts, indented")
     over = [h for h in base + opened if h.x < -0.5 or h.x + h.w > WIDTH + 0.5]
     check(not over, f"nothing past the {WIDTH} dp edge" + (f": {[(h.label, h.x, h.w) for h in over[:3]]}" if over else ""))
-    small = [h for h in base if h.label in ("#on", "#pack-on", "#row", "#pack", "#mods-filter", "#mods-more") and 0 < h.y and h.y + h.h < 690 and h.h < 47.5]
+    small = [h for h in base if h.label in ("#on", "#pack-on", "#row", "#pack", "#mods-filter", "Add mod", "#mods-more") and 0 < h.y and h.y + h.h < 690 and h.h < 47.5]
     check(not small, "rows, switches and the top buttons are 48 dp or more" + (f": {[(h.label, h.h) for h in small[:3]]}" if small else ""))
+    more = lh.find_hit(base, "#mods-more")
+    menu = run(work, env, "more", lh.tap(*lh.center(more), 0.6)) if more else []
+    check(all(lh.find_hit(menu, x) for x in ("Enable all", "Disable all", "Boot log", "Mods guide")), "all on / off, the boot log and the guide are behind the three dots")
     # down the list, a mod's page, back: the row where it was
     drag = lh.drag_script((180, 650), (180, 300), 0.3)
     scrolled = run(work, env, "scrolled", drag)
@@ -107,20 +110,26 @@ def script_access(work):
     if not row:
         return
     open_page = lh.tap(*lh.center(row), 1.6)
-    allow = lh.find_hit(run(work, env, "script-page", open_page, wait=2.4, demo=False), "Allow script access")
-    check(allow is not None, "its page offers Allow script access")
-    if not allow:
+    # the page's own Settings button (the bottom bar has one too)
+    settings = next((h for h in run(work, env, "script-page0", open_page, wait=2.4, demo=False) if h.label == "Settings" and h.y < 690), None)
+    check(settings is not None, "the mod's page has a Settings button")
+    if not settings:
         return
-    run(work, env, "script-allow", lh.join(open_page, lh.tap(*lh.center(allow), 2.6)), wait=3.4, demo=False)
+    open_page = lh.join(open_page, lh.tap(*lh.center(settings), 2.4))
+    revoke = lh.find_hit(run(work, env, "script-page", open_page, wait=3.2, demo=False), "Revoke script access")
+    check(revoke is not None, "access is on by default: its settings offer Revoke script access")
+    if not revoke:
+        return
+    run(work, env, "script-revoke", lh.join(open_page, lh.tap(*lh.center(revoke), 3.4)), wait=4.2, demo=False)
     ini = os.path.join(mods, "modmanager.ini")
     text = open(ini).read() if os.path.isfile(ini) else ""
-    check("Script Mod=cleo_globals" in text, "Allow writes [allow] Script Mod=cleo_globals")
-    revoke = lh.find_hit(run(work, env, "script-page2", open_page, wait=2.4, demo=False), "Revoke script access")
-    check(revoke is not None, "after that the page offers Revoke script access")
-    if revoke:
-        run(work, env, "script-revoke", lh.join(open_page, lh.tap(*lh.center(revoke), 2.6)), wait=3.4, demo=False)
+    check("Script Mod=no_globals" in text, "Revoke writes [allow] Script Mod=no_globals")
+    allow = lh.find_hit(run(work, env, "script-page2", open_page, wait=3.2, demo=False), "Allow script access")
+    check(allow is not None, "after that the page offers Allow script access")
+    if allow:
+        run(work, env, "script-allow", lh.join(open_page, lh.tap(*lh.center(allow), 3.4)), wait=4.2, demo=False)
         text = open(ini).read() if os.path.isfile(ini) else ""
-        check("cleo_globals" not in text, "Revoke takes it out again")
+        check("no_globals" not in text, "Allow gives it back")
 
 
 def main():

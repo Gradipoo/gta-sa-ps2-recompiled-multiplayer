@@ -6,6 +6,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_display.h"
+#include "core/rw/widescreen.h" // [sa] viewScale: the view widened to the picture
 #include "game/sa_guest.h"
 
 #include <cmath>
@@ -48,7 +49,7 @@ namespace gtasa::camview
             aspect = 4.0f / 3.0f;
         v.tanH = std::tan(fov * 0.5f * 3.14159265f / 180.0f);
         float sx = 1.0f, sy = 1.0f; // [sa] the view widened to the picture (sa_display.cpp: Hor+ / Vert+)
-        display::viewScale(sx, sy);
+        core::rw::widescreen::viewScale(sx, sy);
         v.tanV = v.tanH / (aspect * sy);
         v.tanH *= sx;
         v.ok = std::isfinite(v.pos[0]) && std::isfinite(v.fwd[0]) && std::isfinite(v.right[0]) && std::isfinite(v.up[0]);

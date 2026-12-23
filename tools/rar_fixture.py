@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A tiny RAR5 writer for tests: stored (not compressed) files, no filters, no game data. Real unpackers (unar, 7-Zip, bsdtar)
-open its output; it is what tools/mod_install_check.py and tools/mods_parity_check.py use as a RAR fixture.
+open its output; it is what tools/mod_install_check.py and tools/mods_parity_check.py use as a RAR fixture
+(tools/unarc_check.py makes the compressed ones with tests/unarc/make_rar.cpp).
 
     python3 tools/rar_fixture.py OUT.rar            a small car mod (Tiny Car/car.dff + readme + handling)
 """
@@ -40,6 +41,12 @@ def make_rar(files):
         out += block(2, body, data)
     out += block(5, vint(0))  # end of archive
     return bytes(out)
+
+
+def locked():
+    """A RAR4 whose list is protected with a password: its first header says so, the rest is never reached."""
+    head = b"\x73" + struct.pack("<HH", 0x80, 13) + bytes(6)
+    return b"Rar!\x1a\x07\x00" + struct.pack("<H", zlib.crc32(head) & 0xFFFF) + head + bytes(64)
 
 
 def tiny_car():

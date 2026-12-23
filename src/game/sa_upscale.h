@@ -1,13 +1,20 @@
 // [sa] Upscaling settings and the `upscale` control command (sa_upscale.cpp, docs/UPSCALING.md).
 #pragma once
 
+#include <string>
+
 namespace gtasa::upscale
 {
-    // F2 Image > Upscaling: display.upscaler (SA_UPSCALE), display.upscale_sharpness (SA_UPSCALE_SHARP),
-    // display.render_pct (SA_RENDER_PCT; with Render scale "Match window" only)
+    // F2 Image > Upscaling (core::upscale::registerSettings: display.upscaler, display.upscale_sharpness, display.render_pct) and
+    // Display > Pacing: frame generation, Reflex, Low latency, the base frame rate guard
     void registerSettings();
-    // `upscale [off|fsr1|metalfx|...|sharp N|pct N|time 0|1]`: what runs, its sizes and GPU time (main thread, once)
+    // `upscale [off|fsr1|metalfx|...|sharp N|pct N|time 0|1]`: what runs, its sizes and GPU time (core/display/upscale_settings.h;
+    // main thread, once)
     void installUpscaleCommand();
+    // core::host::upscaleVerb / upscaleReport / upscaleUsage (sa_core_host.cpp): the frame generation verbs and reply words
+    bool hostVerb(const std::string &verb, const std::string &rest);
+    std::string hostReport();
+    std::string hostUsage();
 
     // [sa] P3: DLSS Frame Generation (display.framegen; Windows builds with SA_STREAMLINE). The multiplier set (0 off, 2..4);
     // Reflex's limit for the real frames from the frame cap (call when display.frame_cap changes); display.frame_interp turned

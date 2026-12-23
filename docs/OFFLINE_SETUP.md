@@ -16,6 +16,8 @@ Nothing here is needed when the downloads work. Most people need only the entrie
 
 Created by hand? Make the folder if it does not exist yet. If you build from a git clone, `<data>` is the clone's `build/` folder, `<source>` is the clone itself and `<data>/android` is `build/android`. The launcher's **Open folder** button opens the right one for your setup. SHA-256 is a checksum: when one is listed, the launcher (and the build) compare the file with it, and a file that differs is not used (a blocked download often arrives cut short or replaced by a web page).
 
+The folder names and the release pages under *Updates* are San Andreas'. For Bully, the launcher's **Open folder** button shows where its files go, and its updates come from its own release page. GTA Stories has a page of its own for this, `games/stories/docs/OFFLINE_SETUP.md`.
+
 ## Build tools
 
 ### CMake 4.4.5 (Windows)
@@ -222,6 +224,30 @@ A library the build needs.
 - **then**: Unpack it and move the contents of its inner folder here.
 - **done when**: `CMakeLists.txt` exists
 
+### rcheevos v12.5.0 (RetroAchievements client)
+
+A library the build needs.
+
+- **id**: `lib-rcheevos`   **for**: windows, linux, macos   **needed**
+- **who needs it**: Needed to build the game
+- **download**: <https://github.com/RetroAchievements/rcheevos/archive/refs/tags/v12.5.0.zip>
+- **saved as**: `rcheevos-12.5.0.zip`   **size**: not listed
+- **put it in**: `<source>/deps/rcheevos`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `include/rc_client.h` exists
+
+### libchdr (compressed disc images)
+
+A library the build needs.
+
+- **id**: `lib-libchdr`   **for**: windows, linux, macos   **needed**
+- **who needs it**: Needed to build the game
+- **download**: <https://github.com/rtissera/libchdr/archive/72db197125ab29f1ef3bec4066884ec0e10851c8.zip>
+- **saved as**: `libchdr-72db197125ab29f1ef3bec4066884ec0e10851c8.zip`   **size**: not listed
+- **put it in**: `<source>/deps/libchdr`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `include/libchdr/chd.h` exists
+
 ### SDL3 release-3.4.18
 
 A library the build needs.
@@ -250,8 +276,8 @@ A library the build needs.
 
 A library the build needs.
 
-- **id**: `lib-sse2neon`   **for**: macos   **needed**
-- **who needs it**: Needed on macOS
+- **id**: `lib-sse2neon`   **for**: macos, linux-aarch64   **needed**
+- **who needs it**: Needed to build the game
 - **download**: <https://github.com/DLTcollab/sse2neon/archive/refs/tags/v1.9.1.zip>
 - **saved as**: `sse2neon-1.9.1.zip`   **size**: not listed
 - **put it in**: `<source>/deps/sse2neon`
@@ -356,6 +382,66 @@ Only for DLSS in the Windows game. NVIDIA's licences are inside the download.
 - **then**: Put the file here without unpacking it, run python tools/deps.py streamline, then build with DLSS (docs/UPSCALING.md).
 - **done when**: `streamline-sdk-v2.14.16.zip` exists
 
+### VulkanHeaders vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-headers`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `Vulkan-Headers-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/VulkanHeaders`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `CMakeLists.txt` exists
+
+### volk vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-volk`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `volk-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/volk`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `volk.h` exists
+
+### VulkanMemoryAllocator v3.3.0
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-vma`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.3.0.zip>
+- **saved as**: `VulkanMemoryAllocator-3.3.0.zip`   **size**: not listed
+- **put it in**: `<source>/deps/VulkanMemoryAllocator`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `include/vk_mem_alloc.h` exists
+
+### glslang vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-glslang`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/KhronosGroup/glslang/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `glslang-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/glslang`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `CMakeLists.txt` exists
+
+### spirv_cross vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-spirv-cross`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `SPIRV-Cross-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/spirv_cross`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `CMakeLists.txt` exists
+
 ## Android build tools (only to build the phone app)
 
 ### Gradle 8.14.3
@@ -454,6 +540,30 @@ A library the build needs.
 - **put it in**: `<data>/android/deps`
 - **then**: Unzip it here and keep the folder it makes.
 - **done when**: `zlib-51b7f2abdade/.sa-commit` exists
+
+### rcheevos v12.5.0 (Android source)
+
+A library the build needs.
+
+- **id**: `android-rcheevos`   **for**: windows, macos, linux
+- **who needs it**: Only for building the Android app
+- **download**: <https://github.com/RetroAchievements/rcheevos/archive/1433173220a7eaede6a9ed7a18e94117be1821e0.zip>
+- **saved as**: `rcheevos-1433173220a7eaede6a9ed7a18e94117be1821e0.zip`   **size**: not listed
+- **put it in**: `<data>/android/deps`
+- **then**: Unzip it here and keep the folder it makes.
+- **done when**: `rcheevos-1433173220a7/.sa-commit` exists
+
+### libchdr (compressed disc images, Android source)
+
+A library the build needs.
+
+- **id**: `android-libchdr`   **for**: windows, macos, linux
+- **who needs it**: Only for building the Android app
+- **download**: <https://github.com/rtissera/libchdr/archive/72db197125ab29f1ef3bec4066884ec0e10851c8.zip>
+- **saved as**: `libchdr-72db197125ab29f1ef3bec4066884ec0e10851c8.zip`   **size**: not listed
+- **put it in**: `<data>/android/deps`
+- **then**: Unzip it here and keep the folder it makes.
+- **done when**: `libchdr-72db197125ab/.sa-commit` exists
 
 ### sse2neon v1.9.1 (Android source)
 

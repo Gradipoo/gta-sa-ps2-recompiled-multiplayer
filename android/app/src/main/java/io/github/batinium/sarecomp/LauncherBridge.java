@@ -7,18 +7,16 @@ package io.github.batinium.sarecomp;
 
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
-import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
 
 import java.io.File;
-import java.io.InputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,6 +29,11 @@ final class LauncherBridge {
     // native side (launcher/model/android_bridge.cpp, in libsa_launcher.so)
     private static native void nativeInit();
     private static native void nativePicked(long token, String result);
+    /** the system forgets what it holds of the file in memory: reading it again reads the card (StorageChoice) */
+    static native void dropFileCache(int fd);
+    // the achievements' HTTPS and token sealing (src/android/https_android.cpp, built into libsa_launcher.so with its own entry): the
+    // two Java classes the native side keeps, found here because a native thread cannot find app classes
+    private static native void nativeHttpsInit(Class<?> http, Class<?> vault);
 
     private static final int REQ_PICK = 0x5A10;
     private static final String TAG = "sa";
@@ -46,6 +49,7 @@ final class LauncherBridge {
         activity = a;
         device = deviceUi;
         nativeInit();
+        nativeHttpsInit(AchievementsHttp.class, TokenVault.class);
     }
 
     static void detach(LauncherActivity a) {
@@ -53,6 +57,13 @@ final class LauncherBridge {
             activity = null;
             device = null;
         }
+    }
+
+    // ---- the update check -----------------------------------------------------------------------------------------
+
+    /** One plain GET for the update check (called off the UI thread): "status\nbody", "" when there was no answer. */
+    static String updateGet(String url, String userAgent, String accept) {
+        return UpdateFetch.get(url, userAgent, accept);
     }
 
     // ---- documents -----------------------------------------------------------------------------------------------
@@ -139,36 +150,9 @@ final class LauncherBridge {
             }
             nativePicked(token, uri.toString());
         } else {
-            new Thread(() -> nativePicked(token, stage(a, kind, uri)), "launcher-stage").start();
+            new Thread(() -> nativePicked(token, PickedCopy.stage(a, kind, uri)), "launcher-stage").start();
         }
         return true;
-    }
-
-    /** A copy of the chosen file (kind 0) or folder (kind 1) in the app's cache, by name; its path, or null */
-    private static String stage(Activity a, int kind, Uri uri) {
-        File dir = new File(a.getCacheDir(), "picked");
-        GpuDrivers.deleteTree(dir);
-        if (!dir.mkdirs())
-            return null;
-        ContentResolver cr = a.getContentResolver();
-        if (kind == 1) {
-            String id = DocumentsContract.getTreeDocumentId(uri);
-            String name = ModImport.displayName(id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1), 1);
-            File to = new File(dir, name);
-            return ModsFolder.copyTreeTo(cr, uri, to) ? to.getAbsolutePath() : null;
-        }
-        File to = new File(dir, ModImport.displayName(documentName(uri.toString()), 1));
-        try (InputStream in = cr.openInputStream(uri)) {
-            if (in == null)
-                return null;
-            String why = ModImport.copyCapped(in, to, ModImport.MAX_BYTES);
-            if (why != null)
-                Log.w(TAG, "mod file not copied: " + why);
-            return why == null ? to.getAbsolutePath() : null;
-        } catch (Exception e) {
-            Log.w(TAG, "can't copy the chosen file: " + e);
-            return null;
-        }
     }
 
     // ---- Play ----------------------------------------------------------------------------------------------------
@@ -199,7 +183,7 @@ final class LauncherBridge {
         if (LaunchGuard.safeGraphics(DeviceInfo.logsDir(a), BuildConfig.SA_BUILD_TAG)) // first: the launcher's own win
             Collections.addAll(allowed, LaunchGuard.SAFE_ENV);
         for (int k = 0; env != null && k + 1 < env.length; k += 2)
-            if (GameStart.envAllowed(env[k])) {
+            if (GameStart.envAllowed(env[k], BuildConfig.GAME_ENV)) {
                 allowed.add(env[k]);
                 allowed.add(env[k + 1]);
             }
@@ -214,7 +198,9 @@ final class LauncherBridge {
         if (driver != null)
             i.putExtra(SAActivity.EXTRA_DRIVER_DIR, driver.dir.getAbsolutePath()).putExtra(SAActivity.EXTRA_DRIVER_LIB, driver.libraryName)
                     .putExtra(SAActivity.EXTRA_DRIVER_NAME, driver.label());
-        presence.started(SystemClock.elapsedRealtime());
+        if (StorageChoice.busy())
+            return "The mods are being moved. Start the game when that is done.";
+        presence.started(SystemClock.elapsedRealtime()); // from here on a move refuses
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         a.runOnUiThread(() -> a.startActivity(i));
         // Some window managers (foldables, desktop-like modes) leave the game's task behind the launcher: the game runs
@@ -249,6 +235,13 @@ final class LauncherBridge {
         return a != null && presence.running(SystemClock.elapsedRealtime(), DeviceInfo.gameRunning(a));
     }
 
+    /** Back to the game: the app's icon opened the launcher while the game runs (Home, then the icon) */
+    static void showGame() {
+        LauncherActivity a = activity;
+        if (a != null && DeviceInfo.gameRunning(a)) // its one window comes up (singleInstance); never a new start
+            a.runOnUiThread(() -> a.startActivity(new Intent(a, SAActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+    }
+
     /** Stop game: the game's activity is asked to finish (it ends its process with it) */
     static void closeGame() {
         LauncherActivity a = activity;
@@ -272,7 +265,21 @@ final class LauncherBridge {
     /** How many files the system's share sheet was opened for (0: it could not be). Files under files/reports or files/share. */
     static int shareFiles(String[] paths, String mime, String title) {
         Activity a = activity;
-        return a == null ? 0 : ShareHelper.share(a, paths, mime, title);
+        return a == null ? 0 : io.github.batinium.recomp.ShareHelper.share(a, paths, mime, title);
+    }
+
+    /** The installed game pack as a .sapack in Downloads: its name there, "" when it was not saved (PackSaver; a worker thread) */
+    static String savePack(String packDir, String library, String sha256, String name) {
+        Activity a = activity;
+        return a == null ? "" : PackSaver.save(a.getApplicationContext(), packDir, library, sha256, name);
+    }
+
+    // ---- the game's own launcher part (games/<game>/launcher) ----------------------------------------------------------------
+
+    /** GamePart.tool: a command's answer as JSON ("" for none). Off the UI thread. */
+    static String gameTool(String[] args) {
+        Activity a = activity;
+        return a == null ? "" : GamePart.tool(a.getApplicationContext(), args);
     }
 
     // ---- building the game pack on the phone (BuildService does it; launcher/model/phone_build.h) -------------------------
@@ -282,12 +289,25 @@ final class LauncherBridge {
         return a != null && new File(a.getApplicationInfo().nativeLibraryDir, "libps2recomp.so").isFile();
     }
 
+    // the compiler and Python are in the app (tools/android.py with SA_PHONE_TOOLS=1): the build downloads nothing
+    static boolean buildToolsCarried() {
+        Activity a = activity;
+        if (a == null)
+            return false;
+        try {
+            a.getAssets().open("phonebuild/tools.txt").close();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     static boolean buildRunning() {
         Activity a = activity;
         return a != null && BuildService.running(a);
     }
 
-    /** "disc\ntitle\ndone text\nfailed text": the texts are the notification's, in the launcher's language */
+    /** BuildService.REQUEST's texts and the stage names, a line each, in the launcher's language */
     static void buildStart(String request) {
         LauncherActivity a = activity;
         if (a != null)
@@ -298,6 +318,13 @@ final class LauncherBridge {
         Activity a = activity;
         if (a != null)
             BuildService.stop(a);
+    }
+
+    /** Pause or Continue was pressed (the marker is written): the service acts on it at once */
+    static void buildHold() {
+        Activity a = activity;
+        if (a != null)
+            BuildService.hold(a);
     }
 
     // ---- Settings > Device ---------------------------------------------------------------------------------------
@@ -316,12 +343,31 @@ final class LauncherBridge {
         return r.level == DeviceCheck.Level.FAIL ? 3 : r.level == DeviceCheck.Level.WARN ? 2 : 1;
     }
 
+    /** At level 3: the check's own words for its first failure, "what is wrong\nwhat to do" (the launcher shows them in Setup) */
+    static String deviceBlocker() {
+        DeviceCheck.Result r = DeviceInfo.lastResult;
+        DeviceCheck.Item i = r == null ? null : r.firstFailure();
+        return i == null ? "" : i.detail + (i.fix == null ? "" : "\n" + i.fix);
+    }
+
+    /** The Vulkan name of the GPU the game would use ("" before the check has run): the launcher decides what it means (C++, sa_profile_pick) */
+    static String deviceGpuName() {
+        DeviceCheck.Result r = DeviceInfo.lastResult;
+        return r == null || r.gpu == null || r.gpu.name == null ? "" : r.gpu.name;
+    }
+
+    /** Settings > Device: where the mods are kept now ("Phone (12.3 GB free)", "SD card (...)") */
+    static String storageLine() {
+        LauncherActivity a = activity;
+        return a == null || !BuildConfig.HAS_MODS ? "" : StorageChoice.line(a);
+    }
+
     static String driverLine() {
         DeviceUi d = device;
         return d == null ? "" : d.driverLine();
     }
 
-    /** 0 the check's items, 1 the GPU driver chooser, 2 the last problem's report: system dialogs on the UI thread */
+    /** 0 the check's items, 1 the GPU driver chooser, 2 the last problem's report, 3 the mod storage chooser: system dialogs on the UI thread */
     static void deviceAction(int which) {
         LauncherActivity a = activity;
         DeviceUi d = device;
@@ -332,6 +378,8 @@ final class LauncherBridge {
                 d.showCheck();
             else if (which == 1)
                 d.driverMenu();
+            else if (which == 3 && BuildConfig.HAS_MODS)
+                a.storage().choose();
             else
                 d.showProblem();
         });

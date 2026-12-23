@@ -3,7 +3,7 @@
 //   pack_status_cli verify FILE                    a .sapack, checked and not installed
 //   pack_status_cli import FILE PACK_DIR           the portable importer
 //   pack_status_cli import-fd FILE PACK_DIR        the same through a descriptor the way a picker hands one over
-// The expected interface id is SA_PACK_ABI from the environment; prints one line of JSON.
+// The app's expectations are SA_PACK_ABI / SA_PACK_CONTENT / SA_PACK_LAYOUT / SA_PACK_MIN_REVISION / SA_PACK_REVISION / SA_PACK_CPU from the environment; prints one line of JSON.
 #include "model/pack_status.h"
 
 #include "core/i18n.h"
@@ -38,10 +38,10 @@ namespace
     {
         using launcher::pack::State;
         const char *state = s.state == State::None ? "none" : s.state == State::Ready ? "ready" : s.state == State::Old ? "old" : "bad";
-        std::printf("{\"ok\": %s, \"state\": \"%s\", \"code\": \"%s\", \"size\": %llu, \"verified\": %s, \"source\": \"%s\", "
+        std::printf("{\"ok\": %s, \"state\": \"%s\", \"code\": \"%s\", \"size\": %llu, \"verified\": %s, \"source\": \"%s\", \"newer\": %s, "
                     "\"line\": \"%s\", \"help\": \"%s\", \"reason\": \"%s\"}\n",
                     ok ? "true" : "false", state, s.code.c_str(), static_cast<unsigned long long>(s.size), s.verified ? "true" : "false",
-                    esc(s.source).c_str(), esc(launcher::pack::line(s)).c_str(), esc(launcher::pack::help(s)).c_str(),
+                    esc(s.source).c_str(), s.newer ? "true" : "false", esc(launcher::pack::line(s)).c_str(), esc(launcher::pack::help(s)).c_str(),
                     esc(launcher::pack::reason(s)).c_str());
     }
 }

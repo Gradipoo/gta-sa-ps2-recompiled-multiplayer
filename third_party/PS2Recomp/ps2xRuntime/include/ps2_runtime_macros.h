@@ -860,7 +860,14 @@ inline __m128i ps2_u64_to_epi64_pair(uint64_t value)
     return _mm_set1_epi64x(static_cast<long long>(value));
 }
 
+#ifdef PS2X_PMFHL_LW_OLD
 #define PS2_PMFHL_LW(hi, lo) _mm_unpacklo_epi64(ps2_u64_to_epi64_pair(lo), ps2_u64_to_epi64_pair(hi))
+#else
+// [sa] The low words of LO, HI, LO1, HI1, in that order: compilers read the 64-bit products of mult / mult1 this way. The line
+// above left HI out of the low half and had no LO1 / HI1. `ctx` is the recompiled function's own: the recompiler passes LO and HI.
+#define PS2_PMFHL_LW(hi, lo) \
+    _mm_set_epi32(static_cast<int>(ctx->hi1), static_cast<int>(ctx->lo1), static_cast<int>(hi), static_cast<int>(lo))
+#endif
 #define PS2_PMFHL_UW(hi, lo) _mm_unpackhi_epi64(ps2_u64_to_epi64_pair(lo), ps2_u64_to_epi64_pair(hi))
 #define PS2_PMFHL_SLW(hi, lo) _mm_packs_epi32(ps2_u64_to_epi64_pair(lo), ps2_u64_to_epi64_pair(hi))
 #define PS2_PMFHL_LH(hi, lo) _mm_shuffle_epi32(_mm_packs_epi32(ps2_u64_to_epi64_pair(lo), ps2_u64_to_epi64_pair(hi)), _MM_SHUFFLE(3, 1, 2, 0))

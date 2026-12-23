@@ -1,0 +1,23 @@
+# Cloudflare's settings for the meeting point (README.md). The name is the first part of its address.
+name = "sa-meeting"
+main = "worker.mjs"
+compatibility_date = "2025-11-01"
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+[observability]
+enabled = false # nothing is logged
+
+[[durable_objects.bindings]]
+name = "MEETING"
+class_name = "Meeting"
+
+[[ratelimits]] # requests a minute from one address, counted by Cloudflare before anything else happens
+name = "PER_ADDRESS"
+namespace_id = "1001"
+simple = { limit = 90, period = 60 }
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meeting"] # the free plan has only this kind

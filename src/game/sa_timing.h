@@ -25,13 +25,26 @@ namespace gtasa::timing
     void setFrameCap(int fps);
     int frameCap();
 
+    // [sa] Main thread, every host frame: no more pictures than anybody can see. Minimised, the game runs at 60 fps at most (nothing
+    // waits for the display there, V-sync or not: an unlimited game ran as fast as the computer can); in the pause menu without V-sync
+    // at the display's refresh rate at most. A lower cap stays. SA_IDLE_CAP=0: no such limit, as before; hidden test runs have none.
+    void limitUnseenFrames();
+
     // Game frames (CTimer updates) per second over the last second of host time: the real frame rate, whatever the
     // VBlank rate (any thread).
     double gameFps();
 
+    // Game thread: the time one frame has at the cap (unlimited: at the highest paced rate), and how long the last one waited for its turn
+    int64_t framePeriodNs();
+    int64_t lastPaceWaitNs();
+
     // [sa jrec] The game time stamp (ns) the current game frame sent to the renderer with its picture (the key the present
     // timeline's rows carry: presentlog stampNs). Game thread, after CTimer::Update. 0 before the first frame.
     int64_t lastFrameStampNs();
+
+    // Tests (`timing script`): what the pad holds at this moment of the game's clock, the same at every frame rate (report bits
+    // and the left stick, -1..1, y down). False: no script runs.
+    bool padScript(uint32_t &buttons, float &x, float &y);
 
     // Called by install: hooks that make frame-rate dependent game logic act as at 30 fps when the step is smaller
     // (sa_timing_physics.cpp). SA_TIMING_PHYS=0: none.
@@ -50,11 +63,26 @@ namespace gtasa::timing
     void installIdleCamFix(PS2Runtime &runtime);
     std::string idleCamCommand(const std::string &args);
 
+    // Called by install: the engine sounds of cars and bikes chosen 30 times a game second below the 30 fps step
+    // (sa_timing_engine.cpp). SA_TIMING_ENGINE=0: as is. `timing engine [0|1|reset]`: switch live / the numbers
+    void installEngineSoundFix(PS2Runtime &runtime);
+    std::string engineSoundCommand(const std::string &args);
+
+    // Called by install: the light that runs along the minimap's runway as at 30 fps (sa_timing_radar.cpp).
+    // SA_TIMING_RADAR=0: as is. `timing radar [0|1|reset]`: switch live / the numbers
+    void installRadarFix(PS2Runtime &runtime);
+    std::string radarCommand(const std::string &args);
+
     // Called by install: the script camera's timed moves (0936 / 0920 vector move / track, FOV lerp) computed on the game
     // clock rebased to the move's start, so a long-played save (clock past float's exact range) still moves the camera
     // every frame (sa_timing_scriptcam.cpp). SA_SCRIPTCAM_60=0: as is. `timing scriptcam [0|1|reset]`: switch live / numbers
     void installScriptCamFix(PS2Runtime &runtime);
     std::string scriptCamCommand(const std::string &args);
+
+    // Called by install: what the mission scripts count per frame (Supply Lines' fuel, meters, fades, doors, the arcade games,
+    // the gym) counted as at 30 fps (sa_timing_scripts.cpp). SA_TIMING_SCRIPTS=0: as is. `timing scripts [0|1|reset]`
+    void installScriptsFix(PS2Runtime &runtime);
+    std::string scriptsCommand(const std::string &args);
 
     // Called by install: CTimeCycle::Update with the PS2's rounding and one-level hysteresis (sa_timecyc.cpp).
     // SA_TIMECYC=0: as is, 1: rounding only, 2: hysteresis only.  `timing timecyc [0..3]`: switch live

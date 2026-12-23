@@ -62,7 +62,7 @@ WANT = {
 }
 
 # what start.sh, the launcher and a game / phone build import
-BUILD_TOOLS = ("android", "bugreport", "build", "deploy", "deps", "device_pack", "doctor", "find_functions", "ios",
+BUILD_TOOLS = ("android", "bugreport", "build", "chd", "deploy", "deps", "device_pack", "doctor", "find_functions", "ios",
                "make_config", "make_icon", "mods", "mod_profiles", "package_mac", "prepare", "recompile",
                "relocate_tables", "report", "rip_disc", "run", "sa_disc", "sa_overlays", "sync_generated",
                "toolchain", "vu1_recomp")

@@ -21,12 +21,13 @@
 // - once per game frame (the trainer's frame callback) every ped, vehicle and object is checked the same way and the last sane
 //   position of each is kept; a bad one found there is moved back with CWorld::Remove / matrix / CWorld::Add on the game thread.
 // Logged a few times, counted in `physguard`.
+#include "game/sa_ramview.h"
 #include "game/sa_physguard.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_trainer.h"
 #include "game/sa_guest.h" // guest RAM view (inRam)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -58,7 +59,7 @@ namespace gtasa::physguard
         constexpr float kMaxXY = 100000.0f, kMinZ = -100000.0f, kMaxZ = 100000.0f;
         constexpr float kMaxMove = 10.0f, kClampMove = 2.0f, kMaxTurn = 20.0f; // the game itself reaches ~5 rad per step in crashes
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origCheck = nullptr, g_origAdd = nullptr, g_origRemoveAndAdd = nullptr, g_origFindRange = nullptr;
         int g_mode = 1; // 0 off, 1 fix, 2 log only
         std::atomic<uint32_t> g_speedFixed{0}, g_posFixed{0}, g_skipped{0}, g_addSkipped{0}, g_frames{0}, g_checks{0};
@@ -434,10 +435,10 @@ namespace gtasa::physguard
         bool hooked = false, hookedAdd = false;
         if (g_mode != 0)
         {
-            hooked = sa_hook::replace(runtime, kFnCheckCollision, &checkCollisionHook, g_origCheck, "physguard", nullptr); // "[sa-physguard] cannot hook 0x..."
-            hookedAdd = sa_hook::replace(runtime, kFnPhysicalAdd, &physicalAddHook, g_origAdd, "physguard", nullptr);
-            sa_hook::replace(runtime, kFnPhysicalRemoveAndAdd, &physicalRemoveAndAddHook, g_origRemoveAndAdd, "physguard", nullptr);
-            sa_hook::replace(runtime, kFnFindObjectsInRange, &findObjectsInRangeHook, g_origFindRange, "physguard", nullptr);
+            hooked = core::hook::replace(runtime, kFnCheckCollision, &checkCollisionHook, g_origCheck, "physguard", nullptr); // "[sa-physguard] cannot hook 0x..."
+            hookedAdd = core::hook::replace(runtime, kFnPhysicalAdd, &physicalAddHook, g_origAdd, "physguard", nullptr);
+            core::hook::replace(runtime, kFnPhysicalRemoveAndAdd, &physicalRemoveAndAddHook, g_origRemoveAndAdd, "physguard", nullptr);
+            core::hook::replace(runtime, kFnFindObjectsInRange, &findObjectsInRangeHook, g_origFindRange, "physguard", nullptr);
         }
         trainer::addFrameCallback(frameTick); // also carries the test requests when the guard is off
         std::fprintf(stderr, "[sa-physguard] speed / position guard %s%s%s\n",

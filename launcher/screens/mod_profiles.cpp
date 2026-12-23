@@ -1,7 +1,7 @@
 #include "mod_profiles.h"
 
 #include "core/i18n.h"
-#include "game/sa_modmgr_meta.h" // splitCommas
+#include "core/mods/mod_meta.h" // splitCommas
 #include "model/mod_meta.h"
 #include "model/system.h"
 #include "platform/platform.h"
@@ -257,7 +257,7 @@ namespace screens::modprof
         // a button that toggles a choice (the category filter, the profiles, the sheet's categories): 30 dp, wraps at the edge
         bool choiceButton(float x0, float w, float &x, float &y, const std::string &label, bool selected, bool enabled = true)
         {
-            const float bw = ui::buttonWidth(label, 0, px(theme::smallText())) - px(10);
+            const float bw = ui::buttonWidth(label, 0, px(theme::smallText()));
             if (x > x0 && x + bw > x0 + w)
             {
                 x = x0;
@@ -316,10 +316,13 @@ namespace screens::modprof
         return it->second.note + (description.empty() ? "" : "  \xC2\xB7  " + description);
     }
 
+    bool hasProfiles() { return g.store && !g.profiles.empty(); }
+
     std::string categoryChip(const std::string &folder)
     {
         const auto it = g.mods.find(folder);
-        return g.store && it != g.mods.end() ? metaCategoryLabel(it->second.category) : std::string();
+        // "Misc" is where everything starts: a chip that says nothing
+        return g.store && it != g.mods.end() && metaCategoryLabel(it->second.category) != tr("Misc") ? metaCategoryLabel(it->second.category) : std::string();
     }
 
     bool shown(const std::string &folder)
@@ -585,7 +588,7 @@ namespace screens::modprof
             mm::Edit e;
             e.name = g.fName;
             e.category = sa_util::trim(g.fNewCategory).empty() ? g.fCategory : g.fNewCategory;
-            e.tags = gtasa::modmgr::meta::splitCommas(g.fTags);
+            e.tags = core::modmeta::splitCommas(g.fTags);
             e.note = g.fNote;
             const mm::Result r = g.store->setMeta(g.editFolder, e);
             if (r.ok)

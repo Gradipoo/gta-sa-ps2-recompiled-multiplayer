@@ -4,13 +4,16 @@
 #include "util/str.h" // sa_util::lower
 
 #include "game/sa_cleo.h"
+#include "game/sa_fork.h"
 #include "game/sa_coopmods.h" // [sa] the co-op mods' switches (the host's count for everyone)
 #include "game/sa_modkeys.h"
+#include "game/sa_modkeymap.h"
+#include "game/sa_modkeymap_page.h"
 #include "game/sa_modmgr.h"
 #include "game/sa_modmgr_catalog.h"
 #include "game/sa_modmgr_detail.h"
 #include "game/sa_modmgr_group.h"
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "game/sa_modmgr_view.h"
 #include "game/sa_modprofiles.h"
 #include "game/sa_modsettings_host.h"
@@ -31,6 +34,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include "ui/gametext.h"
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -62,7 +66,7 @@ namespace gtasa::menu
             std::vector<std::string> running;
         } g_c;
 
-        int g_modCat = -1; // the Mods tab's category chip: -1 = All, else a modmgr::meta::Category index
+        int g_modCat = -1; // the Mods tab's category chip: -1 = All, else a core::modmeta::Category index
 
         void refresh(bool force = false)
         {
@@ -144,37 +148,61 @@ namespace gtasa::menu
             return r;
         }
 
+        using ui::gametext::tagged; // a text with a count or a name in it: shown in the menu language (ui/gametext.h)
+
+        // "Vehicles, Textures": the names of the categories, each in the menu language
+        std::string categoryNames(const modmgr::Card &c)
+        {
+            std::string out;
+            for (core::modmeta::Category k : c.cats.all())
+                out += (out.empty() ? "" : ", ") + tagged("{0}", {core::modmeta::categoryLabel(k)});
+            return out;
+        }
+
+        // the verdict's sentence and a row's marks with their counts in the menu language (sa_modmgr_verdict.cpp and
+        // sa_modmgr_view.cpp make the English ones); the other sentences are known texts or stay English
+        std::string headlineText(const modmgr::Card &c)
+        {
+            const core::modstatus::Status &st = c.verdict.status;
+            return c.enabled ? tagged(core::modstatus::reasonText(st.why), {std::to_string(st.n), st.name}) : c.verdict.headline;
+        }
+        std::string markInMenu(const std::string &english)
+        {
+            for (const char *pattern : {TR_NOOP("CONFLICT {0}"), TR_NOOP("WINS {0}"), TR_NOOP("NEEDS {0}"), TR_NOOP("INSIDE {0}"), "+{0}"})
+            {
+                const size_t head = std::strlen(pattern) - 3;
+                if (english.compare(0, head, pattern, head) == 0)
+                    return tagged(pattern, {english.substr(head)});
+            }
+            return english;
+        }
+
         // the description of one mod: who made it, what it is, what the loader did, what it replaces and who it fights with
         std::string modHelp(const modmgr::Card &c)
         {
-            std::string h = c.name + (c.name != c.folder ? "  (folder " + c.folder + ")" : "") + "\n\n"; // the whole name: rows cut long ones with "..."
+            std::string h = c.name + (c.name != c.folder ? "  " + tagged("(folder {0})", {c.folder}) : "") + "\n\n"; // the whole name: rows cut long ones with "..."
             if (!c.author.empty() || !c.version.empty())
-                h += (c.author.empty() ? "" : "By " + c.author) + (c.version.empty() ? "" : (c.author.empty() ? "" : ", ") + std::string("version ") + c.version) + "\n";
+                h += (c.author.empty() ? "" : tagged("By {0}", {c.author})) + (c.version.empty() ? "" : (c.author.empty() ? "" : ", ") + tagged("version {0}", {c.version})) + "\n";
             if (!c.description.empty())
                 h += c.description + "\n";
             if (!c.summary.empty() && c.summary != c.description)
-                h += "\nWhat it changes: " + c.summary + "\n";
-            h += std::string("\nType: ") + modmgr::categoryName(c.category) + (c.planned ? " (not usable yet)" : "") + "\n";
-            {
-                // [sa] the launcher's categories (sa_modmgr_meta.h), the same words as the Mod Bay card page's chips
-                std::string cl;
-                for (modmgr::meta::Category k : c.cats.all())
-                    cl += (cl.empty() ? "" : ", ") + std::string(modmgr::meta::categoryLabel(k));
-                if (!cl.empty() && modmgr::view::newUi())
-                    h += "Category: " + cl + "\n";
-            }
-            h += "Status: " + (c.badgeText.empty() ? std::string(c.enabled ? "on" : "off") : c.badgeText) + "\n";
-            h += "Files in use: " + std::to_string(c.activeFiles) + " of " + std::to_string(c.totalFiles) + "\n";
-            h += "Priority: " + std::to_string(c.priority) + " (a higher one wins a conflict)\n";
+                h += "\n" + tagged("What it changes: {0}", {c.summary}) + "\n";
+            h += "\n" + tagged(c.planned ? "Type: {0} (not usable yet)" : "Type: {0}", {modmgr::categoryName(c.category)}) + "\n";
+            // [sa] the launcher's categories (core/mods/mod_meta.h), the same words as the Mod Bay card page's chips
+            if (const std::string cl = categoryNames(c); !cl.empty() && modmgr::view::newUi())
+                h += tagged("Category: {0}", {cl}) + "\n";
+            h += tagged("Status: {0}", {c.badgeText.empty() ? std::string(c.enabled ? "on" : "off") : c.badgeText}) + "\n";
+            h += tagged("Files in use: {0} of {1}", {std::to_string(c.activeFiles), std::to_string(c.totalFiles)}) + "\n";
+            h += tagged("Priority: {0} (a higher one wins a conflict)", {std::to_string(c.priority)}) + "\n";
             if (!c.replaces.empty())
             {
-                h += "\nReplaces:\n";
+                h += "\n" + tagged("Replaces:", {}) + "\n";
                 size_t n = 0;
                 for (const modmgr::Replace &r : c.replaces)
                 {
                     if (++n > 6)
                     {
-                        h += "  and " + std::to_string(c.replaces.size() - 6) + " more\n";
+                        h += "  " + tagged("and {0} more", {std::to_string(c.replaces.size() - 6)}) + "\n";
                         break;
                     }
                     h += "  " + r.text + "\n";
@@ -185,9 +213,9 @@ namespace gtasa::menu
                 if (cf.winner == c.folder || std::find(cf.losers.begin(), cf.losers.end(), c.folder) != cf.losers.end())
                     ++fights;
             if (fights)
-                h += "\nConflicts: " + std::to_string(fights) + " file(s) shared with another mod (Conflicts page).\n";
+                h += "\n" + tagged("Conflicts: {0} file(s) shared with another mod (Conflicts page).", {std::to_string(fights)}) + "\n";
             if (g_c.restart)
-                h += "\nData files changed since start: restart to use them.\n";
+                h += "\n" + tagged("Data files changed since start: restart to use them.", {}) + "\n";
             return h;
         }
 
@@ -204,8 +232,8 @@ namespace gtasa::menu
                 modmgr::noteRestartChange();
                 modmgr::view::noteRestart(folder);
             }
-            trainer::showToast(folder + (on ? " switched off" : " switched on") +
-                               (restart ? ": data files apply at the next start" : ""));
+            trainer::showToast(restart ? ui::gametext::tagged(on ? "{0} switched off: data files apply at the next start" : "{0} switched on: data files apply at the next start", {folder})
+                                           : ui::gametext::tagged(on ? "{0} switched off" : "{0} switched on", {folder}));
             refresh(true);
         }
         void movePriority(const std::string &folder, int dir)
@@ -215,11 +243,11 @@ namespace gtasa::menu
                 return;
             if (!m->movePriority(folder, dir))
             {
-                trainer::showToast(folder + (dir > 0 ? " already loads last (wins every conflict)" : " already loads first"));
+                trainer::showToast(ui::gametext::tagged(dir > 0 ? "{0} already loads last (wins every conflict)" : "{0} already loads first", {folder}));
                 return;
             }
             m->reload();
-            trainer::showToast(folder + (dir > 0 ? ": priority raised" : ": priority lowered"));
+            trainer::showToast(ui::gametext::tagged(dir > 0 ? "{0}: priority raised" : "{0}: priority lowered", {folder}));
             refresh(true);
         }
 
@@ -274,7 +302,7 @@ namespace gtasa::menu
             {
                 if (n++ >= max)
                 {
-                    s += ", +" + std::to_string(g.items.size() - max) + " more";
+                    s += ", " + tagged("+{0} more", {std::to_string(g.items.size() - max)});
                     break;
                 }
                 s += (s.empty() ? "" : ", ") + it.name;
@@ -293,38 +321,64 @@ namespace gtasa::menu
             }
             return "";
         }
+        // "1 Lua script, 2 textures, +1 more kinds": the mod's things by kind in the menu language (ModDetail::summary is the English one)
+        std::string verdictSummary(const detail::ModDetail &d)
+        {
+            int hidden = 0;
+            std::string s;
+            for (const detail::KindCount &k : detail::kindCounts(d, detail::kSummaryKinds, hidden))
+                s += (s.empty() ? "" : ", ") + std::to_string(k.n) + " " + tagged("{0}", {detail::kindNoun(k.kind, k.n)});
+            return hidden ? s + ", " + tagged("+{0} more kinds", {std::to_string(hidden)}) : s;
+        }
+        // "Vehicles (3): ": the head of a list of a kind
+        std::string itemMore(const detail::Item &it) // detail::itemMoreText() in the menu language
+        {
+            std::string s = it.replaces, names;
+            for (const std::string &r : it.rivals)
+                names += (names.empty() ? "" : ", ") + r;
+            const auto add = [&s](const std::string &t) { s += (s.empty() ? "" : ". ") + t; };
+            if (!names.empty())
+                add(tagged(it.merged ? "Merged with: {0}" : it.wins ? "Also changed by: {0} (this mod wins)" : "Another mod wins it: {0}", {names}));
+            if (it.state != detail::State::Applied)
+            {
+                const std::string state = tagged("{0}", {it.state == detail::State::NotUsed ? TR_NOOP("Not used") : it.state == detail::State::Off ? TR_NOOP("The mod is off") : TR_NOOP("Loses")});
+                add(state + (it.note.empty() ? "" : ": " + it.note));
+            }
+            return s;
+        }
+        std::string kindHead(const detail::Group &g) { return tagged("{0}", {detail::kindLabel(g.kind)}) + " (" + std::to_string(g.items.size()) + "): "; }
         // the plain "what it does" text: the description panel of the row and of the page
         std::string doesText(const modmgr::Card &c, const detail::ModDetail &d)
         {
             std::string h;
-            h += d.summary.empty() ? "Nothing in this mod can change the game here.\n" : "Changes: " + d.summary + ".\n";
+            h += (d.summary.empty() ? tagged("Nothing in this mod can change the game here.", {}) : tagged("Changes: {0}.", {verdictSummary(d)})) + "\n";
             for (const detail::Group &g : d.groups)
-                h += "\n" + std::string(detail::kindLabel(g.kind)) + " (" + std::to_string(g.items.size()) + "): " + namesOf(g, 12) + "\n";
+                h += "\n" + kindHead(g) + namesOf(g, 12) + "\n";
             for (const detail::Group &g : d.groups)
                 if (g.kind == detail::Kind::Cleo)
                     for (const detail::Item &it : g.items)
                         if (const std::string why = cleoStopReason(c.folder, it.name); !why.empty())
-                            h += "\nSTOPPED: " + it.name + " does not run here: " + why + "\n";
+                            h += "\n" + tagged("STOPPED: {0} does not run here: {1}", {it.name, why}) + "\n";
             if (d.notUsed)
-                h += "\n" + std::to_string(d.notUsed) + " thing(s) are left out by the loader (the mod's switch row says why).\n";
+                h += "\n" + tagged("{0} thing(s) are left out by the loader (the mod's switch row says why).", {std::to_string(d.notUsed)}) + "\n";
             if (d.pcOnly)
-                h += std::to_string(d.pcOnly) + " PC code / CLEO data file(s) are not installed. PC plug-ins (.asi / .dll) are Windows code and cannot run on this PS2 version.\n";
+                h += tagged("{0} PC code / CLEO data file(s) are not installed. PC plug-ins (.asi / .dll) are Windows code and cannot run on this PS2 version.", {std::to_string(d.pcOnly)}) + "\n";
             if (d.wins || d.loses)
-                h += "\nConflicts: wins " + std::to_string(d.wins) + ", loses " + std::to_string(d.loses) + " (the Conflicts row lists them).\n";
+                h += "\n" + tagged("Conflicts: wins {0}, loses {1} (the Conflicts row lists them).", {std::to_string(d.wins), std::to_string(d.loses)}) + "\n";
             bool data = false;
             if (const Disc::ModReport *r = reportOf(c.folder))
                 for (const Disc::FileReport &f : r->entries)
                     if (f.restart && (f.status == Disc::FileStatus::Loaded || f.status == Disc::FileStatus::Merged))
                         data = true;
-            h += data ? "\nNeeds a restart for its data files and new model ids; the rest applies at once.\n" : "\nNo restart needed.\n";
+            h += "\n" + tagged(data ? "Needs a restart for its data files and new model ids; the rest applies at once." : "No restart needed.", {}) + "\n";
             return h;
         }
         std::string whyText(const modmgr::Card &c)
         {
-            std::string h = c.verdict.chip + ": " + c.verdict.headline + "\n";
+            std::string h = tagged("{0}", {c.verdict.chip}) + ": " + tagged("{0}", {headlineText(c)}) + "\n";
             for (const modmgr::Why &w : c.verdict.why)
             {
-                h += "\n" + std::string(modmgr::groupTitle(w.group)) + ": " + w.text;
+                h += "\n" + tagged("{0}", {modmgr::groupTitle(w.group)}) + ": " + tagged("{0}", {w.text});
                 if (const std::string ex = modmgr::whyExamples(w); !ex.empty())
                     h += " (" + ex + ")";
             }
@@ -333,7 +387,7 @@ namespace gtasa::menu
         // the row line of a mod in the list: counts by kind, the author after it
         std::string rowLine(const modmgr::Card &c, const detail::ModDetail &d)
         {
-            std::string l = d.summary.empty() ? std::string("changes nothing here") : d.summary;
+            std::string l = d.summary.empty() ? tagged("changes nothing here", {}) : verdictSummary(d);
             if (!c.author.empty())
                 l += "  -  " + c.author;
             return l;
@@ -358,14 +412,14 @@ namespace gtasa::menu
                 return;
             }
             std::string why;
-            if (!modmgr::meta::saveMeta(r->dir, fields, why))
+            if (!core::modmeta::saveMeta(r->dir, fields, why))
             {
-                trainer::showToast("Could not save: " + why);
+                trainer::showToast(ui::gametext::tagged("Could not save: {0}", {why}));
                 return;
             }
             m->reload();
             refresh(true);
-            trainer::showToast(folder + ": saved to its mod.ini. The folder keeps its name.");
+            trainer::showToast(ui::gametext::tagged("{0}: saved to its mod.ini. The folder keeps its name.", {folder}));
         }
         // Rename: the title shown in the menus only. The folder is the mod's identity (load order, saves, scripts that name its path).
         void renameMod(const std::string &folder)
@@ -375,7 +429,7 @@ namespace gtasa::menu
                 return;
             ui::textform::Form f;
             f.title = "RENAME MOD";
-            f.note = "Changes the name shown in the menus. The folder \"" + folder + "\" keeps its name: load order, saves and scripts use it. Clear the field to get the automatic name back.";
+            f.note = tagged("Changes the name shown in the menus. The folder \"{0}\" keeps its name: load order, saves and scripts use it. Clear the field to get the automatic name back.", {folder});
             f.fields.push_back({"Name", c->name, 80, false});
             const std::string was = c->name;
             f.onSave = [folder, was](const std::vector<std::string> &v) {
@@ -443,16 +497,15 @@ namespace gtasa::menu
         {
             Disc *m = mods::current();
             const Disc::ModReport *r = reportOf(folder);
-            if (!m || !r || r->wants.empty())
+            if (!m || !r || !r->hasScripts)
                 return;
-            const std::string perm = r->wants.front();
-            const bool on = std::find(r->allowed.begin(), r->allowed.end(), perm) != r->allowed.end();
-            if (!m->setPermission(folder, perm, !on))
+            const bool on = r->scriptAccess;
+            if (!m->setScriptAccess(folder, !on))
                 return;
             m->reload();
             cleo::requestReload();
             refresh(true);
-            trainer::showToast(folder + (on ? ": script access revoked" : ": script access allowed, scripts restarted"));
+            trainer::showToast(ui::gametext::tagged(on ? "{0}: script access revoked" : "{0}: script access allowed, scripts restarted", {folder}));
         }
 
         // ---- profiles (sa_modprofiles.h): the sets of mods that are on, in tools/mod_profiles.py's file ----
@@ -485,7 +538,7 @@ namespace gtasa::menu
         }
         std::string withRestart(const std::string &text, int restarts)
         {
-            return text + (restarts ? ": data files apply at the next start" : "");
+            return text + (restarts ? ": " + tagged("data files apply at the next start", {}) : "");
         }
         void switchProfile(const std::string &name)
         {
@@ -528,18 +581,23 @@ namespace gtasa::menu
             std::string n;
             for (const modprofiles::ProfileInfo &p : g_c.profiles.profiles)
                 n += (n.empty() ? "" : ", ") + p.name;
-            return n.empty() ? "none yet" : n;
+            return n.empty() ? TR_NOOP("none yet") : n;
         }
         // the home page's row
         Row profileHomeRow()
         {
             const modprofiles::Overview &o = g_c.profiles;
             Row r = page("Profile", kModsProfiles, o.profiles.empty() ? "none yet" : std::to_string(o.profiles.size()),
-                         "A profile is a saved set of mods that are on, with their order. Profiles: " + profileNames() + ".");
-            r.label = "Profile: " + (o.active.empty() ? std::string("none") : o.active);
+                         tagged("A profile is a saved set of mods that are on, with their order. Profiles: {0}.", {profileNames()}));
+            r.label = tagged("Profile: {0}", {o.active.empty() ? std::string(TR_NOOP("none")) : o.active});
             r.longName = true;
             r.sub = o.active.empty() ? "switch, save or restore a set of mods" : "active profile; open to switch, save, rename or restore";
             return r;
+        }
+        std::string profileFacts(const modprofiles::ProfileInfo &p)
+        {
+            return p.name + "\n\n" + tagged("{0} mods on.", {std::to_string(p.mods)}) +
+                   (p.missing ? " " + tagged("{0} of its mods are not installed here.", {std::to_string(p.missing)}) : "") + "\n" + tagged("Updated {0}.", {p.updated});
         }
         void profilesPage(std::vector<Row> &rows)
         {
@@ -557,15 +615,15 @@ namespace gtasa::menu
             {
                 const modprofiles::ProfileInfo &p = o.profiles[i];
                 const std::string name = p.name;
-                Row r = modSubRow("", kModsProfile, 0, p.active ? "active" : std::to_string(p.mods) + " mods",
-                                  p.name + "\n\n" + std::to_string(p.mods) + " mods on" + (p.missing ? ", " + std::to_string(p.missing) + " of its mods are not installed here" : "") + ".\nUpdated " + p.updated + ".\n\nOpen it to switch to it, save the mods that are on into it, rename or delete it.");
+                Row r = modSubRow("", kModsProfile, 0, p.active ? "active" : tagged(p.mods == 1 ? "{0} mod" : "{0} mods", {std::to_string(p.mods)}),
+                                  profileFacts(p) + "\n\n" + tagged("Open it to switch to it, save the mods that are on into it, rename or delete it.", {}));
                 r.label = p.name;
                 r.longName = true;
-                r.sub = std::to_string(p.mods) + " mods  -  updated " + p.updated;
+                r.sub = tagged("{0} mods  -  updated {1}", {std::to_string(p.mods), p.updated});
                 if (p.active)
                     r.marks.push_back({"ACTIVE", static_cast<int>(modmgr::view::Tone::Green)});
                 if (p.missing)
-                    r.marks.push_back({std::to_string(p.missing) + " MISSING", static_cast<int>(modmgr::view::Tone::Amber)});
+                    r.marks.push_back({tagged("{0} MISSING", {std::to_string(p.missing)}), static_cast<int>(modmgr::view::Tone::Amber)});
                 r.stripe = p.active ? static_cast<int>(modmgr::view::Tone::Green) : -1;
                 r.enter = [name] { g_profile = name; g_armedDelete.clear(); };
                 rows.push_back(std::move(r));
@@ -574,6 +632,19 @@ namespace gtasa::menu
                 rows.push_back(info("No profiles yet", "", "Turn on the mods you want, then \"Save the mods that are on as a new profile\"."));
             rows.push_back(modSubRow("Restore a snapshot", kModsSnapshots, 0, std::to_string(o.snapshots.size()),
                                      "The game keeps the last 20 sets of switches, so a change can be undone."));
+        }
+        // modprofiles::changeText() in the menu language
+        std::string changeWords(const modprofiles::Outcome &o)
+        {
+            std::string t;
+            const auto add = [&t](size_t n, const char *pattern) {
+                if (n)
+                    t += (t.empty() ? "" : ", ") + tagged(pattern, {std::to_string(n)});
+            };
+            add(o.turnOn, TR_NOOP("{0} on"));
+            add(o.turnOff, TR_NOOP("{0} off"));
+            add(o.moved, TR_NOOP("{0} move"));
+            return t.empty() ? tagged("nothing changes", {}) : t;
         }
         void profilePage(std::vector<Row> &rows)
         {
@@ -586,8 +657,8 @@ namespace gtasa::menu
             }
             const std::string name = it->name;
             {
-                Row r = info("Profile", it->active ? "active" : "", name + "\n\n" + std::to_string(it->mods) + " mods on" + (it->missing ? ", " + std::to_string(it->missing) + " of its mods are not installed here" : "") + ".\nUpdated " + it->updated + ".");
-                r.sub = std::to_string(it->mods) + " mods  -  updated " + it->updated;
+                Row r = info("Profile", it->active ? "active" : "", profileFacts(*it));
+                r.sub = tagged("{0} mods  -  updated {1}", {std::to_string(it->mods), it->updated});
                 r.longName = true;
                 rows.push_back(std::move(r));
             }
@@ -597,9 +668,8 @@ namespace gtasa::menu
                 return;
             }
             const modprofiles::Outcome &pv = previewOf(name);
-            rows.push_back(action("Switch to it", [name] { switchProfile(name); }, pv.ok ? modprofiles::changeText(pv) : "",
-                                  pv.ok ? "Turns this profile's mods on and every other mod off, in its load order: " + modprofiles::changeText(pv) +
-                                              ". Data files apply at the next start."
+            rows.push_back(action("Switch to it", [name] { switchProfile(name); }, pv.ok ? changeWords(pv) : "",
+                                  pv.ok ? tagged("Turns this profile's mods on and every other mod off, in its load order: {0}. Data files apply at the next start.", {changeWords(pv)})
                                         : pv.message));
             rows.push_back(action("Save the mods that are on into it", [name] {
                 const modprofiles::Outcome r = modprofiles::saveCurrent(modsRoot(), name);
@@ -626,8 +696,8 @@ namespace gtasa::menu
             for (const modprofiles::SnapshotInfo &sn : o.snapshots)
             {
                 const std::string id = sn.id;
-                Row r = action("", [id] { restoreSwitches(id); }, std::to_string(sn.mods) + " on",
-                               sn.time + "\n" + sn.reason + "\n\nEnter restores the switches and order of that moment.");
+                Row r = action("", [id] { restoreSwitches(id); }, ui::gametext::tagged("{0} on", {std::to_string(sn.mods)}),
+                               sn.time + "\n" + sn.reason + "\n\n" + tagged("Enter restores the switches and order of that moment.", {}));
                 r.label = sn.time;
                 r.sub = sn.reason;
                 rows.push_back(std::move(r));
@@ -679,7 +749,7 @@ namespace gtasa::menu
                     continue;
                 std::string why;
                 const bool ok = mset::host::setValue(g_cap.mod, g_cap.key, name, why);
-                trainer::showToast(ok ? g_cap.key + ": " + name + " (the Mod keys page shows clashes)" : "Not changed: " + why);
+                trainer::showToast(ok ? ui::gametext::tagged("{0}: {1} (the Mod keys page shows clashes)", {g_cap.key, name}) : ui::gametext::tagged("Not changed: {0}", {why}));
                 g_cap = {};
                 return;
             }
@@ -690,20 +760,18 @@ namespace gtasa::menu
             std::string h = d.label + (d.label != d.key ? "  (" + d.key + ")" : "") + "\n\n";
             if (!d.help.empty())
                 h += d.help + "\n\n";
-            h += std::string("Default: ") + mset::displayText(d, d.def);
+            h += tagged("Default: {0}", {mset::displayText(d, d.def)});
             if (d.type == mset::Type::Number)
-                h += "   Range: " + mset::numberText(d.min, d.step) + " to " + mset::numberText(d.max, d.step) + ", step " + mset::numberText(d.step, d.step);
+                h += "   " + tagged("Range: {0} to {1}, step {2}", {mset::numberText(d.min, d.step), mset::numberText(d.max, d.step), mset::numberText(d.step, d.step)});
             if (d.type == mset::Type::Choice)
             {
-                h += "\nChoices: ";
-                for (size_t i = 0; i < d.options.size(); ++i)
-                    h += (i ? ", " : "") + d.options[i];
+                h += "\n" + tagged("Choices: {0}", {sa_util::join(d.options, ", ")});
             }
             if (d.type == mset::Type::Key)
-                h += "\nEnter, then press a key, or pick one with Left / Right.";
-            h += d.mapped() ? "\n\nStored in the mod's own file " + d.file + " (" + d.iniKey + ")." : "";
+                h += "\n" + tagged("Enter, then press a key, or pick one with Left / Right.", {});
+            h += d.mapped() ? "\n\n" + tagged("Stored in the mod's own file {0} ({1}).", {d.file, d.iniKey}) : "";
             if (d.fromLua)
-                h += " Declared by the mod's script.";
+                h += " " + tagged("Declared by the mod's script.", {});
             return h;
         }
         Row settingRow(const std::string &mod, const mset::host::Item &it)
@@ -719,12 +787,12 @@ namespace gtasa::menu
             const auto set = [mod, key](const std::string &v) {
                 std::string why;
                 if (!mset::host::setValue(mod, key, v, why))
-                    trainer::showToast("Not changed: " + why);
+                    trainer::showToast(ui::gametext::tagged("Not changed: {0}", {why}));
             };
             const auto step = [mod, key](int dir) {
                 std::string why;
                 if (!mset::host::stepSetting(mod, key, dir, why))
-                    trainer::showToast("Not changed: " + why);
+                    trainer::showToast(ui::gametext::tagged("Not changed: {0}", {why}));
             };
             if (d.type == mset::Type::Toggle)
             {
@@ -763,7 +831,7 @@ namespace gtasa::menu
             const std::string mod = g_detailMod;
             const mset::host::ModSettings ms = mset::host::of(mod, rep->dir);
             for (const std::string &p : ms.problems)
-                rows.push_back(info("Declaration problem", "", p + "\n\nSome of this mod's settings could not be read."));
+                rows.push_back(info("Declaration problem", "", p + "\n\n" + tagged("Some of this mod's settings could not be read.", {})));
             for (const mset::host::Item &it : ms.items)
                 rows.push_back(settingRow(mod, it));
             if (ms.items.empty())
@@ -779,12 +847,13 @@ namespace gtasa::menu
         void togglePack(const modmgr::group::Pack &p)
         {
             const bool target = modmgr::group::flipTarget(p);
-            std::vector<std::string> todo;
-            for (const modmgr::Card &c : g_c.cards)
-                if (std::find(p.folders.begin(), p.folders.end(), c.folder) != p.folders.end() && c.enabled != target)
-                    todo.push_back(c.folder);
-            trainer::showToast(p.name + ": " + modmgr::setManyEnabled(todo, target));
+            trainer::showToast(ui::gametext::tagged("{0}: {1}", {p.name, modmgr::switchWholePack(p.key, target)}));
             refresh(true);
+        }
+        std::string packOnOff(const modmgr::group::Pack &p) // modmgr::group::onOffText() in the menu language
+        {
+            const std::string n = std::to_string(p.parts.size());
+            return p.off == 0 ? tagged("all {0} on", {n}) : p.on == 0 ? tagged("all {0} off", {n}) : tagged("{0} on, {1} off", {std::to_string(p.on), std::to_string(p.off)});
         }
         Row packRow(const modmgr::group::Pack &p, const modmgr::group::Entry &e)
         {
@@ -794,17 +863,18 @@ namespace gtasa::menu
             r.label = p.name;
             r.longName = true;
             r.on = modmgr::group::groupOn(p);
-            r.value = modmgr::group::onOffText(p);
-            r.sub = (e.open ? "open  -  " : "") + modmgr::group::packSubLine(p) +
-                    (e.matching != static_cast<int>(p.parts.size()) ? "  -  " + std::to_string(e.matching) + " of " + std::to_string(p.parts.size()) + " match" : "");
+            r.value = packOnOff(p);
+            r.sub = (e.open ? tagged("open", {}) + "  -  " : "") + tagged(p.parts.size() == 1 ? "{0} part" : "{0} parts", {std::to_string(p.parts.size())}) + "  -  " +
+                    tagged("{0}", {core::modmeta::categoryLabel(static_cast<core::modmeta::Category>(p.category))}) + "  -  " + packOnOff(p) +
+                    (e.matching != static_cast<int>(p.parts.size()) ? "  -  " + tagged("{0} of {1} match", {std::to_string(e.matching), std::to_string(p.parts.size())}) : "");
             for (const modmgr::view::Mark &m : modmgr::group::packMarks(p, cf))
-                r.marks.push_back({m.text, static_cast<int>(m.tone)});
+                r.marks.push_back({markInMenu(m.text), static_cast<int>(m.tone)});
             r.stripe = p.on == 0 ? 0 : p.off == 0 ? static_cast<int>(modmgr::view::Tone::Green) : static_cast<int>(modmgr::view::Tone::Teal);
             const std::string key = p.key;
             r.open = [key] { modmgr::group::togglePackOpen(key); }; // Enter / a tap on the row / the chevron: open or close the group
             const modmgr::group::Pack copy = p;
             r.enter = r.left = r.right = [copy] { togglePack(copy); };
-            r.help = modmgr::group::packHelp(p, cf, e.matching) + "\nEnter or a tap on the row " + (e.open ? "closes" : "opens") + " the group.";
+            r.help = modmgr::group::packHelp(p, cf, e.matching) + "\n" + tagged(e.open ? "Enter or a tap on the row closes the group." : "Enter or a tap on the row opens the group.", {});
             return r;
         }
 
@@ -815,13 +885,14 @@ namespace gtasa::menu
     {
         ui::menufit::registerSettings(); // [sa] Menu layout, Bottom sheet on phones (docs/UX_MENUS.md)
         modkeys::install();              // [sa] the `modkeys` command (Mods > Mod keys)
+        modkeymap::install();            // [sa] the `modkeymap` command (changing a mod's keys)
     }
 
     void setCloseHook(std::function<void()> closeMenu) { g_close = std::move(closeMenu); }
 
     const char *modsTitle(int arg)
     {
-        static const char *const kTitles[kModsPageCount] = {"Mods", "Conflicts", "Load order", "Mod keys", "Game keys", "Mod", "Things", "This mod's conflicts", "Keys this mod uses", "Profiles", "Profile", "Snapshots", "Settings"}; // ModsPage order
+        static const char *const kTitles[kModsPageCount] = {"Mods", "Conflicts", "Load order", "Mod keys", "Game keys", "Mod", "Things", "This mod's conflicts", "Keys", "Profiles", "Profile", "Snapshots", "Settings", "Key"}; // ModsPage order
         const int pg = arg & 0xFF;
         if (pg == kModsThings)
             return detail::kindLabel(static_cast<detail::Kind>(std::clamp(arg >> 8, 0, detail::kKindCount - 1)));
@@ -840,7 +911,11 @@ namespace gtasa::menu
     {
         refresh();
         const std::vector<modmgr::view::Chip> cs = modmgr::view::chips(g_c.cards);
-        return chip >= 0 && chip < static_cast<int>(cs.size()) ? cs[static_cast<size_t>(chip)].label : std::string();
+        if (chip < 0 || chip >= static_cast<int>(cs.size()))
+            return {};
+        // "All 12" / "Vehicles 3"
+        const modmgr::view::Chip &c = cs[static_cast<size_t>(chip)];
+        return c.cat < 0 ? tagged("All {0}", {std::to_string(c.count)}) : tagged("{0}", {core::modmeta::categoryLabel(static_cast<core::modmeta::Category>(c.cat))}) + " " + std::to_string(c.count);
     }
     int modChipIndex()
     {
@@ -883,14 +958,14 @@ namespace gtasa::menu
             sw.on = isOn;
             sw.value = isOn ? "on" : "off";
             // [sa] the verdict is said once: the badge (the chip, coloured) and one line (the headline); the reasons are this row's help
-            sw.sub = c->verdict.headline;
+            sw.sub = headlineText(*c);
             sw.marks.push_back({c->verdict.chip, static_cast<int>(modmgr::view::badgeTone(c->badge))});
             sw.enter = sw.left = sw.right = [folder, isOn] { toggleMod(folder, isOn); };
             sw.help = whyText(*c) + "\n" + modHelp(*c);
             rows.push_back(std::move(sw));
             {
                 Row r = info("What it does", "", doesText(*c, d));
-                r.sub = d.summary.empty() ? "changes nothing here" : d.summary;
+                r.sub = d.summary.empty() ? tagged("changes nothing here", {}) : verdictSummary(d);
                 rows.push_back(std::move(r));
             }
             if (const modsettings::host::ModSettings ms = modsettings::host::of(folder, rep->dir); !ms.items.empty()) // [sa] only when the mod declares settings
@@ -899,28 +974,47 @@ namespace gtasa::menu
                 for (const modsettings::host::Item &it : ms.items)
                     changed += it.value != it.def.def ? 1 : 0;
                 Row r = modSubRow("Settings", kModsSettings, 0, std::to_string(ms.items.size()),
-                                  "This mod's own settings (" + std::to_string(ms.items.size()) + "), built from what the mod declares: switches, steppers, choices and keys. " +
-                                      (changed ? std::to_string(changed) + " differ from the defaults. " : "") + "Saved with the mod.");
+                                  tagged("This mod's own settings ({0}), built from what the mod declares: switches, steppers, choices and keys. Saved with the mod.", {std::to_string(ms.items.size())}) +
+                                      (changed ? " " + tagged("{0} differ from the defaults.", {std::to_string(changed)}) : ""));
                 if (changed)
-                    r.marks.push_back({std::to_string(changed) + " CHANGED", static_cast<int>(modmgr::view::Tone::Teal)});
+                    r.marks.push_back({tagged("{0} CHANGED", {std::to_string(changed)}), static_cast<int>(modmgr::view::Tone::Teal)});
                 rows.push_back(std::move(r));
             }
             for (const detail::Group &g : d.groups)
             {
                 Row r = modSubRow(detail::kindLabel(g.kind), kModsThings, static_cast<int>(g.kind), std::to_string(g.items.size()),
-                               std::string(detail::kindLabel(g.kind)) + " (" + std::to_string(g.items.size()) + "): " + namesOf(g, 30) + "\n\nOpen the list for what each one replaces and who wins it.");
+                               kindHead(g) + namesOf(g, 30) + "\n\n" + tagged("Open the list for what each one replaces and who wins it.", {}));
                 rows.push_back(std::move(r));
             }
             if (!d.conflicts.empty())
-                rows.push_back(modSubRow("Conflicts", kModsMyConflicts, 0, "wins " + std::to_string(d.wins) + " / loses " + std::to_string(d.loses),
+                rows.push_back(modSubRow("Conflicts", kModsMyConflicts, 0, tagged("wins {0} / loses {1}", {std::to_string(d.wins), std::to_string(d.loses)}),
                                       "Game files this mod shares with another enabled mod, and who wins each. The mod loaded last wins."));
             else
                 rows.push_back(info("Conflicts", "none", "No other enabled mod changes the same game files."));
-            size_t keyCount = 0;
-            for (const modkeys::KeyUse &k : modkeys::keyUses())
-                keyCount += k.mod == folder ? 1u : 0u;
-            if (keyCount)
-                rows.push_back(modSubRow("Keys it uses", kModsMyKeys, 0, std::to_string(keyCount), "The keys this mod's scripts react to (exact when seen in use, else found in the script's file)."));
+            if (modkeymap::keymapOn()) // [sa] Keys: what the mod's scripts ask for, with a way to change it (sa_modkeymap_page.h)
+            {
+                const modkeymap::page::Summary ks = modkeymap::page::keysSummary(folder);
+                if (ks.keys > 0 || !modkeys::modKeys(folder).empty())
+                {
+                    Row r = modSubRow("Keys", kModsMyKeys, 0, ks.text(),
+                                      tagged("The keys this mod's scripts ask for ({0}). Open it to choose another key, press one for the script, or reset. Your choice is kept when the mod is updated.", {ks.text()}));
+                    if (ks.changed)
+                        r.marks.push_back({tagged("{0} CHANGED", {std::to_string(ks.changed)}), static_cast<int>(modmgr::view::Tone::Teal)});
+                    if (ks.clashes)
+                        r.marks.push_back({tagged(ks.clashes == 1 ? "{0} CLASH" : "{0} CLASHES", {std::to_string(ks.clashes)}), static_cast<int>(modmgr::view::Tone::Red)});
+                    rows.push_back(std::move(r));
+                }
+                else
+                    rows.push_back(info("Keys", "none found", "No key found for this mod: its scripts have not asked for one yet, and its files do not name one. A key shows here once a script asks for it."));
+            }
+            else
+            {
+                size_t keyCount = 0;
+                for (const modkeys::KeyUse &k : modkeys::keyUses())
+                    keyCount += k.mod == folder ? 1u : 0u;
+                if (keyCount)
+                    rows.push_back(modSubRow("Keys it uses", kModsMyKeys, 0, std::to_string(keyCount), "The keys this mod's scripts react to (exact when seen in use, else found in the script's file)."));
+            }
             {
                 Row r;
                 r.kind = Row::Adjust;
@@ -931,40 +1025,43 @@ namespace gtasa::menu
                 r.help = "Left loads it earlier (wins less), Right later (wins more). Only matters where two mods change the same file.";
                 rows.push_back(std::move(r));
             }
-            if (!rep->wants.empty())
+            if (rep->hasScripts)
             {
-                const bool on = std::find(rep->allowed.begin(), rep->allowed.end(), rep->wants.front()) != rep->allowed.end();
+                const bool on = rep->scriptAccess;
                 Row r;
                 r.kind = Row::Toggle;
                 r.label = "Script access";
                 r.on = on;
-                r.value = on ? "allowed" : "asked";
+                r.value = on ? "on" : "off";
                 r.enter = r.left = r.right = [folder] { toggleScriptAccess(folder); };
-                r.help = "Big script packs need this. Changing it restarts the scripts.";
+                r.help = "On for every mod. Turn it off if you don't trust this mod's scripts: the ones that need it stop.";
                 rows.push_back(std::move(r));
             }
             rows.push_back(action("Rename...", [folder] { renameMod(folder); }, "",
-                                  "Changes the name shown in the menus. The folder \"" + folder + "\" keeps its name: load order, saves and scripts that name its path use it."));
+                                  tagged("Changes the name shown in the menus. The folder \"{0}\" keeps its name: load order, saves and scripts that name its path use it.", {folder})));
             rows.push_back(action("Edit author and description...", [folder] { editInfo(folder); }, "", "Name, author and description, saved to this mod's mod.ini. The original archive is not changed."));
             {
-                std::string cl;
-                for (modmgr::meta::Category k : c->cats.all())
-                    cl += (cl.empty() ? "" : ", ") + std::string(modmgr::meta::categoryLabel(k));
-                Row r = info("Category", "", "Main category: " + modmgr::view::categoryLine(*c) + (modmgr::view::alsoLine(*c).empty() ? "" : "\n" + modmgr::view::alsoLine(*c)) +
-                                                  "");
-                r.sub = modmgr::view::categoryLine(*c) + (modmgr::view::alsoLine(*c).empty() ? "" : "  (" + modmgr::view::alsoLine(*c) + ")");
+                // the first category is the main one (modmgr::view::categoryLine, alsoLine)
+                std::string main = tagged("{0}", {modmgr::view::categoryLine(*c)}), also;
+                for (core::modmeta::Category k : c->cats.all())
+                    if (k != c->cats.primary)
+                        also += (also.empty() ? "" : ", ") + tagged("{0}", {core::modmeta::categoryLabel(k)});
+                if (!also.empty())
+                    also = tagged("also touches: {0}", {also});
+                Row r = info("Category", "", tagged("Main category: {0}", {main}) + (also.empty() ? "" : "\n" + also));
+                r.sub = main + (also.empty() ? "" : "  (" + also + ")");
                 rows.push_back(std::move(r));
             }
             {
-                Row r = info("Folder", "", "The mod's folder in the mods folder: " + folder + "\n\nRename changes only the shown name.");
+                Row r = info("Folder", "", tagged("The mod's folder in the mods folder: {0}", {folder}) + "\n\n" + tagged("Rename changes only the shown name.", {}));
                 r.sub = folder;
                 rows.push_back(std::move(r));
             }
             for (const std::string &need : rep->missing)
-                rows.push_back(info("Needs a mod", need, "This mod needs the mod \"" + need + "\", which is not installed or is switched off."));
+                rows.push_back(info("Needs a mod", need, tagged("This mod needs the mod \"{0}\", which is not installed or is switched off.", {need})));
             if (!rep->updateUrl.empty())
             {
-                Row r = info("Update page", "", rep->updateUrl + "\n\nThe game downloads nothing.");
+                Row r = info("Update page", "", rep->updateUrl + "\n\n" + tagged("The game downloads nothing.", {}));
                 r.sub = rep->updateUrl;
                 rows.push_back(std::move(r));
             }
@@ -995,16 +1092,16 @@ namespace gtasa::menu
                     r.kind = Row::Info;
                     r.label = it.name;
                     r.longName = true;
-                    r.value = it.state == detail::State::Applied ? "" : it.state == detail::State::Loses ? "loses" : it.state == detail::State::Off ? "off" : "unused";
-                    r.sub = it.what + (it.replaces.empty() ? "" : "  -  " + it.replaces);
+                    r.value = it.state == detail::State::Applied ? "" : it.state == detail::State::Loses ? TR_NOOP("loses") : it.state == detail::State::Off ? TR_NOOP("off") : TR_NOOP("unused");
+                    r.sub = tagged("{0}", {it.what}) + (it.replaces.empty() ? "" : "  -  " + it.replaces);
                     if (!it.rivals.empty())
-                        r.marks.push_back({it.merged ? "MERGED" : it.wins ? "WINS" : "LOSES", it.merged ? 1 : it.wins ? 2 : 3});
+                        r.marks.push_back({it.merged ? TR_NOOP("MERGED") : it.wins ? TR_NOOP("WINS") : TR_NOOP("LOSES"), it.merged ? 1 : it.wins ? 2 : 3});
                     r.stripe = it.state == detail::State::Applied ? 2 : it.state == detail::State::Loses ? 3 : it.state == detail::State::Off ? -1 : 4;
-                    r.help = it.name + "\n" + detail::itemLineText(it) + "\nFiles: " + it.files + "\n" + detail::itemMoreText(it);
+                    r.help = it.name + "\n" + (it.what.empty() ? "" : tagged("{0}", {it.what}) + "\n") + tagged("Files: {0}", {it.files}) + "\n" + itemMore(it);
                     if (it.kind == detail::Kind::PcPlugin) // never "unused" as if something failed to match
-                        r.value = it.what.rfind("Windows code", 0) == 0 ? "PC only" : "script data", r.stripe = -1;
+                        r.value = it.what.rfind("Windows code", 0) == 0 ? TR_NOOP("PC only") : TR_NOOP("script data"), r.stripe = -1;
                     if (const std::string why = it.kind == detail::Kind::Cleo ? cleoStopReason(g_detailMod, it.name) : std::string(); !why.empty())
-                        r.value = "stopped", r.stripe = 4, r.help += "\nStopped: " + why;
+                        r.value = "stopped", r.stripe = 4, r.help += "\n" + tagged("Stopped: {0}", {why});
                     rows.push_back(std::move(r));
                 }
             }
@@ -1022,10 +1119,10 @@ namespace gtasa::menu
                 r.kind = Row::Info;
                 r.label = sa_util::leafName(cl.target);
                 r.longName = true;
-                r.value = cl.merged ? "merged" : cl.wins ? "wins" : "loses";
-                r.sub = (cl.merged ? "merged with " : cl.wins ? "wins over " : "loses to ") + others;
+                r.value = cl.merged ? TR_NOOP("merged") : cl.wins ? TR_NOOP("wins") : TR_NOOP("loses");
+                r.sub = cl.merged ? tagged("merged with {0}", {others}) : cl.wins ? tagged("wins over {0}", {others}) : tagged("loses to {0}", {others});
                 r.stripe = cl.merged ? 1 : cl.wins ? 2 : 3;
-                r.help = cl.target + "\n" + r.sub + (cl.note.empty() ? "" : "\n" + cl.note) + "\n\nThe mod loaded last wins. Change the order on the mod's page (Load order).";
+                r.help = cl.target + "\n" + r.sub + (cl.note.empty() ? "" : "\n" + cl.note) + "\n\n" + tagged("The mod loaded last wins. Change the order on the mod's page (Load order).", {});
                 rows.push_back(std::move(r));
             }
             if (rows.empty())
@@ -1033,6 +1130,11 @@ namespace gtasa::menu
         }
         void myKeysPage(std::vector<Row> &rows)
         {
+            if (modkeymap::keymapOn())
+            {
+                const modmgr::Card *c = cardOf(g_detailMod);
+                return modkeymap::page::keysRows(rows, g_detailMod, c ? c->readme : std::string(), kModsKey);
+            }
             for (const modkeys::KeyUse &k : modkeys::keyUses())
             {
                 if (k.mod != g_detailMod)
@@ -1042,8 +1144,9 @@ namespace gtasa::menu
                 r.label = platform::keyName(k.key);
                 r.value = k.exact ? "seen" : "found";
                 r.sub = k.file;
-                r.help = std::string(platform::keyName(k.key)) + " in " + k.file + "\n" + (k.exact ? "The mod's script asked for this key while it ran (or named it in Lua)." : "Found by reading the script's file (best effort): not yet seen in use.") +
-                         "\n\nThe Mod keys page of the Mods tab shows clashes with the game's own keys.";
+                r.help = tagged("{0} in {1}", {platform::keyName(k.key), k.file}) + "\n" +
+                         tagged(k.exact ? "The mod's script asked for this key while it ran (or named it in Lua)." : "Found by reading the script's file (best effort): not yet seen in use.", {}) +
+                         "\n\n" + tagged("The Mod keys page of the Mods tab shows clashes with the game's own keys.", {});
                 rows.push_back(std::move(r));
             }
             if (rows.empty())
@@ -1056,7 +1159,7 @@ namespace gtasa::menu
     void coopModRows(std::vector<Row> &rows)
     {
         const net::Status st = net::status();
-        const bool joinedOnly = st.running && st.joined && !st.hosting;
+        const bool joinedOnly = net::connected() && st.id > 0; // [sa fork] upstream's status: id 0 hosts
         for (int m = 0; m < coopmods::kModCount; ++m)
         {
             const int k = coopmods::key(m);
@@ -1104,7 +1207,7 @@ namespace gtasa::menu
                 r.value = on ? "on" : "off";
                 r.enter = r.left = r.right = [m, on] {
                     const std::string why = coopmods::flip(m, !on);
-                    trainer::showToast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::status().hosting ? " for everyone in the game" : "") : why);
+                    trainer::showToast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::connected() && net::status().id == 0 ? " for everyone in the game" : "") : why);
                 };
                 r.help = "Co-op mod. When you host, your switch counts for everyone in the game, friends already playing too; they need nothing installed.";
             }
@@ -1112,6 +1215,11 @@ namespace gtasa::menu
                 r.help += std::string("\n\nKey: ") + platform::keyName(k) + ".";
             rows.push_back(std::move(r));
         }
+    }
+    void openModKeys(const std::string &folder)
+    {
+        g_detailMod = folder;
+        trainer::openModsPage(kModsMyKeys);
     }
 
     void modsRows(int arg, std::vector<Row> &rows)
@@ -1139,6 +1247,20 @@ namespace gtasa::menu
             return profilePage(rows);
         if (pg == kModsSnapshots)
             return snapshotsPage(rows);
+        if (pg == kModsKey) // [sa] one key of a mod: arg >> 8 = index * 2 + (1: the Mod keys page lists every mod)
+        {
+            const int a = arg >> 8;
+            const modmgr::Card *c = (a & 1) ? nullptr : cardOf(g_detailMod);
+            return modkeymap::page::keyPageRows(rows, (a & 1) ? std::string() : g_detailMod, a >> 1, c ? c->readme : std::string(), [] { closeMenu(); });
+        }
+        if (pg == kModsKeys && modkeymap::keymapOn()) // [sa] the head of the Mod keys page (summary, the game's own keys, scan again), then every mod's keys
+        {
+            modkeys::keyRows(rows, kModsGameKeys, false);
+            std::vector<Row> list;
+            modkeymap::page::keysRows(list, std::string(), std::string(), kModsKey);
+            rows.insert(rows.end(), std::make_move_iterator(list.begin() + 1), std::make_move_iterator(list.end())); // its first row is the summary the head already has
+            return;
+        }
         if (pg == kModsKeys || pg == kModsGameKeys) // [sa] SA_MODKEYS
             return pg == kModsKeys ? modkeys::keyRows(rows, kModsGameKeys) : modkeys::gameKeyRows(rows);
         if (pg == kModsConflicts)
@@ -1151,12 +1273,12 @@ namespace gtasa::menu
                 for (const std::string &l : cf.losers)
                     losers += (losers.empty() ? "" : ", ") + l;
                 Row r = info(cf.target.c_str(), cf.merged ? "merged" : "",
-                             cf.winner + " wins over " + losers + (cf.note.empty() ? "" : "\n" + cf.note) +
-                                 "\n\nThe mod loaded last wins. Change the order on the Load order page.");
+                             tagged("{0} wins over {1}", {cf.winner, losers}) + (cf.note.empty() ? "" : "\n" + cf.note) +
+                                 "\n\n" + tagged("The mod loaded last wins. Change the order on the Load order page.", {}));
                 r.longName = true;
                 if (!cf.merged)
                 {
-                    r.sub = cf.winner + " wins";
+                    r.sub = tagged("{0} wins", {cf.winner});
                     r.wholeSub = true;
                 }
                 r.help = cf.target + "\n" + r.help;
@@ -1176,7 +1298,7 @@ namespace gtasa::menu
                 const std::string f = c.folder;
                 r.left = [f] { movePriority(f, -1); };
                 r.right = [f] { movePriority(f, +1); };
-                r.help = modHelp(c) + "\nLeft loads it earlier, Right later. Later wins on the same file.";
+                r.help = modHelp(c) + "\n" + tagged("Left loads it earlier, Right later. Later wins on the same file.", {});
                 rows.push_back(std::move(r));
             }
             if (g_c.cards.empty())
@@ -1189,35 +1311,33 @@ namespace gtasa::menu
             modmgr::setOpen(true);
         }, "", "The full-page Mod Bay with a picture, status badge and details for each mod."));
         rows.push_back(info("How to install", "zip > mods folder > Install all",
-                            "1. Get the mod as a .zip, .7z or .rar, or an unpacked folder.\n"
-                            "2. Put it in the mods folder: " + modmgr::inboxPath() + "\n"
-                            "3. Choose \"Install all (inbox)\".\n"
-                            "4. Restart if the game asks.\n"
-                            "5. If the mod WANTS script access, " + ui::prompts::keyOrWord(ui::prompts::device(), "open the Mod Bay (" + ui::prompts::modsKeyName() + "), select it and press A", "open the Mod Bay from the Mods tab, select it and tap Allow script access",
-                                                                                         "open the Mod Bay from the Mods tab, select it, press R3 and choose Allow script access") + ".\n\n"
-                            "PC plug-ins (.asi / .dll) are Windows code: they cannot run on this PS2 version and are skipped."));
+                            tagged("1. Get the mod as a .zip, .7z or .rar, or an unpacked folder.", {}) + "\n" +
+                                tagged("2. Put it in the mods folder: {0}", {modmgr::inboxPath()}) + "\n" +
+                                tagged("3. Choose \"Install all (inbox)\".", {}) + "\n" +
+                                tagged("4. Restart if the game asks.", {}) + "\n" +
+                                "\n" + tagged("PC plug-ins (.asi / .dll) are Windows code: they cannot run on this PS2 version and are skipped.", {})));
         size_t on = 0;
         for (const modmgr::Card &c : g_c.cards)
             on += c.enabled ? 1u : 0u;
-        rows.push_back(info("Installed mods", std::to_string(on) + " on",
-                            std::to_string(g_c.cards.size()) + " mods installed, " + std::to_string(on) + " on.\n\nOne folder is one mod. Some changes apply at the next start."));
-        coopModRows(rows); // [sa] the co-op mods' switches (moved here from Play online)
+        rows.push_back(info("Installed mods", ui::gametext::tagged("{0} on", {std::to_string(on)}),
+                            tagged("{0} mods installed, {1} on.", {std::to_string(g_c.cards.size()), std::to_string(on)}) + "\n\n" + tagged("One folder is one mod. Some changes apply at the next start.", {})));
+        coopModRows(rows); // [sa fork] the co-op mods' switches (moved here from Play online)
         if (modmgr::available())
             rows.push_back(profileHomeRow());
         rows.push_back(action("Rescan the mods folder", [] {
             if (Disc *m = mods::current())
             {
                 const std::string r = m->reload();
-                trainer::showToast(r.rfind("ok", 0) == 0 ? "Rescanned the mods folder (" + r.substr(std::min<size_t>(3, r.size())) + ")" : r);
+                trainer::showToast(r.rfind("ok", 0) == 0 ? ui::gametext::tagged("Rescanned the mods folder ({0})", {r.substr(std::min<size_t>(3, r.size()))}) : r);
                 refresh(true);
             }
         }, "", "Rescans the mods folder. New, removed and changed mods are picked up without a restart."));
         rows.push_back(action("Install all (inbox)", [] {
             if (modmgr::inboxItems().empty())
-                trainer::showToast("Nothing waiting. Put the mod (.zip .7z .rar) in " + modmgr::inboxPath() + " first.");
+                trainer::showToast(ui::gametext::tagged("Nothing waiting. Put the mod (.zip .7z .rar) in {0} first.", {modmgr::inboxPath()}));
             else
                 modmgr::installInbox(true);
-        }, std::to_string(modmgr::inboxItems().size()) + " waiting", "Installs the .zip, .7z or .rar files you put in the mods folder."));
+        }, ui::gametext::tagged("{0} waiting", {std::to_string(modmgr::inboxItems().size())}), "Installs the .zip, .7z or .rar files you put in the mods folder."));
 #if defined(__ANDROID__) // [android] UNTESTED: a folder the file manager / browser downloads reach (Storage Access Framework)
         rows.push_back(action("Choose mods folder...", [] { platform::requestExternalModsFolder(); }, "",
                               "Copies the mods in a folder you pick. The originals stay."));
@@ -1273,7 +1393,7 @@ namespace gtasa::menu
             const modmgr::Card &c = g_c.cards[static_cast<size_t>(e.card)];
             Row r;
             r.kind = Row::Toggle;
-            r.label = c.name;
+            r.label = e.pack >= 0 ? modmgr::group::packPartName(c, g_c.packs[static_cast<size_t>(e.pack)]) : c.name;
             r.indent = e.pack >= 0 ? 1 : 0; // a part of an open pack stands under its group row
             r.longName = true;
             r.page = kModsDetail; // Enter / a tap on the row / the chevron open the mod's page, the switch and Left / Right flip it
@@ -1294,8 +1414,8 @@ namespace gtasa::menu
                     }
                 r.sub = rowLine(c, detailOf(c.folder));
                 for (const modmgr::view::Mark &m : modmgr::view::marks(c, g_c.stats, rep))
-                    r.marks.push_back({m.text, static_cast<int>(m.tone)});
-                r.stripe = static_cast<int>(modmgr::view::stateTone(c, g_c.stats));
+                    r.marks.push_back({markInMenu(m.text), static_cast<int>(m.tone)});
+                r.stripe = static_cast<int>(modmgr::view::stateTone(c));
             }
             r.on = c.enabled;
             const std::string f = c.folder;
@@ -1319,8 +1439,9 @@ namespace gtasa::menu
         size_t running = 0;
         for (const cleo::MenuItem &it : g_c.scripts)
             running += it.running ? 1u : 0u;
-        rows.push_back(info("Scripts", std::to_string(g_c.running.size()) + " running",
-                            std::to_string(g_c.scripts.size()) + " scripts on request, " + std::to_string(g_c.running.size()) + " running.\n\n.csi scripts start only when you switch them on."));
+        const std::string active = std::to_string(g_c.running.size());
+        rows.push_back(info("Scripts", tagged("{0} running", {active}),
+                            tagged("{0} scripts on request, {1} running.", {std::to_string(g_c.scripts.size()), active}) + "\n\n" + tagged("Scripts of type .csi start only when you switch them on.", {})));
         rows.push_back(action("Reload all scripts", [] {
             cleo::requestReload();
             refresh(true);
@@ -1350,7 +1471,8 @@ namespace gtasa::menu
                     cleo::requestStart(mod, rel);
                 g_c.at = std::chrono::steady_clock::time_point{}; // refresh at the next frame
             };
-            r.help = it.title + "\n" + std::string(on ? "Running" : "Stopped") + "\nMod: " + mod + "\nFile: " + rel + "\n\nSwitch it " + (on ? "off to stop it." : "on to start it.");
+            r.help = it.title + "\n" + tagged(on ? "Running" : "Stopped", {}) + "\n" + tagged("Mod: {0}", {mod}) + "\n" + tagged("File: {0}", {rel}) + "\n\n" +
+                     tagged(on ? "Switch it off to stop it." : "Switch it on to start it.", {});
             listed.push_back(lower(mod + "/" + rel));
             rows.push_back(std::move(r));
         }
@@ -1371,7 +1493,8 @@ namespace gtasa::menu
                 cleo::requestStop(mod, rel);
                 g_c.at = std::chrono::steady_clock::time_point{};
             };
-            r.help = who + "\nRunning (started with the game)\nMod: " + mod + "\nFile: " + rel + "\n\nSwitch it off to stop it. Reload all scripts starts it again.";
+            r.help = who + "\n" + tagged("Running (started with the game)", {}) + "\n" + tagged("Mod: {0}", {mod}) + "\n" + tagged("File: {0}", {rel}) + "\n\n" +
+                     tagged("Switch it off to stop it. Reload all scripts starts it again.", {});
             rows.push_back(std::move(r));
         }
         if (g_c.scripts.empty() && g_c.running.empty())

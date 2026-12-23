@@ -9,7 +9,7 @@ command zips the newest of them for you. Nothing is ever uploaded: you attach th
 From the launcher: **Logs > Make a report** (or "Make a report" when the launcher asks after a game that stopped
 unexpectedly). It runs `tools/report.py`, which makes one zip with everything below and more: the game's newest three
 run logs (their header has the settings that differ from the defaults, the environment, the plugins and the mods), the
-newest crash / freeze report or F9 capture with its frames, `sa.ini` and `launcher.ini`, the game's output as the
+newest crash / freeze report or bug capture with its frames, `sa.ini` and `launcher.ini`, the game's output as the
 launcher started it (`run/launcher_game.log`: its first 60 and last 200 lines, a run of the same kind of line - the
 `[sceDmaSend]` debug lines - counted instead of kept), the build's logs, the launcher's newest five task logs
 (`logs/launcher/`: everything a build, the Android setup, a pack or an install printed, how it ended; device serials and ids
@@ -31,7 +31,7 @@ screen) - not when you quit it, nor when its shutdown only outlasted the 3-secon
 `tools/bugreport.py`
 
 makes `reports/bugreport-<time>.zip` next to `sa.ini` (the build folder) from the newest crash / freeze report or bug
-capture (F9), the run log it belongs to and the one before it, `sa.ini`, the newest camera trace (if you made one, see
+capture (Ctrl+Shift+F9 on a new install), the run log it belongs to and the one before it, `sa.ini`, the newest camera trace (if you made one, see
 "Camera trace" below), and a list of your mods' files. Attach that zip
 and say what you did just before. Options: `--report crash-20261122-101500` (another folder), `--dir FOLDER` (where
 `sa.ini` is, when it is not the build folder), `--dry-run` (list what would go in), `--max-mb` (default 100).
@@ -40,21 +40,34 @@ The zip is scrubbed: your home folder becomes `~`, your user name `<user>`, the 
 `sa.ini` loses its `iso=` line. It never holds the disc image, the executable, the memory card (saves), the cache, or the
 contents of mod files (only their names, sizes and SHA-256). Above the size limit the frames go first, then the start of
 the log. `MANIFEST.txt` in the zip lists what went in and what was left out.
+On a phone the launcher's report also has `logs/phone-build/` (the log and the state of a game pack made on it, while they are there),
+`device/pack.json` (which pack is installed) and `touch_controls.json`. A bug capture's `state.txt` has a line each for the achievements
+(whether someone is signed in, never who), the second screen and the touch controls.
 
-Saw something wrong without a crash (a flicker, a missing model)? Press **F9** first (`docs/CONTROLS.md` "Bug capture"),
+Saw something wrong without a crash (a flicker, a missing model)? Press **Ctrl+Shift+F9** first (F9 in the old Plain F-keys mode, or F5 > Tools > Capture now; `docs/CONTROLS.md` "Bug capture"),
 then run the command: it takes the capture when it is the newest folder.
-The F9 `state.txt` also carries a **present timeline** block (the last 600 presents and the last 120 rows: when the display
+The bug capture's `state.txt` also carries a **present timeline** block (the last 600 presents and the last 120 rows: when the display
 really showed each frame, in refreshes, whether a game frame repeated, GPU time); it is what shows judder that the captured
 frames themselves do not (`PS2X_PRESENT_LOG=0` turns it off; the `presents` control command prints it live).
 
-On a phone or tablet, where there is no F9 and no Python, use the **Debug button** instead (`docs/DEBUGGING.md`): the same capture plus
+On a phone or tablet, where there is no keyboard and no Python, use the **Debug button** instead (`docs/DEBUGGING.md`): the same capture plus
 the log and the device report, scrubbed and zipped by the game, shared with the system's share sheet.
+
+## When setup stops before there is a launcher
+
+`start-windows.bat` and `./start.sh` (and `Start setup.command`, which runs it) build the launcher first. When that stops,
+they print the first error of the build log (not only its last lines), say where the full log is, and write
+`setup-report.txt` next to them: the step, exit code, the computer's names, the checks (`doctor.py`), and the first
+error and last 60 lines of the log. Your user name and home folder are taken out (the same scrubbing as the zips above).
+Nothing is sent: attach that one file to an [issue](https://github.com/batinium/gta-sa-ps2-recompiled/issues/new/choose).
+`python3 tools/setup_report.py --step "what you were doing"` makes it by hand. Before the first build the scripts say that
+the first start downloads and builds (about 1 GB on Windows, 3 GB of free space, several minutes).
 
 ## The Report a problem page (every platform)
 
 The launcher's **Report a problem** page (a tab on a phone, Logs > Report a problem... on a computer, the failure screen's
 "Report this problem") lets you choose what goes into the zip: game logs, task logs, the crash report, device info, settings,
-the mods' names, up to six screenshots (F8), one recording (F12; large ones are better shared by themselves), your saves
+the mods' names, up to six screenshots, one recording (large ones are better shared by themselves), your saves
 (off) and your own words ("What happened?", saved as `notes.txt`). **Make the report** makes it on this device: a computer
 runs `tools/report.py` with `--no-logs --no-task-logs --no-crash --no-device --no-settings --no-mods --screenshot FILE
 --recording FILE --notes FILE` (all optional; no flag is the report as before), a phone makes it in C++ with the same
@@ -69,7 +82,7 @@ Next to `sa.ini` (on Android: the app's files folder):
 |---|---|---|
 | `logs/game-<YYYYmmdd-HHMMSS>.log` | the run log: everything the game printed, with seconds since the start | newest 5, 8 MB each, 64 MB in all |
 | `crashes/crash-<YYYYmmdd-HHMMSS>/` | a crash, freeze or guest-fault report | newest 5 |
-| `captures/<YYYYmmdd-HHMMSS>/` | F9 bug captures | newest 10; crashes + captures at most 100 MB, the oldest go first |
+| `captures/<YYYYmmdd-HHMMSS>/` | bug captures (Ctrl+Shift+F9) | newest 10; crashes + captures at most 100 MB, the oldest go first |
 
 Old folders are removed when the game starts (the log says which). `SA_REPORTS_DIR` puts `logs/` and `crashes/`
 elsewhere, `SA_BUGSHOT_DIR` the captures.
@@ -90,16 +103,19 @@ To stay small and never slow the game down:
   (`SA_RUNLOG_RATE=<n>` another limit, `0` none);
 - at 8 MB a log keeps its first 7 MB and a rolling last 1 MB, with a line saying how many lines were left out between.
 
-`SA_RUNLOG=0` turns the run log off (the terminal or the launcher's log still get everything). Windows: not yet (the
-launcher's `launcher_game.log` has the output).
+`SA_RUNLOG=0` turns the run log off (the terminal or the launcher's log still get everything).
 
 ### Crash and freeze reports
+
+GTA Stories writes a smaller one (`src/debug/crash_folder.h`): `crash.txt` with the reason, the log's end and the host stack, or
+`freeze.txt` with the guest's threads after 20 s without a game frame. The rest of this page is San Andreas'.
 
 A folder in `crashes/` is written when:
 
 - the game crashes (SIGSEGV, SIGBUS, SIGILL, SIGFPE, abort, an uncaught C++ exception): `crash.txt` has the signal,
   the host stack, the guest's last PC / RA, the last guest fault the runtime reported and the plugin table. The folder
-  name ends in `_signal`;
+  name ends in `_signal` (Windows: `_exception`, with `crash.txt` (the exception, the host stack, the guest's last PC / RA and the log's
+  head) and `log.txt`, the last 500 lines);
 - the runtime reports a guest fault: a branch to an address with no code (`[guest-branch:missing-target]`: registers,
   the last calls and the stack slots are in that line), or the game's main thread ending (`[ee] thread 1 -> dormant`);
 - the game thread makes no new game frame for 8 seconds outside a loading screen (System > Advanced > Reports > Freeze report after:
@@ -123,6 +139,9 @@ log after a crash, `diag.crash_prompt=0`, `SA_CRASH_PROMPT=0`. Test runs: `SA_CR
 
 The next start says `the last run ended abnormally: <folder>` in the log and as a popup, and offers safe mode (below).
 A run that was killed or lost power is reported the same way, without a folder.
+
+For three days after a crash or freeze every start also repeats its main lines in the log (`[diag] earlier crash, not this run: ...`, then
+`[diag] earlier: ...`), so a report made after starting the game again still says what happened. `SA_LAST_CRASH=0` turns that off.
 
 ## The plugin health table
 
@@ -164,7 +183,7 @@ starting the game):
 | limits | 64 MB heap, raised pools | `SA_LIMITS=0` (PS2 pools), `SA_RAM_MB=32` (PS2 heap); saves made with raised pools need the same setting |
 | all mods | the mods folder | `SA_MODS=0`, or switch single mods off in the Mod Manager (F5 > Mods) |
 
-A picture that flickers for single frames (an F9 capture shows one frame that differs from both neighbours) can be a
+A picture that flickers for single frames (a bug capture shows one frame that differs from both neighbours) can be a
 render target the renderer threw away because a texture upload landed in its video memory. `PS2X_HW_LOG_DROPS=1` lists
 each such upload in the run log (`upload ... drops rt fbp=...`). Example: the shiny floors of interiors (CJ's house,
 the mansion halls) are laid over a reflection drawn into a 512x256 buffer; an 8x3 upload just below it used to drop that
@@ -176,7 +195,7 @@ For a camera that shakes or jumps now and then: start the game with `SA_CAMTRACE
 frame then adds a line to `captures/camtrace-<YYYYmmdd-HHMMSS>.csv` (`SA_CAMTRACE_FILE`: another file): the frame time
 (step), the camera's position and direction as drawn, the active camera mode, whether the mouse turned the camera, the
 camera's own angles and points, the player's position and speed, and the render list's size. About 1.2 MB a minute at
-60 fps; nothing is written (or hooked) without the variable. Press F9 right after the shake: `tools/bugreport.py` puts the
+60 fps; nothing is written (or hooked) without the variable. Take a bug capture (Ctrl+Shift+F9) right after the shake: `tools/bugreport.py` puts the
 newest trace into the zip.
 
 ```
@@ -196,9 +215,9 @@ lights, population changes and vehicle features, all through their own switches 
 
 - hold **Shift** while the game starts (macOS, Windows; not in hidden test runs), or
 - `SA_SAFE=1` (`SA_SAFE=0`: never, even when asked for below), or
-- F10 > Next start in safe mode (`report safenext 1`): for one start only.
+- Report page (F5 > Tools > Report a problem) > Next start in safe mode (`report safenext 1`): for one start only.
 
-The log, the F10 page and a popup say that safe mode is on and why.
+The log, the report page and a popup say that safe mode is on and why.
 
 ## For test runs
 
@@ -211,7 +230,7 @@ game thread sleeps while the window goes on: the freeze report, the `game thread
 `physguard nan` (the player's car gets a speed that is not a number: with `SA_PHYS_GUARD=0` the game thread hangs in the
 collision code, the case the freeze report must catch; with the guard on the car is put back and the game goes on).
 `SA_CRASH_STATE=0`: the crash handler does not wait for `state.txt` and frames.
-`tools/tests/bugreport_test.py` tests the scrubber and the zip's contents and limits.
+`tests/tools/test_bugreport.py` tests the scrubber and the zip's contents and limits.
 
 ### The boot movies
 

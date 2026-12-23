@@ -14,7 +14,7 @@ if exist "%~dp0python\python.exe" set "PY="%~dp0python\python.exe""
 if not defined PY python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python"
 if not defined PY py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=py -3"
 if not defined PY goto nopython
-%PY% -I tools\recomplauncher.py %*
+%PY% -I -X utf8 tools\recomplauncher.py %*
 exit /b %errorlevel%
 :nopython
 call "%~dp0tools\get_python.cmd" || exit /b 1

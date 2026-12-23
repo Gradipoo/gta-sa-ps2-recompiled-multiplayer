@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -44,11 +45,14 @@ namespace screens
         Folder,
         Mods,     // the mods page (mods.cpp): a page of its own under the title bar, not a side panel
         Mobile,   // phones: the Android app and game pack (tools/phone.py, tools/android.py), iOS' status
+        Achievements, // RetroAchievements: the switch, the sign-in and the player's list (achievements_page.cpp)
         Offline,  // Manual setup: the downloads an antivirus or proxy can block, done by hand (offline_page.cpp)
         Media,    // what F8 / F12 / F9 saved: screenshots, videos, bug captures (media_page.cpp)
         Report,   // Report a problem: what to include, make the zip, share it (report.cpp)
         GameLanguage, // the game's text language (sa.ini game.language), a side panel opened from the button beside Play
         GameKeys,     // the keys that work in the game (F2 settings, F5 trainer ...), a side panel opened from the button beside Play
+        GameSettings, // the open title's own settings, read from its program (game_settings.cpp; core/game.h settingsDump)
+        Multiplayer,  // host or join a game (multiplayer.cpp), a side panel opened from the button beside Play
     };
 
     // The game's text languages by their sa.ini value (1..5), in their own names: the disc's five tables. 0 (Auto) has no
@@ -70,23 +74,26 @@ namespace screens
     // because it is a step's drill-down, not a destination
     inline bool fullPage(Sheet s)
     {
-        return s == Sheet::Saves || s == Sheet::Settings || s == Sheet::Language || s == Sheet::Logs || s == Sheet::Mobile || s == Sheet::Report || s == Sheet::Media || s == Sheet::Offline;
+        return s == Sheet::Saves || s == Sheet::Settings || s == Sheet::Language || s == Sheet::Logs || s == Sheet::Mobile || s == Sheet::Report || s == Sheet::Media || s == Sheet::Offline || s == Sheet::Achievements || s == Sheet::GameSettings;
     }
 
     enum class Dialog
     {
         None,
         Restore,
+        DeleteSave, // a quick save or autosave
+        CleanBuild, // "Delete build files" (model/build_clean.h)
         Quit,
         CancelTask,
         BuildDir,
         Report,  // a report was made: what is in it, export / share it
         Crashed, // the game stopped unexpectedly: make a report?
-        Archive, // a phone: a .rar / .7z was added, which may not unpack here
+        ShrinkDisc, // once after the first setup: make the disc image smaller?
+        MakeAgain, // Play, but the build or pack was made before a fix: make it once more?
     };
 
     // input layers (ui::beginLayer)
-    constexpr int kLayerSheet = 2, kLayerDialog = 3;
+    constexpr int kLayerSheet = 2, kLayerDialog = 3, kLayerPicker = 4;
 
     enum Step
     {
@@ -127,7 +134,11 @@ namespace screens
         Dialog dialog = Dialog::None, dialogShown = Dialog::None;
         float dialogT = 0;
 
-        std::string restoreName, ripDrive, archiveNames;
+        std::optional<launcher::netplay::Start> playNet; // what Dialog::MakeAgain's "Play anyway" starts (empty: plain Play)
+        bool shrinkChecked = false; // this stay on Home or Setup: whether Dialog::ShrinkDisc is due was looked up
+        bool shrinkWanted = false;  // its yes, until the quiet lists Home reads are done
+        std::string restoreName, ripDrive;
+        std::string deleteSave; // the quick save the delete dialog is about: its file
         std::string exportSave; // the Saves page's row whose export formats are showing ("" none)
         bool showDrives = false;
         bool showLog = false;
@@ -198,7 +209,7 @@ namespace screens
     bool takesOver(const launcher::Task &t); // a task that takes the window (Task mode)
     std::string duration(double seconds);
     std::string gigabytes(double bytes);
-    std::string buildSummary(const App &app); // "Standard · built 2 days ago"
+    std::string buildSummary(const App &app); // "Built 2 days ago"
     bool sheetAvailable(Sheet sheet); // the caps (model/caps.h) leave some sheets out
     bool canPlay(const App &app);
     bool reduceMotion(const App &app); // the launcher's setting (off until set)
@@ -213,16 +224,19 @@ namespace screens
     void chooseModFolder();
     void installMod(const std::filesystem::path &path);
     void installMods(const std::vector<std::filesystem::path> &paths); // files dropped on the Mods page: one command
-    void play(App &app);
+    void play(App &app, const launcher::netplay::Start *net = nullptr, int slot = 0); // net: the Multiplayer panel's start; slot: straight into that save
     // a page of the project's docs/ on its public repository, in the browser (kit.cpp)
     void openHelp(const char *page);
     void pollPhoneBuild();                   // a pack built on the phone is imported when it is done (setup.cpp)
+    void makeAgain(App &app);                // a build (a pack, on a phone) once more, from Dialog::MakeAgain (setup.cpp)
     void choosePack();                       // the file dialog for a .sapack (setup.cpp); a scripted pick under SA_LAUNCHER_PICK_PACK
     void applyPackDemo(App &app);            // --demo pack:none|ok|old|bad: the status and a verified disc, no files read
     ui::Status packStatus(const App &app);   // the pack step's badge: Good / Warning (old) / Failed / Missing
+    std::string shrinkText(const App &app);  // what "Make the disc image smaller" does, with this disc's sizes (sheets.cpp)
     void openSheet(Sheet sheet);
     void openDialog(Dialog dialog);
     void openSetup(int step);
+    std::string phoneBuildLine(bool packReady); // the home card's line while a pack is built on the phone, "" otherwise
     void toast(const std::string &text, Color color = 0);
 
     // ---- layout helpers --------------------------------------------------------------------------------------------
@@ -248,12 +262,15 @@ namespace screens
     // a translucent card over the backdrop that lifts when hovered (Home's cards, the gallery tile); the lifted box.
     // fill / fillLow: the surface's opacity at the top and the bottom
     Rect glassPanel(Rect r, float hover, float fill, float fillLow);
+    // a switch with its label, and a line under it; `label` and `detail` are already translated. True: it was changed
+    bool optionRow(Rect r, float &y, const char *id, std::string_view label, bool &value, std::string_view detail = std::string_view());
     // a folder from the system's dialog, then `then` with it (between frames: shell.pending)
     void pickFolder(const std::string &title, const std::filesystem::path &start, std::function<void(const std::filesystem::path &)> then);
 
     // ---- the parts (each in its own file) --------------------------------------------------------------------------
     void drawBackdrop(Rect r, float hero, bool alive = false); // hero: 0..1, the scene of Home; alive: it moves
     float drawTitleBar(Rect r);              // returns its height
+    float drawTitleSwitch(float x, float y, float w); // the titles' tabs on a phone's Home, which has no title bar: how wide they are (0: one title)
     void drawTabStrip(Rect window);          // touch-first: the thumb's tabs along the bottom (titlebar.cpp)
     Rect frameLayout(Rect window);           // the title bar or the tab strip's room, the safe area; the content rect
     void drawSetup(Rect r);
@@ -261,7 +278,8 @@ namespace screens
     void stopGameButton(App &app, Rect indicator); // "Stop game" beside the playing indicator (home.cpp)
     void sunLogo(float cx, float cy, float r);     // the title bar's mark: a low sun behind a ridge (titlebar.cpp)
     void drawTask(Rect r);
-    void showModsSection(const std::string &which); // --screen mods:cleo|conflicts|inbox|log
+    void showModsSection(const std::string &which); // --screen mods:cleo|conflicts|inbox|packs|log
+    bool modsShowsPacks();                          // the Mods page is on its Mod packs section (a drop chooses the pack file)
     void drawModsPage(Rect r);               // the Mods page (mods.cpp)
     void drawSheets(Rect window);
     void drawDialogs(Rect window);
@@ -279,13 +297,31 @@ namespace screens
     // Home should point at it on a computer (the last run or task ended badly)
     float drawReportBody(App &app, Rect r);
     float drawMediaBody(App &app, Rect r); // the Media page (media_page.cpp)
+    // The Game settings page (game_settings.cpp): its body; one of its groups by name (--screen gamesettings:world)
+    float drawGameSettings(App &app, Rect r);
+    void showGameSettingsGroup(const std::string &name);
     // buttons of the given widths laid in rows that wrap at w (media_page.cpp); returns the height, `out` gets each rectangle
     float flowRects(const std::vector<float> &widths, float x, float y, float w, float lineH, std::vector<Rect> *out);
+    // the Multiplayer panel (multiplayer.cpp): its content in the room down to view's bottom (it scrolls by itself, over a footer with the
+    // page's button), what it reads when it opens, Escape (true: one step back inside it), its --screen states
+    void drawMultiplayerBody(App &app, Rect r, Rect view);
+    bool multiplayerBack();
+    void multiplayerOpened(App &app);
+    void multiplayerDemo(App &app, const std::string &which);
     float drawOfflineBody(App &app, Rect r); // the Manual setup page (offline_page.cpp)
+    // The Achievements page (achievements_page.cpp): the body; the call every frame that wipes the password once the page is left; the
+    // demo states (--screen sheet:achievements[-demo]); Home's one quiet line (the height it took, 0: none); Settings' switch and link
+    float drawAchievementsBody(App &app, Rect r);
+    void achievementsLeft();
+    void achievementsDemo(const std::string &which);
+    float achievementsHomeLine(Rect r);
+    void drawAchievementsSettings(App &app, Rect r, float &y);
+    void drawLookSettings(App &app, Rect r, float &y); // Settings > Look (every platform; graphics_page.cpp)
     // Settings > Graphics and Setup's optional DLSS row (graphics_page.cpp; Windows only, nothing elsewhere): draw at y, move y
     void drawGraphicsSettings(App &app, Rect r, float &y);
     void drawMacGraphicsSettings(App &app, Rect r, float &y); // [sa] M1: macOS: MetalFX upscaler and frame generation
-    void drawDlssSetupRow(App &app, Rect r, float &y);
+    void drawRendererChoice(App &app, Rect r, float &y, bool setup); // Direct3D 11 / Vulkan: Setup's build step and Settings
+    void drawDlssSetupRow(App &app, Rect r, float &y);              // the Renderer choice, then DLSS (not with an RTX-less PC)
     void offlineOpen(App &app, const std::string &entry = std::string()); // the page, at that entry ("": the top)
     void offlineDemo(const std::string &which); // --screen sheet:offline[-missing|-some|-blocked] (screenshots, tests)
     // Home's gallery tile (media_page.cpp): the newest pictures crossfading, a click opens the Media page. `still`: no fade

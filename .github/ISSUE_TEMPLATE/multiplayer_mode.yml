@@ -1,0 +1,51 @@
+name: Suggest or submit a multiplayer mode
+description: A new game for two to eight players. An idea, or a finished folder as a zip
+title: "[Mode] "
+labels: ["multiplayer mode"]
+body:
+  - type: markdown
+    attributes:
+      value: "How to make one: [Make a multiplayer mode](https://github.com/batinium/gta-sa-ps2-recompiled/blob/main/docs/MULTIPLAYER_MODES.md). You do not need git."
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it
+      options: ["An idea, no script yet", "A finished mode (zip below)", "A mode I need help with"]
+    validations:
+      required: true
+  - type: textarea
+    id: rules
+    attributes:
+      label: How to play
+      description: "Two or three sentences. What do you do, when do you get a point, when is it over? How many players?"
+    validations:
+      required: true
+  - type: textarea
+    id: zip
+    attributes:
+      label: The folder as a zip
+      description: "Drag it here. Only mod.ini, scripts and README.md: no models, pictures, sounds or anything from the game."
+  - type: input
+    id: name
+    attributes:
+      label: The name that should stand on it
+      placeholder: "Ana"
+  - type: textarea
+    id: tried
+    attributes:
+      label: How you tried it
+      description: "With friends, two games on one computer, tools/mode_check.py, or not yet. All are fine."
+  - type: checkboxes
+    id: agree
+    attributes:
+      label: If you send a script
+      options:
+        - label: It is my own work, or its licence allows this and I say below whose it is.
+        - label: It may be shipped with the game under the GPL 3.0 or later, and changed. My name stays on it.
+  - type: checkboxes
+    id: must
+    attributes:
+      label: Before you send
+      options:
+        - label: I attach no disc image, game files or anything built from them.
+          required: true

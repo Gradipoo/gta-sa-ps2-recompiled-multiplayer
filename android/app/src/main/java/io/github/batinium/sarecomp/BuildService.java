@@ -47,11 +47,16 @@ public class BuildService extends Service {
     private static final String CHANNEL = "build";
     private static final int ID = 1, DONE_ID = 2;
     private static final String EXTRA_DISC = "disc", EXTRA_TITLE = "title", EXTRA_DONE = "done", EXTRA_FAILED = "failed";
-    private static final String EXTRA_STOP = "stop", EXTRA_SOURCE = "source"; // source: another server, debug builds only
+    private static final String EXTRA_STOP = "stop", EXTRA_HOLD = "hold", EXTRA_SOURCE = "source"; // source: another server, debug builds only
     // the notification's second line, in the launcher's language: while paused for heat, and the stage names in the order
     // of launcher/model/phone_build.h stageIndex (build tools, disc, translate, compile, pack)
-    private static final String EXTRA_PAUSED = "paused", EXTRA_STAGES = "stages";
-    private static final int REQUEST_FIXED = 4; // disc, title, done, failed; paused and the stages follow
+    private static final String EXTRA_PAUSED = "paused", EXTRA_LIMIT = "limit", EXTRA_HELD = "held", EXTRA_STAGES = "stages";
+    private static final String EXTRA_FOLDER = "folder"; // the build's folder in the app's files (launcher/model/phone_build.h)
+    // what a request holds, in order; the stage names follow
+    private static final String[] REQUEST = {EXTRA_DISC, EXTRA_TITLE, EXTRA_DONE, EXTRA_FAILED, EXTRA_PAUSED, EXTRA_LIMIT, EXTRA_HELD, EXTRA_FOLDER};
+    // the wake lock is held a few minutes at a time and renewed from the 5 s tick: a build of hours keeps the phone awake,
+    // and a lock nobody renews (this process gone wrong) lets go by itself
+    private static final long AWAKE_MS = 10 * 60 * 1000L;
 
     private static native boolean nativeRun(String root, String kit, String programs, String source, int disc);
 
@@ -60,6 +65,10 @@ public class BuildService extends Service {
     private boolean started;
     private String title = "";
     private String pausedText = "";
+    private String limitText = "";
+    private String heldText = "";
+    private boolean held; // the programs were stopped for the player's Pause
+    private File buildRoot;
     private String[] stageNames = new String[0];
 
     static boolean running(Context c) {
@@ -72,24 +81,26 @@ public class BuildService extends Service {
         return false;
     }
 
-    /** request: disc, notification title, done text, failed text */
+    /** request: REQUEST's texts, then the stage names */
     static void start(Activity a, String[] request) {
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 0x5A11);
         Intent i = new Intent(a, BuildService.class);
-        String[] names = {EXTRA_DISC, EXTRA_TITLE, EXTRA_DONE, EXTRA_FAILED};
-        for (int k = 0; k < names.length && k < request.length; k++)
-            i.putExtra(names[k], request[k]);
-        if (request.length > REQUEST_FIXED)
-            i.putExtra(EXTRA_PAUSED, request[REQUEST_FIXED]);
-        if (request.length > REQUEST_FIXED + 1)
-            i.putExtra(EXTRA_STAGES, java.util.Arrays.copyOfRange(request, REQUEST_FIXED + 1, request.length));
+        for (int k = 0; k < REQUEST.length && k < request.length; k++)
+            i.putExtra(REQUEST[k], request[k]);
+        if (request.length > REQUEST.length)
+            i.putExtra(EXTRA_STAGES, java.util.Arrays.copyOfRange(request, REQUEST.length, request.length));
         a.startForegroundService(i);
     }
 
     static void stop(Context c) {
         if (running(c))
             c.startService(new Intent(c, BuildService.class).putExtra(EXTRA_STOP, true));
+    }
+
+    static void hold(Context c) {
+        if (running(c))
+            c.startService(new Intent(c, BuildService.class).putExtra(EXTRA_HOLD, true));
     }
 
     @Override
@@ -100,7 +111,16 @@ public class BuildService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || intent.getBooleanExtra(EXTRA_STOP, false)) {
-            end(); // the compilers are this process's children: its group goes with it
+            end(); // the compilers are this process's children and go with it
+            return START_NOT_STICKY;
+        }
+        if (intent.getBooleanExtra(EXTRA_HOLD, false)) {
+            if (started) {
+                hold(buildRoot);
+                progress(buildRoot);
+            } else {
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
         if (started)
@@ -108,6 +128,8 @@ public class BuildService extends Service {
         started = true;
         title = text(intent, EXTRA_TITLE, getString(R.string.app_name));
         pausedText = text(intent, EXTRA_PAUSED, "");
+        limitText = text(intent, EXTRA_LIMIT, "");
+        heldText = text(intent, EXTRA_HELD, "");
         String[] stages = intent.getStringArrayExtra(EXTRA_STAGES);
         stageNames = stages != null ? stages : new String[0];
         getSystemService(NotificationManager.class)
@@ -119,12 +141,15 @@ public class BuildService extends Service {
             startForeground(ID, n);
         PowerManager power = getSystemService(PowerManager.class);
         awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sa:build");
-        awake.acquire(4 * 60 * 60 * 1000L);
-        File root = new File(getFilesDir(), "phonebuild");
+        awake.setReferenceCounted(false); // one release in end() whatever the number of acquire()s; each acquire(timeout) restarts the timeout
+        awake.acquire(AWAKE_MS);
+        File root = new File(getFilesDir(), text(intent, EXTRA_FOLDER, "phonebuild"));
+        buildRoot = root;
         power.addThermalStatusListener(status -> cool(root, status));
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
+                hold(root);
                 cool(root, power.getCurrentThermalStatus());
                 progress(root);
                 handler.postDelayed(this, 5000);
@@ -132,6 +157,23 @@ public class BuildService extends Service {
         }, 5000);
         new Thread(() -> work(intent, root), "build").start();
         return START_NOT_STICKY;
+    }
+
+    // Android 15 (API 35) stops a dataSync service after about 6 hours in 24 in the background and calls this: stop at once
+    // (the system kills a service that doesn't within seconds). The marker file tells the launcher why (phone_build.cpp "limit");
+    // the compiled units stay, so Continue goes on. On older Androids the system never calls it.
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        if (buildRoot != null) {
+            try {
+                new FileOutputStream(new File(buildRoot, "stopped_by_limit")).close();
+            } catch (IOException e) {
+                Log.w(TAG, "can't mark the time limit: " + e);
+            }
+        }
+        Log.i(TAG, "Android's time limit for this service was reached");
+        getSystemService(NotificationManager.class).notify(DONE_ID, notification(limitText.isEmpty() ? title : limitText, 0, 0, false));
+        end();
     }
 
     private static String text(Intent i, String name, String otherwise) {
@@ -181,21 +223,51 @@ public class BuildService extends Service {
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
         handler.postDelayed(() -> {
-            try {
-                Os.kill(0, OsConstants.SIGKILL); // this process and the programs it started
-            } catch (Exception e) {
-                android.os.Process.killProcess(android.os.Process.myPid());
-            }
+            // the programs it started, then this process; never the process group: the launcher on screen is in it
+            int me = android.os.Process.myPid();
+            for (int round = 0; round < 2; ++round) // twice: one that started a compiler in between
+                for (int pid : ProcessTree.under(new File("/proc"), me))
+                    try {
+                        Os.kill(pid, OsConstants.SIGKILL);
+                    } catch (Exception e) {
+                        Log.i(TAG, "already gone: " + pid);
+                    }
+            android.os.Process.killProcess(me);
         }, 300);
     }
 
-    // new compiles wait while the phone is hot (the file the runner looks for)
+    // The player's Pause (launcher/model/phone_build.cpp markHeld): every program of the build stands still where it is, and the
+    // phone may sleep. Asked again every few seconds, for one that was just being started. Without the marker they go on.
+    private void hold(File root) {
+        boolean want = new File(root, "paused_by_user").exists();
+        if (want || held) {
+            List<Integer> all = ProcessTree.under(new File("/proc"), android.os.Process.myPid());
+            if (!want)
+                java.util.Collections.reverse(all); // those waited for first
+            for (int pid : all)
+                try {
+                    Os.kill(pid, want ? OsConstants.SIGSTOP : OsConstants.SIGCONT);
+                } catch (Exception e) {
+                    Log.i(TAG, "already gone: " + pid);
+                }
+        }
+        held = want;
+        if (!want)
+            awake.acquire(AWAKE_MS);
+        else if (awake.isHeld())
+            awake.release();
+    }
+
+    // new compiles wait while the phone is hot (the file the runner looks for): from SEVERE on, or with the player's
+    // "Keep going when warm" (launcher/model/phone_build.cpp setWarmOk) from CRITICAL on
     private void cool(File root, int status) {
         File pause = new File(root, "work/pause");
+        boolean warmOk = new File(root, "keep_going_warm").exists();
+        int wait = warmOk ? PowerManager.THERMAL_STATUS_CRITICAL : PowerManager.THERMAL_STATUS_SEVERE;
         try {
-            if (status >= PowerManager.THERMAL_STATUS_SEVERE && !pause.exists() && pause.getParentFile().isDirectory())
+            if (status >= wait && !pause.exists() && pause.getParentFile().isDirectory())
                 new FileOutputStream(pause).close();
-            else if (status <= PowerManager.THERMAL_STATUS_MODERATE && pause.exists() && !pause.delete())
+            else if (status < wait && pause.exists() && !pause.delete())
                 Log.w(TAG, "can't remove the pause file");
         } catch (IOException e) {
             Log.w(TAG, "can't pause: " + e);
@@ -228,6 +300,8 @@ public class BuildService extends Service {
                 line = stageNames[at] + (total > 0 ? "  ·  " + percent + "%" : "");
             if (new File(root, "work/pause").exists() && !pausedText.isEmpty())
                 line = pausedText;
+            if (held && !heldText.isEmpty())
+                line = heldText;
             getSystemService(NotificationManager.class).notify(ID, notification(title, line, percent, 100, true));
         } catch (Exception ignored) {
             // not written yet

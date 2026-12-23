@@ -1,18 +1,18 @@
 -- hello-lua: a small example of the mod script API (docs/MODS.md "Scripts").
---   F7  spawn an Infernus in front of the player
---   F6  speedometer toast on / off (while driving)
+--   F1  spawn an Infernus in front of the player
+--   F3  speedometer toast on / off (while driving)
 --   F9  give a pistol
 -- Edit this file while the game runs: the mod reloads by itself.
 
 local util = require("util")     -- scripts/util.lua
 
 log("hello from " .. mod.name)
-hud.toast("hello-lua loaded: F7 car, F6 speed, F9 pistol")
+hud.toast("hello-lua loaded: F1 car, F3 speed, F9 pistol")
 
 local INFERNUS = 411
 local PISTOL = 22
 
-keys.on("F7", function()
+keys.on("F1", function()
   local car, err = world.spawnVehicle(INFERNUS)
   if not car then
     hud.toast("Spawn failed: " .. tostring(err))
@@ -29,7 +29,7 @@ keys.on("F9", function()
 end)
 
 local speedo = false
-keys.on("F6", function()
+keys.on("F3", function()
   speedo = not speedo
   hud.toast(speedo and "Speedometer on" or "Speedometer off")
 end)

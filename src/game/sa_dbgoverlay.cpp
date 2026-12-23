@@ -18,15 +18,18 @@
 #include "game/sa_overlaymath.h"
 #include "game/sa_overlaysync.h"
 #include "game/sa_targetpick.h"
+#include "core/input/tool_keys.h"
 #include "game/sa_trainer.h"
 #include "ps2_runtime.h"
 #include "game/sa_trainer_lists.h"
 #include "imgui.h"
 #include "game/sa_display.h"
+#include "platform/platform.h" // keyName
 #include "render/presenter.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_perf.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h"
 #include "ui/prompts.h"
 #include "ui/theme.h"
@@ -631,7 +634,10 @@ namespace gtasa::dbgoverlay
             using ui::prompts::Hint;
             std::vector<Hint> hints;
             Hint f3;
-            f3.act = Act::Text, f3.label = "next page", f3.key = "F3";
+            // the live key (Ctrl+Shift+F3 on a new install); without one, the trainer menu's Tools tab
+            const std::string f3Key = core::toolkeys::toolKeyLabel(core::toolkeys::Tool::DebugOverlay);
+            f3.act = Act::Text, f3.label = "next page",
+            f3.key = core::toolkeys::keylessScreen() ? std::string("Trainer > Tools") : f3Key.empty() ? std::string(platform::keyName(settings::value("controls.trainer_key"))) + " > Tools" : f3Key;
             hints.push_back(f3);
             Hint other;
             other.act = Act::Text, other.pad = other.touch = "Settings > System > Advanced > Debug overlay: page";
@@ -770,10 +776,11 @@ namespace gtasa::dbgoverlay
     {
         settings::Spec s = settings::Rows{"Expert", "Debug"}.spec(
             "debug.overlay_page", "Debug overlay",
-            "What the F3 overlay shows.",
+            "What the debug overlay shows.",
             settings::Type::Choice, 0, "SA_DBG_PAGE");
         s.choices = {{"Off", 0}, {"Performance", 1}, {"Target", 2}, {"Info", 3}, {"Boxes", 4}};
         s.transient = true;
+        s.helpExtra = [] { return core::toolkeys::keyHint(core::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} shows the next page.")); }; // the live key
         s.onChange = [](int v) {
             // [sa] applyAll() calls this once at start with the page's default (Off) after "Stats overlay" has switched the panel on: only a
             // real change of page may touch the overlay, or a saved Stats overlay = On was switched off at every start

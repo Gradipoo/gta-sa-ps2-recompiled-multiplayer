@@ -248,10 +248,11 @@ namespace update
     std::string hashFromNotes(const std::string &markdown, const std::string &fileName)
     {
         std::istringstream in(markdown);
-        std::string line;
+        std::string line, unnamed; // a line that names nothing: the tarball's, unless another line says it is the source's
         while (std::getline(in, line))
         {
             std::string t = trimText(line);
+            bool source = false;
             size_t i = 0;
             while (i < t.size() && (t[i] == '-' || t[i] == '*' || t[i] == '>' || t[i] == '`' || t[i] == '#' || t[i] == '+' || t[i] == ' '))
                 ++i;
@@ -267,6 +268,7 @@ namespace update
                 const size_t close = t.find(')');
                 if (close == std::string::npos)
                     continue;
+                source = lower(t.substr(1, 6)) == "source";
                 t = trimText(t.substr(close + 1));
             }
             t.erase(0, t.find_first_not_of("*"));
@@ -283,16 +285,22 @@ namespace update
             hex = lower(strip(hex)), name = strip(name);
             if (!isHex64(hex))
                 continue;
-            if (name.empty() || name == "source")
-            {
-                if (fileName.empty() || name == "source")
-                    return hex;
-                continue;
-            }
-            if (!fileName.empty() && name == fileName)
+            if (name == "source" || (name.empty() && source && fileName.empty()) || (!name.empty() && name == fileName))
                 return hex;
+            if (name.empty() && fileName.empty() && unnamed.empty())
+                unnamed = hex;
         }
-        return "";
+        // the same digest with a file's name in another line ("<hex>  Game-1.0-android.apk"): that file's, not the tarball's
+        for (std::istringstream again(markdown); !unnamed.empty() && std::getline(again, line);)
+            if (const size_t at = lower(line).find(unnamed); at != std::string::npos)
+            {
+                std::istringstream rest(line.substr(at + unnamed.size()));
+                std::string name;
+                rest >> name;
+                if (name.find('.') != std::string::npos && name.find(".tar.gz") == std::string::npos)
+                    unnamed.clear();
+            }
+        return unnamed;
     }
 
     std::string hashFromSidecar(const std::string &text)
@@ -324,6 +332,10 @@ namespace update
         {
             const std::string n = lower(a.name);
             if (n.size() < 8 || n.compare(n.size() - 7, 7, ".sha256") != 0 || !downloadUrlAllowed(a.url))
+                continue;
+            const std::string of = n.substr(0, n.size() - 7); // another file of this release (a .zip): its checksum, not the tarball's
+            if (!sa_util::endsWith(of, ".tar.gz") &&
+                std::any_of(r.assets.begin(), r.assets.end(), [&](const Asset &b) { return lower(b.name) == of; }))
                 continue;
             ++count, only = &a;
             if (n.find("source") != std::string::npos || n.find("tarball") != std::string::npos)
@@ -495,9 +507,9 @@ namespace update
     // ---- what an update never touches -----------------------------------------------------------------------------------
     std::vector<std::string> protectedTopLevel()
     {
-        return {".git", ".sa-build-dir", ".env", "build", "build_*", "deps", "python", "disc", "gamefiles", "generated*", "mods", "logs", "crashes",
+        return {".git", ".sa-build-dir", ".env", "build", "build_*", "deps", "bundled", "python", "disc", "gamefiles", "generated*", "mods", "logs", "crashes",
                 "captures", "reports", "screenshots", "recordings", "out", "GTASALauncher", "GTASALauncher.app", "GTASALauncher.exe",
-                "sa.ini", "launcher.ini", "update_check.json", "SLUS_*", "SLES_*", "SCUS_*", "third_party/parallel-gs"};
+                "GTAStoriesLauncher", "GTAStoriesLauncher.app", "GTAStoriesLauncher.exe", "sa.ini", "vcs.ini", "launcher.ini", "update_check.json", "SLUS_*", "SLES_*", "SCUS_*", "third_party/parallel-gs", "BullyLauncher", "BullyLauncher.app", "BullyLauncher.exe"};
     }
 
     bool protectedPath(const std::string &relIn)
@@ -509,11 +521,12 @@ namespace update
         const std::string top = rel.substr(0, slash);
         static const char *exact[] = {".git", ".sa-build-dir", ".env", "build", "deps", "python", "disc", "gamefiles", "mods", "logs", "crashes",
                                       "captures", "reports", "screenshots", "recordings", "out", "gtasalauncher", "gtasalauncher.app",
-                                      "gtasalauncher.exe", "sa.ini", "launcher.ini", "update_check.json"};
+                                      "gtasalauncher.exe", "gtastorieslauncher", "gtastorieslauncher.app", "gtastorieslauncher.exe", "sa.ini", "launcher.ini", "update_check.json",
+                                      ".sa-source-stamp", ".sa-source-files"}; // the AppImage's copy (tools/sa_paths.py)
         for (const char *e : exact)
             if (top == e)
                 return true;
-        for (const char *prefix : {"generated", "build_", "slus_", "sles_", "scus_"})
+        for (const char *prefix : {"bullylauncher", "generated", "build_", "bundled", "slus_", "sles_", "scus_"})
             if (startsWith(top, prefix))
                 return true;
         if (rel == "third_party/parallel-gs" || startsWith(rel, "third_party/parallel-gs/"))
@@ -523,11 +536,11 @@ namespace update
             std::istringstream parts(rel);
             std::string part;
             while (std::getline(parts, part, '/'))
-                if (part == "sa.ini" || part == "launcher.ini" || part == "mc0" || part == "mc1" || part == ".git" || part == "__pycache__")
+                if (part == "sa.ini" || part == "vcs.ini" || part == ".vcs-build-dir" || part == "launcher.ini" || part == "mc0" || part == "mc1" || part.rfind("mc0_", 0) == 0 || part == ".git" || part == "__pycache__")
                     return true;
         }
         const std::string name = rel.substr(rel.rfind('/') == std::string::npos ? 0 : rel.rfind('/') + 1);
-        static const char *ext[] = {".iso", ".bin", ".cue", ".chd", ".sapack", ".mcd", ".ps2", ".jks", ".keystore", ".p12", ".p8", ".pem",
+        static const char *ext[] = {".iso", ".bin", ".cue", ".chd", ".sapack", ".bullypack", ".mcd", ".ps2", ".jks", ".keystore", ".p12", ".p8", ".pem",
                                     ".mobileprovision", ".ipa", ".apk", ".aab", ".dmg", ".exe", ".pdb", ".ilk", ".log", ".sha256tmp"};
         for (const char *e : ext)
         {
@@ -593,7 +606,7 @@ namespace update
                 continue;
             const fs::path target = fs::read_symlink(it->path(), ec);
             const std::string t = target.generic_string();
-            if (target.is_absolute() || t.find("..") != std::string::npos)
+            if (target.is_absolute() || target.has_root_name() || target.has_root_directory() || t.find("..") != std::string::npos)
                 return "the download holds a link that points outside it: " + fs::relative(it->path(), staged, ec).generic_string();
         }
         return "";

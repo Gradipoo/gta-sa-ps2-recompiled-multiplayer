@@ -37,6 +37,7 @@ namespace launcher::updatejob
     struct Events
     {
         std::function<void(const std::string &)> line; // one printed line (an "@sa {...}" event or plain text); any thread
+        const char *eventPrefix = "@sa ";              // what the reader takes for an event (core::kGame.eventPrefix)
         const std::atomic<bool> *cancel = nullptr;     // set: stop and kill what runs
     };
 

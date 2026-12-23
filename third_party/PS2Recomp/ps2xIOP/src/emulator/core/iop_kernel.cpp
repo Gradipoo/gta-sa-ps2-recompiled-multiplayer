@@ -482,16 +482,27 @@ namespace ps2x::iop::detail
     void IopKernel::pumpCallContextWaitUntil(uint64_t currentCycle, const std::function<bool()> &ready)
     {
         // [sa] Advance other IOP threads in slices from a call context while preserving caller thread pointer.
+        // Short slices: the caller goes on as soon as what it waits for is there, as the more urgent thread does on the console.
+        // With 50,000 cycles a lesser thread had the time to start its own sound transfer before the caller's next one, and the
+        // caller then took its completion handler away. PS2X_IOP_WAIT_SLICE=50000: as before.
+        static const uint64_t slice = [] {
+            const char *e = std::getenv("PS2X_IOP_WAIT_SLICE");
+            const long long v = e ? std::atoll(e) : 0;
+            return static_cast<uint64_t>(v > 0 ? v : 500);
+        }();
         IopThread *saved = m_currentThread;
         uint64_t target = currentCycle;
-        for (int i = 0; i < 4096; ++i)
+        for (const uint64_t last = currentCycle + 4096u * 50'000u; target < last;)
         {
-            target += 50'000u;
+            target += slice;
             m_callContextWait(target);
             m_currentThread = saved;
             if (ready())
-                break;
+                return;
         }
+        static int told = 0; // nothing came for 5.5 s: a sound that hangs shows up here
+        if (told++ < 8)
+            std::fprintf(stderr, "[iop] a wait in a handler ran out (thread %d underneath)\n", saved != nullptr ? saved->id : 0);
     }
 
     void IopKernel::wakeOneSemaphore(int id)
@@ -747,7 +758,7 @@ namespace ps2x::iop::detail
         cpu.yielded = true;
     }
 
-    IopThread *IopKernel::beginNextReady(uint64_t currentCycle)
+    IopThread *IopKernel::beginNextReady(uint64_t currentCycle, uint32_t lowestPriority)
     {
         for (auto &[id, thread] : m_threads)
         {
@@ -758,7 +769,7 @@ namespace ps2x::iop::detail
         IopThread *next = nullptr;
         for (auto &[id, thread] : m_threads)
         {
-            if (thread.state != IopThreadState::Ready)
+            if (thread.state != IopThreadState::Ready || thread.priority > lowestPriority)
                 continue;
             if (next == nullptr || thread.priority < next->priority ||
                 (thread.priority == next->priority && thread.id < next->id))
@@ -767,6 +778,7 @@ namespace ps2x::iop::detail
         if (next == nullptr)
             return nullptr;
 
+        next->interruptedThread = m_currentThread != nullptr ? m_currentThread->id : 0;
         m_currentThread = next;
         next->state = IopThreadState::Running;
         next->cpu.stopped = false;
@@ -791,8 +803,21 @@ namespace ps2x::iop::detail
             thread.state = IopThreadState::Dormant;
         else if (thread.state == IopThreadState::Running)
             thread.state = IopThreadState::Ready;
+        // [sa] A slice inside another thread's (an interrupt or a handler in the middle of it let the others run) ends in that thread
+        // again. Without this it went on as nobody: its next wait counted as a handler's, which holds everything up until what it
+        // waits for is there, up to 5.5 s of sound time, while the thread that had to bring it saw it as running.
+        // PS2X_IOP_KEEP_THREAD=0: as before.
+        static const bool keep = [] {
+            const char *e = std::getenv("PS2X_IOP_KEEP_THREAD");
+            return !(e && *e == '0');
+        }();
+        const int interrupted = keep ? thread.interruptedThread : 0;
+        thread.interruptedThread = 0;
         m_currentThread = nullptr;
         cleanupDeadThreads();
+        if (interrupted != 0)
+            if (const auto outer = m_threads.find(interrupted); outer != m_threads.end())
+                m_currentThread = &outer->second;
     }
 
     void IopKernel::cleanupDeadThreads()

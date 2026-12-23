@@ -153,6 +153,7 @@ namespace ps2x::iop::detail
             // mRAPF2 in psx-spx order) and the 10 volumes 0x774..0x786 (vIIR, vCOMB1-4, vWALL, vAPF1, vAPF2, vLIN, vRIN)
             uint32_t esa = 0, eea = 0, revbPos = 0;
             uint32_t revbAddr[22]{};
+            uint32_t revbRel[22]{}, revbRelSize = 0; // [sa] revbAddr modulo the work area's size (0: to be computed again)
             int16_t revbVol[10]{};
             int16_t revbIn[2][128]{}, revbOut[2][128]{}; // 48 kHz rings for the 39-tap resampler (64 entries, mirrored)
             uint32_t revbTick = 0;

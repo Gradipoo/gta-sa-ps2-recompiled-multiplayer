@@ -6,6 +6,7 @@
 // Sizes: SDL speaks points (a window's logical size) and 0..1 for fingers; the UI's client pixels are points times the
 // window's pixel density. The window is created hidden; show() brings it up after the first frame.
 #include "platform/platform.h"
+#include "core/game.h"
 #include "platform/platform_sdl3.h"
 #include "util/str.h" // splitParts (the --sdl-test-script steps)
 #include "util/env.h" // SA_LAUNCHER_KBD_RELEASE (the one env parser, docs/HELPERS.md)
@@ -40,6 +41,7 @@ namespace platform
         SDL_Cursor *g_cursors[3] = {};
         Cursor g_cursor = Cursor::Arrow;
         bool g_textOn = false;        // SDL_StartTextInput is in effect
+        TextKind g_textKind = TextKind::Plain; // the kind it was started with
         bool g_screenKeyboard = false; // this device raises a soft keyboard for text input
         bool g_keyboardShown = false;
         float g_lastTapY = 0;         // client pixels: where the finger last landed, the field it focused
@@ -87,6 +89,34 @@ namespace platform
             {
             case SDLK_BACKSPACE: return kKeyBackspace;
             case SDLK_DELETE: return 0x2E; // VK_DELETE
+            // what a mod's key can be besides (src/core/input/vk.h has the same numbers)
+            case SDLK_INSERT: return 0x2D;
+            case SDLK_SEMICOLON: return 0xBA;
+            case SDLK_EQUALS: return 0xBB;
+            case SDLK_COMMA: return 0xBC;
+            case SDLK_MINUS: return 0xBD;
+            case SDLK_PERIOD: return 0xBE;
+            case SDLK_SLASH: return 0xBF;
+            case SDLK_GRAVE: return 0xC0;
+            case SDLK_LEFTBRACKET: return 0xDB;
+            case SDLK_BACKSLASH: return 0xDC;
+            case SDLK_RIGHTBRACKET: return 0xDD;
+            case SDLK_APOSTROPHE: return 0xDE;
+            case SDLK_KP_0: return 0x60;
+            case SDLK_KP_1: return 0x61;
+            case SDLK_KP_2: return 0x62;
+            case SDLK_KP_3: return 0x63;
+            case SDLK_KP_4: return 0x64;
+            case SDLK_KP_5: return 0x65;
+            case SDLK_KP_6: return 0x66;
+            case SDLK_KP_7: return 0x67;
+            case SDLK_KP_8: return 0x68;
+            case SDLK_KP_9: return 0x69;
+            case SDLK_KP_MULTIPLY: return 0x6A;
+            case SDLK_KP_PLUS: return 0x6B;
+            case SDLK_KP_MINUS: return 0x6D;
+            case SDLK_KP_PERIOD: return 0x6E;
+            case SDLK_KP_DIVIDE: return 0x6F;
             case SDLK_TAB: return kKeyTab;
             case SDLK_RETURN:
             case SDLK_KP_ENTER: return kKeyEnter;
@@ -389,6 +419,12 @@ namespace platform
             // fingers stay fingers: no mouse events made of them (and none of the mouse as a finger: touchSimulate does that)
             SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
             SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#ifdef __ANDROID__
+            // SDL marks the end of each round of events with an event of its own, and on Android every event wakes the wait for
+            // events: SDL_WaitEvent woke itself at once, for ever, and the open launcher kept a whole core busy (SDL 3.4)
+            // (the hint, not SDL_SetEventEnabled: SDL_Init reads the hint and turns the event on again)
+            SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+#endif
             if (!SDL_Init(headless ? SDL_INIT_EVENTS : (SDL_INIT_VIDEO | SDL_INIT_EVENTS)))
             {
                 error = std::string("SDL could not start: ") + SDL_GetError();
@@ -417,15 +453,35 @@ namespace platform
             if (!g_window)
                 return;
             const bool want = g_screenKeyboard ? textInputWanted() : true;
-            if (want == g_textOn)
+            const TextKind kind = g_screenKeyboard && want ? textInputKind() : TextKind::Plain;
+            if (want == g_textOn && (!want || kind == g_textKind))
                 return;
+            if (want && g_textOn)
+                SDL_StopTextInput(g_window); // another field's kind (a name, then a password): the keyboard is set up again
             g_textOn = want;
             if (want)
             {
                 const float d = density();
                 const SDL_Rect area{0, int(g_lastTapY / d) - 24, int(float(window.width) / d), 48};
                 SDL_SetTextInputArea(g_window, &area, 0);
-                SDL_StartTextInput(g_window);
+                g_textKind = kind;
+                if (kind == TextKind::Plain)
+                    SDL_StartTextInput(g_window);
+                else
+                {
+                    // no autocorrect, suggestions or capitals; the system's username / password types (iOS: the content
+                    // types that let its password manager fill them in; Android's input types) - SDL's own mapping
+                    const SDL_PropertiesID props = SDL_CreateProperties();
+                    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_TYPE_NUMBER,
+                                          kind == TextKind::UserName ? SDL_TEXTINPUT_TYPE_TEXT_USERNAME
+                                          : kind == TextKind::Password ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN
+                                                                       : SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE);
+                    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+                    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+                    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+                    SDL_StartTextInputWithProperties(g_window, props);
+                    SDL_DestroyProperties(props);
+                }
             }
             else
                 SDL_StopTextInput(g_window);
@@ -634,7 +690,7 @@ namespace platform
     {
         std::fprintf(stderr, "error: %s\n", text.c_str());
         if (g_events && !g_dummyDriver)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "GTA San Andreas Recompiled", text.c_str(), g_window);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, core::kGame.name, text.c_str(), g_window);
     }
 
     // ---- events ------------------------------------------------------------------------------------------------------

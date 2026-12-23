@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "id": "sa-snow-conversion",
+  "needs_launcher": "0.1.3",
+  "name": "SA Snow Conversion",
+  "version": null,
+  "authors": [
+    "Junior_Djjr and others (MixMods)"
+  ],
+  "page": "https://www.mixmods.com.br/2022/12/sa-snow-conversion-mod-pack/",
+  "page_is": "mod",
+  "summary": "Winter for the whole map: snow on roads, roofs and trees, and people in warm clothes.",
+  "credits": "Put together by MixMods. The authors of each part are named in the mod's files.",
+  "download_mb": 392,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "snow conversion",
+      "snow-conversion"
+    ],
+    "inside": [
+      "snow flakes (junior_djjr).cs",
+      "snow tweaks (junior_djjr).cs"
+    ]
+  },
+  "platforms": {
+    "windows": "untested",
+    "macos": "works",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": "Snow Flakes",
+      "main": false,
+      "status": "works",
+      "note": null
+    },
+    {
+      "match": "Snow Chance",
+      "main": false,
+      "status": "works",
+      "note": null
+    },
+    {
+      "match": "Snow Tweaks",
+      "main": false,
+      "status": "works",
+      "note": null
+    },
+    {
+      "match": "Cold Steam",
+      "main": false,
+      "status": "not_yet",
+      "leave_off": true,
+      "note": "Does not run here, so it is switched off at first."
+    },
+    {
+      "match": "Cold Water",
+      "main": false,
+      "status": "not_yet",
+      "leave_off": true,
+      "note": "Does not run here, so it is switched off at first."
+    },
+    {
+      "match": null,
+      "main": true,
+      "status": "works",
+      "note": null
+    }
+  ],
+  "never_installed": [],
+  "known_issues": [
+    "Snow falls only while the part \"SA Snow Conversion - Effects\" is switched on.",
+    "No breath steam and no icy water (Cold Steam, Cold Water).",
+    "On a computer the launcher asks for the password. A phone cannot open a copy with one."
+  ],
+  "source": "docs/MOD_INDEX.md#map-mods"
+}

@@ -19,7 +19,9 @@
 #include "game/sa_mapmods.h"
 #include "game/sa_newids.h"
 #include "runtime/ps2_disc_image.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -63,6 +65,7 @@ namespace gtasa::mods
         // [sa] A short hex fingerprint of the mod file that replaces this loose disc file (normalized path), "" when the disc's
         // own file is used. Saves of the PS2 game hold script state (instruction pointers) that only fits the disc's main.scm.
         std::string looseFingerprint(const std::string &normalizedPath) const;
+        std::string looseMod(const std::string &normalizedPath) const; // [sa] the mod that serves that loose file ("": the disc's)
         // [sa] Where this disc file is now: a mod's slot (findFile) or the disc's own place. false = no such file. The hot reload
         // (sa_hotreload.cpp) writes it into the game's table of known files.
         bool locate(const std::string &normalizedPath, uint32_t &lsn, uint32_t &sizeBytes) const;
@@ -123,7 +126,9 @@ namespace gtasa::mods
             // (shown only: nothing is downloaded), homepage=; `missing` is what `requires` names that is not installed or is off
             std::string id, updateUrl, homepage;
             std::vector<std::string> needs, missing;
-            std::vector<std::string> wants, allowed; // [sa] permissions the mod's scripts may need ("cleo_globals") and the ones granted (modmanager.ini [allow], mod.ini)
+            bool hasScripts = false, scriptAccess = true; // [sa] CLEO or Lua scripts; the player did not take their access away
+            // [sa] ships a PC copy of a whole game archive (over 2000 entries); wholeImgOn: mod.ini img_full says to use it
+            bool wholeImg = false, wholeImgOn = false;
             std::string layout;       // "loose files (Mod Loader style)", "game tree (models/ data/ ...)", "scripts", ""
             std::vector<FileReport> entries;
         };
@@ -140,7 +145,7 @@ namespace gtasa::mods
         // Manager state (mods/modmanager.ini); each call rewrites the file, `reload()` applies it.
         bool setEnabled(const std::string &mod, bool on);
         // [sa] grants / revokes a permission for one mod (modmanager.ini [allow]); false for an unknown mod
-        bool setPermission(const std::string &mod, const std::string &perm, bool on);
+        bool setScriptAccess(const std::string &mod, bool on);
         bool movePriority(const std::string &mod, int direction); // +1 = load later (wins more), -1 = earlier; false at the end
         // The loose / archive files the game reads differ from those it booted with: a restart applies them.
         bool restartNeeded() const;
@@ -159,6 +164,8 @@ namespace gtasa::mods
         std::vector<ModEntry> enabledMods() const;
         // [sa] where each mod's text IPL lines place things (mapmods::Remapper::placed), by mod name; the trainer's Mod places page
         std::map<std::string, mapmods::Remapper::ModPlaced> placements() const;
+        // [sa] the bounds of every collision entry the enabled mods serve, by the model's name key (CBaseModelInfo +4)
+        std::unordered_map<uint32_t, std::array<float, 10>> colBounds() const;
         const std::filesystem::path &root() const { return m_root; }
 
         // [sa] PC-format models / texture dictionaries a mod ships for gta3.img entries (never served to the game: the host
@@ -171,9 +178,9 @@ namespace gtasa::mods
             uint64_t bytes = 0;
             int64_t stamp = 0; // the file's modification time (a changed file is read again after a rescan)
             bool loose = false; // a loose disc file (models/generic/vehicle.txd), not an archive entry
-            // [sa] a dictionary inside a mod's .img archive, read in place: `length` bytes of `path` from `offset` (0: the whole file)
+            // [sa] a file inside a mod's .img archive, read in place (sa_imgtxd.h readFileOrRange): `length` bytes of `path` from `offset` (0: the whole file)
             uint64_t offset = 0, length = 0;
-            std::string id() const { return path.string() + (length ? "@" + std::to_string(offset) : std::string()); } // which file / entry it is
+            std::string id() const { return sa_util::u8(path) + (length ? "@" + std::to_string(offset) : std::string()); } // which file / entry it is
         };
         std::unordered_map<std::string, PcFile> pcFiles() const;
         // [sa] disc dictionary -> the mods' PC dictionary that holds its shared textures (`txdp` lines; sa_imgtxd.h), lowercase, no extension
@@ -181,6 +188,7 @@ namespace gtasa::mods
         // [sa] The disc's own bytes of a gta3.img entry (as on the ISO, whatever a mod replaced); `otherArchives`: else of an
         // entry of that name in one of the other archives (cutscene.img ...). false = no such entry.
         bool discImgEntry(const std::string &lowerName, std::vector<uint8_t> &out, bool otherArchives = false) const;
+        bool isNewModel(const std::string &lowerName) const; // [sa] a mod's object the disc does not have (discImgEntry gives its stand-in)
         // [sa] CARLOGIC: the logic stand-in DFF served in place of that vehicle entry (sa_carlogic.h); false = the disc's entry is served
         bool logicStandIn(const std::string &lowerName, std::vector<uint8_t> &out) const;
         // [sa] Texture index (sa_texmod.h): the disc's gta3.img entry names ending in `ext` (".txd"), the disc's loose files
@@ -220,8 +228,10 @@ namespace gtasa::mods
             // and what the scan made of every new model (published by adopt)
             std::unordered_map<std::string, std::shared_ptr<const std::vector<uint8_t>>> standIn;
             std::vector<newids::NewModel> newModels;
+            std::map<std::string, uint32_t> animPacks; // [sa] animation files the disc does not have: name -> animations
             std::vector<std::string> newNotes;
             std::map<std::string, mapmods::Remapper::ModPlaced> placed; // [sa] Mod places page
+            std::unordered_map<uint32_t, std::array<float, 10>> colBounds; // [sa] the mods' collision entries' bounds, by the model's name key (sa_mapcol.cpp)
             std::unordered_map<std::string, File> side; // [sa] entries of the other archives (cutscene.img ...), lowercase
             struct SideRepl
             {
@@ -282,6 +292,8 @@ namespace gtasa::mods
         void serveEntryBytes(int img, const std::vector<uint8_t> *data, uint64_t at, size_t count, uint8_t *dst) const;
 
         void addLanguageTables(Snapshot &snap) const; // [sa] the languages folder's tables the disc lacks
+        // [sa] effects of mods (sa_fxmod.h): the .fxs files (mod, path) into MODELS/EFFECTS.FXP, their new pictures into MODELS/EFFECTS.TXD
+        void addEffects(Snapshot &snap, const std::vector<std::pair<std::string, std::filesystem::path>> &fx) const;
         const IsoImage &m_iso;
         std::filesystem::path m_root, m_langDir;
         std::atomic<bool> m_active{false};

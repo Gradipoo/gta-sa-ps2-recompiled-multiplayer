@@ -1,22 +1,16 @@
-// [sa] Performance profiles for phones and tablets (docs/ANDROID.md "Speed on phones"): Battery, Balanced and High, each
-// a set of settings values, and the pick for a device from its GPU's name and its memory. Plain C++ without the game,
-// the settings registry or SDL, so tests/profile checks it on a computer (tools/profile_check.py). sa_profile.h applies
-// them.
+// [sa] Performance profiles for phones and tablets (docs/ANDROID.md "Speed on phones"), San Andreas' part: what Battery, Balanced and
+// High set (settings keys of sa.ini) and the External frame generation preset. The levels and the pick for a device know no game:
+// src/core/display/gpu_pick.h (the launcher's Setup uses them too). Plain C++ without the game, the settings registry or SDL, so
+// tests/profile checks it on a computer (tools/profile_check.py). sa_profile.h applies them.
 #pragma once
 
-#include <cstdint>
-#include <string>
+#include "core/display/gpu_pick.h"
+
 #include <vector>
 
 namespace gtasa::profile
 {
-    enum Level : int
-    {
-        kCustom = 0, // none of the three (the player changed something)
-        kBattery = 1,
-        kBalanced = 2,
-        kHigh = 3,
-    };
+    using namespace ::core::profile; // Level, Pick, name, recommend, isKnownLowEndGpu, startScale
 
     struct Value
     {
@@ -24,18 +18,8 @@ namespace gtasa::profile
         int value;
     };
 
-    struct Pick
-    {
-        Level level = kBalanced;
-        std::string reason; // "Adreno 840, 15.2 GB"
-    };
-
-    const char *name(Level level);
     // The settings a profile sets; the same keys for every profile.
     const std::vector<Value> &values(Level level);
-    // The profile for a device: the GPU's class from its name (the Vulkan / Metal adapter name: "Adreno (TM) 840",
-    // "Mali-G715", "Apple M2 GPU"), then capped by the memory (ramMb 0: unknown, no cap).
-    Pick recommend(const std::string &gpuName, uint64_t ramMb);
 
     // External frame generation / scaling (Display > External frame generation; docs/ANDROID.md "Using Lossless Scaling or
     // similar apps"): the settings that give a third-party screen-capture app the steadiest input. A fixed frame rate

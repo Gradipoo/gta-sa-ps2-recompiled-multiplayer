@@ -1,5 +1,5 @@
 // [android] See platform/share.h. The share sheet is Java's (ShareHelper); the game's native side asks its activity,
-// SAActivity.shareFiles, which is a shim of a few lines. In the platform library (sa_platform, Android only).
+// its shareFiles, which is a shim of a few lines. In the platform library (sa_platform, Android only).
 #include <SDL3/SDL_system.h>
 #include <jni.h>
 
@@ -40,7 +40,7 @@ namespace sa_android
             env->DeleteLocalRef(stringClass);
         }
         else
-            std::fprintf(stderr, "[share] SAActivity.shareFiles not found\n");
+            std::fprintf(stderr, "[share] the activity has no shareFiles\n");
         if (env->ExceptionCheck())
         {
             env->ExceptionDescribe();
@@ -51,5 +51,33 @@ namespace sa_android
             env->DeleteLocalRef(cls);
         env->DeleteLocalRef(activity);
         return offered;
+    }
+
+    // The sheet for a short text (the activity's shareText); false: it could not be opened. Any thread.
+    bool openTextSheet(const std::string &text, const char *title)
+    {
+        JNIEnv *env = static_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!env || !activity)
+            return false;
+        bool shown = false;
+        jclass cls = env->GetObjectClass(activity);
+        if (jmethodID method = cls ? env->GetMethodID(cls, "shareText", "(Ljava/lang/String;Ljava/lang/String;)Z") : nullptr)
+        {
+            jstring s = env->NewStringUTF(text.c_str()), t = env->NewStringUTF(title ? title : "");
+            shown = env->CallBooleanMethod(activity, method, s, t) == JNI_TRUE;
+            env->DeleteLocalRef(s);
+            env->DeleteLocalRef(t);
+        }
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            shown = false;
+        }
+        if (cls)
+            env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return shown;
     }
 }

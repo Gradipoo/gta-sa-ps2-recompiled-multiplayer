@@ -4,12 +4,15 @@
     python3 tools/find_helper.py trim whitespace         ranked matches (file:line, signature, comment)
     python3 tools/find_helper.py read file --kind function
     python3 tools/find_helper.py kPedVehicle             names work too (functions, constants, #defines)
+    python3 tools/find_helper.py free camera --game vcs  that game's code and the shared code (sa, bully, vcs, lcs, stories)
     python3 tools/find_helper.py --list-dups [--min 3]   the same name / the same body in several files
     python3 tools/find_helper.py --write-docs            regenerate docs/HELPERS.md
     python3 tools/find_helper.py ... --json
 
-Searches the index of tools/codeindex.py (src/, launcher/, tools/, tests/; cached in build/cache/, refreshed for the
-files that changed). Words are split from names (readFile -> read, file; rd32 -> rd, 32) and matched with synonyms
+Searches the index of tools/codeindex.py (src/, launcher/, tools/, tests/ and every game in games/; cached in build/cache/,
+refreshed for the files that changed). Every place says whose it is: [shared], [sa], [bully], [vcs], [lcs] or [stories] (both
+cities). Of matches as good as each other, shared code comes first. Stories' own copies of files that src/, tools/ or launcher/
+have too are left out. --list-dups and --write-docs look at the shared folders and San Andreas unless --game says more. Words are split from names (readFile -> read, file; rd32 -> rd, 32) and matched with synonyms
 (trim ~ strip ~ whitespace, fmt ~ snprintf, readFile ~ slurp, rd32 ~ read32 ~ peek ...). Results are grouped by name: one
 line per name with the number of files defining it, the best location (a shared header / module first), the signature
 and the first sentence of the comment above it. A name defined in many files with no shared home is a duplicate: use
@@ -84,7 +87,8 @@ def score_entry(e, terms, term_syns):
     return total
 
 
-def search(index, words, kind=None):
+def search(index, words, kind=None, shared_first=False):
+    """Matches grouped by name, best first. shared_first: shared code before a game's own (a head start, and first in its group)."""
     terms = [w.lower() for w in words if w.strip()]
     # a camelCase query word also searches its parts (readFile -> readfile, read, file)
     extra = []
@@ -105,7 +109,7 @@ def search(index, words, kind=None):
         if s <= 0 and extra:
             s = 0.5 * score_entry(e, extra, [ci.synonyms(t) for t in extra])
         if s > 0:
-            results.append((s, e))
+            results.append((s + (1.5 if shared_first and not ci.owner_of(e["file"]) else 0), e))
     groups = collections.OrderedDict()
     for s, e in sorted(results, key=lambda x: (-x[0], x[1]["file"], x[1]["line"])):
         key = (e["name"], "data" if e["kind"] in ("const", "define") else "code")
@@ -114,7 +118,7 @@ def search(index, words, kind=None):
     out = list(groups.values())
     for g in out:
         g["files"] = sorted({e["file"] for e in g["items"]})
-        g["items"].sort(key=lambda e: (not (ci.is_shared_home(e["file"]) and not e.get("anon")),
+        g["items"].sort(key=lambda e: (shared_first and ci.owner_of(e["file"]) != "", not (ci.is_shared_home(e["file"]) and not e.get("anon")),
                                        e["kind"] == "decl", e["file"].startswith("tests/"), e["file"], e["line"]))
         is_c = any(not e["file"].endswith(".py") for e in g["items"])
         g["home"] = ci.HELPER_HOME.get(g["name"]) if is_c else None
@@ -123,16 +127,17 @@ def search(index, words, kind=None):
     return out
 
 
-def homes_for(words):
+def homes_for(words, game=None):
     """[(home, what, exists)] of docs/HELPERS.md whose file stem or helper names a query word (or a synonym) names:
     `find_helper.py env switch` -> src/util/env.h first, before the file-local copies."""
     terms = set().union(*(ci.synonyms(w) for w in words)) if words else set()
     stem = lambda home: os.path.splitext(os.path.basename(home))[0].lower()  # noqa: E731
     return [(home, what, os.path.exists(os.path.join(ci.ROOT, home))) for home, what, names in ci.HOMES
-            if terms & ({n.lower() for n in names.split()} | {stem(home)})]
+            if terms & ({n.lower() for n in names.split()} | {stem(home)})
+            and (not game or not ci.owner_of(home) or ci.in_game(home, game))]
 
 
-def print_results(groups, limit, show_all):
+def print_results(groups, limit, show_all, game=None):
     if not groups:
         print("no match. Nothing like it is indexed: write it in its shared home (docs/HELPERS.md), not file-local.")
         return
@@ -142,12 +147,18 @@ def print_results(groups, limit, show_all):
         vnote = ""
         if g["kind"] in ("const", "define") and len(values) > 1:
             vnote = "  !! %d different values: %s" % (len(values), ", ".join("0x%X" % v for v in values[:6]))
+        by_game = {}
+        for e in g["items"]:
+            by_game.setdefault(ci.owner_of(e["file"]) or "shared", set()).add(e.get("value"))
+        if vnote and len(by_game) > 1:
+            vnote = "  !! each game has its own: %s" % "; ".join(
+                "%s %s" % (k, ", ".join("0x%X" % x for x in sorted(x for x in v if x is not None)[:4]) or "?") for k, v in sorted(by_game.items()))
         print("[%4.1f] %s  (%s, %d file%s)%s" % (g["score"], g["name"], g["kind"], n, "" if n == 1 else "s", vnote))
         items = g["items"] if show_all else g["items"][:3]
         for e in items:
             doc = first_sentence(e.get("doc"))
             local = " [file-local]" if e.get("anon") else ""
-            print("    %s:%d  %s%s" % (e["file"], e["line"], e["sig"][:150], local))
+            print("    [%s] %s:%d  %s%s" % (ci.owner_of(e["file"]) or "shared", e["file"], e["line"], e["sig"][:150], local))
             if doc:
                 print("        // %s" % doc)
         if len(g["items"]) > len(items):
@@ -155,10 +166,12 @@ def print_results(groups, limit, show_all):
             print("    +%d more: %s%s" % (len(more), ", ".join(more[:6]), ", ..." if len(more) > 6 else ""))
         if n >= 3 or g["home"]:
             home = g["home"]
+            if home and game and ci.owner_of(home) and not ci.in_game(home, game):
+                home = None  # another game's header
             exists = home and os.path.exists(os.path.join(ci.ROOT, home))
             if home:
                 print("    -> home: %s%s" % (home, "" if exists else " (planned: create it there, do not copy)"))
-            elif n >= 3:
+            elif n >= 3 and not (vnote and len(by_game) > 1):  # (a number of each game's own is no copy)
                 print("    -> %d copies and no shared home: see docs/HELPERS.md before adding another" % n)
     if len(groups) > limit:
         print("(%d more names; --limit N)" % (len(groups) - limit))
@@ -268,8 +281,8 @@ def write_docs(index, path):
     names = same_name_groups(index, 4)
     lines = ["# Shared helpers: where they live", "",
              "Generated by `python3 tools/find_helper.py --write-docs` (do not edit by hand). Before writing a helper,",
-             "search for it: `python3 tools/find_helper.py <words>`; before using a game address or struct offset:",
-             "`python3 tools/guestfn.py <addr|name>` / `python3 tools/guestfield.py <struct> [offset]`. Rules:",
+             "search for it: `python3 tools/find_helper.py <words>` (every game; `--game bully` narrows); before using a game address or struct offset:",
+             "`python3 tools/guestfn.py <addr|name>` / `python3 tools/guestfield.py <struct> [offset]` (`--game` for another game than San Andreas). Rules:",
              "[HELPERS.md](HELPERS.md). The clone gate (`tools/check_duplicates.py`) fails on a new copy.",
              "", "## Homes", "", "| Home | What | Status |", "|---|---|---|"]
     for home, what, _ in ci.HOMES:
@@ -324,11 +337,15 @@ def main():
     ap.add_argument("--list-dups", action="store_true")
     ap.add_argument("--min", type=int, default=3, help="--list-dups: names defined in at least this many files")
     ap.add_argument("--write-docs", nargs="?", const=os.path.join(ci.ROOT, "docs", "HELPERS.md"), metavar="PATH")
+    ap.add_argument("--game", choices=list(ci.GAMES), help="only this game's code and the shared code (default: every game)")
     ap.add_argument("--root", default=ci.ROOT, help=argparse.SUPPRESS)
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--rebuild", action="store_true")
     a = ap.parse_args()
-    index = ci.load(a.root, cache=not a.no_cache, rebuild=a.rebuild)
+    if a.write_docs or (a.list_dups and not a.game):
+        index = ci.load(a.root, cache=not a.no_cache, rebuild=a.rebuild)
+    else:
+        index = ci.load_with_games(a.root, cache=not a.no_cache, rebuild=a.rebuild, game=a.game)
     if a.write_docs:
         write_docs(index, a.write_docs)
         return 0
@@ -338,16 +355,16 @@ def main():
     if not a.words:
         ap.print_help()
         return 2
-    groups = search(index, a.words, a.kind)
+    groups = search(index, a.words, a.kind, shared_first=True)
     if a.json:
         print(json.dumps([{"name": g["name"], "score": round(g["score"], 2), "kind": g["kind"], "files": g["files"],
-                           "home": g["home"], "items": [{"file": e["file"], "line": e["line"], "sig": e["sig"],
+                           "home": g["home"], "items": [{"game": ci.owner_of(e["file"]) or "shared", "file": e["file"], "line": e["line"], "sig": e["sig"],
                                                          "doc": first_sentence(e.get("doc"), 200), "file_local": bool(e.get("anon"))}
                                                         for e in g["items"]]} for g in groups[:a.limit]], indent=1))
     else:
-        for home, what, exists in homes_for(a.words):
+        for home, what, exists in homes_for(a.words, a.game):
             print("home: %s  %s%s" % (home, what, "" if exists else "  (planned: create it there, do not copy)"))
-        print_results(groups, a.limit, a.all)
+        print_results(groups, a.limit, a.all, a.game)
     return 0
 
 

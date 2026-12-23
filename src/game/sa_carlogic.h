@@ -23,7 +23,7 @@
 //   u32 nFaces;   { u32 a, b, c; u8 surface[4]; } * n                                (16 bytes each)
 #pragma once
 
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +90,6 @@ namespace sa::carlogic
     bool damOkEnabled();
     // The `_ok` sibling (same parent) of a `_dam` frame, -1 none. damagedAtOk: every such `_dam` frame takes its sibling's local
     // matrix, the absolute matrices (ltm) below are recomputed; returns how many frames it changed.
-    int okSibling(const sa::rwpc::Clump &c, int frame);
-    int damagedAtOk(sa::rwpc::Clump &c);
+    int okSibling(const core::rw::pc::Clump &c, int frame);
+    int damagedAtOk(core::rw::pc::Clump &c);
 }

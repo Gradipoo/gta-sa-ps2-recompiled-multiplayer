@@ -10,7 +10,7 @@
 // from a key to its neighbour, for the arrow keys / D-pad / stick of the page.
 #pragma once
 
-#include "game/sa_toolkeys_core.h"
+#include "core/input/tool_keys_core.h"
 
 #include <functional>
 #include <string>
@@ -26,9 +26,9 @@ namespace gtasa::keymap
         Tool, // a tool key of the port: screenshot, bug capture, recording, report page, debug overlay, performance log
         Mod,  // a key the enabled mods' scripts react to (Mod keys scan: CLEO bytes, Lua names, ini settings; exact when seen)
     };
-    // controls.tool_keys: how the tool keys are pressed (Off / Chord / Plain). THE enum is the dispatcher's (sa_toolkeys_core.h): the
+    // controls.tool_keys: how the tool keys are pressed (Off / Chord / Plain). THE enum is the dispatcher's (core/input/tool_keys_core.h): the
     // page and the dispatcher cannot disagree about what a mode is.
-    using ToolMode = toolkeys::Mode;
+    using ToolMode = core::toolkeys::Mode;
 
     // What the registries say (filled by sa_keymap.cpp, or by a test).
     struct Binding

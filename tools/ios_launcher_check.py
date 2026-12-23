@@ -15,6 +15,7 @@ it (tests/ios_launcher_host: the app's own shim files, not the game) for the iPh
 
 Usage:  python3 tools/ios_launcher_check.py [--keep] [--run] [--disc ISO] [--tap X,Y@S ...] [--shots DIR]
                                             [--seconds N] [--device "iPhone 17 Pro"] [--sdl-source DIR]
+                                            [--rcheevos-source DIR]
 Exit code 0 when everything holds (2: not a Mac / no iOS SDK / a build failed).
 """
 import argparse
@@ -46,13 +47,13 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
-def build_host(scratch, sdl, env, shader_defines):
+def build_host(scratch, sdl, rcheevos, env, shader_defines):
     import toolchain as tc
     tree = os.path.join(scratch, "host-build")
     cmd = ["cmake", "-S", os.path.join(ROOT, "tests", "ios_launcher_host"), "-B", tree, "-G", "Ninja",
            "-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphonesimulator", "-DCMAKE_OSX_ARCHITECTURES=arm64",
            "-DCMAKE_OSX_DEPLOYMENT_TARGET=16.0", "-DCMAKE_BUILD_TYPE=Release", "-DFETCHCONTENT_SOURCE_DIR_SDL3=" + sdl,
-           "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"] + tc.python_defines() + shader_defines
+           "-DFETCHCONTENT_SOURCE_DIR_RCHEEVOS=" + rcheevos, "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"] + tc.python_defines() + shader_defines
     for step, c in (("configure", cmd), ("build", ["cmake", "--build", tree])):
         r = subprocess.run(c, env=env, capture_output=True, text=True)
         log = os.path.join(scratch, "host-%s.log" % step)
@@ -141,6 +142,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=12, help="how long the host runs before the log is read")
     ap.add_argument("--device", default="iPhone 17 Pro", help="the simulator model to make")
     ap.add_argument("--sdl-source")
+    ap.add_argument("--rcheevos-source")
     a = ap.parse_args()
     if sys.platform != "darwin":
         print("this check runs on macOS")
@@ -152,6 +154,10 @@ def main():
     if not sdl:
         print("no SDL3 source found (deps/sdl3, build/*/_deps/sdl3-src): build the game once, or pass --sdl-source")
         return 2
+    rcheevos = sa_paths.rcheevos_source(a.rcheevos_source)
+    if not rcheevos:
+        print("no rcheevos source found (deps/rcheevos, build/*/_deps/rcheevos-src): build the game once, or pass --rcheevos-source")
+        return 2
     import shader_tools
     import toolchain as tc
     env = tc.build_env()
@@ -160,7 +166,7 @@ def main():
     scratch = tempfile.mkdtemp(prefix="sa_ioslauncher_")
     print("scratch folder:", scratch)
     try:
-        tree = build_host(scratch, sdl, env, shader_tools.cmake_defines(env))
+        tree = build_host(scratch, os.path.abspath(sdl), os.path.abspath(rcheevos), env, shader_tools.cmake_defines(env))
         if not tree:
             return 2
         symbols = exported(tree)

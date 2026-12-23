@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "id": "urbanize",
+  "needs_launcher": "0.1.3",
+  "name": "Urbanize",
+  "version": "12-25",
+  "authors": [
+    "Junior_Djjr"
+  ],
+  "page": "https://www.mixmods.com.br/2025/06/urbanize/",
+  "summary": "More life in the streets: people who sit, talk, work and queue at hundreds of places, and 16,000 extra props.",
+  "credits": "Junior_Djjr also thanks Ezekiel, Mixamo, GTA IV, Keri and Crazed.",
+  "download_mb": 8,
+  "unpacked_mb": 15,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "urbanize"
+    ],
+    "inside": [
+      "urbanize - root.cs",
+      "djjr_urbanize.ifp"
+    ]
+  },
+  "platforms": {
+    "windows": "works_in_part",
+    "macos": "untested",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": null,
+      "main": true,
+      "status": "partly",
+      "note": null
+    }
+  ],
+  "never_installed": [],
+  "known_issues": [
+    "Things people hold, such as phones, cigarettes and umbrellas, do not show.",
+    "A few scenes do not appear: gas stations and broken-down cars.",
+    "For fewer or more people, copy Urbanize.ini from a folder in (settings) into CLEO/Urbanize of the installed mod."
+  ],
+  "source": "docs/MOD_INDEX.md#map-mods"
+}

@@ -1,9 +1,9 @@
-// Unit test for src/game/sa_rwpc.cpp (the RenderWare clump / texture dictionary reader). Standalone:
-//   clang++ -std=c++17 -O1 -I src tools/tests/rwpc_test.cpp src/game/sa_rwpc.cpp -o <out>/rwpc_test
+// Unit test for src/core/rw/rwpc.cpp (the RenderWare clump / texture dictionary reader). Standalone:
+//   clang++ -std=c++17 -O1 -I src tools/tests/rwpc_test.cpp src/core/rw/rwpc.cpp -o <out>/rwpc_test
 //   <out>/rwpc_test [--dump <dir>] file.dff|file.txd ...
 // Prints counts and bounds and checks them for sanity (finite, indices in range, every texture decoded); --dump writes
 // each texture as a PPM (and its alpha) to <dir>. Exit code 1 on any failure. Test files are mod files you own; none ship here.
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <cmath>
 #include <cstdio>
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-using namespace sa::rwpc;
+using namespace core::rw::pc;
 
 static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_fail; std::printf("  FAIL: " __VA_ARGS__); std::printf("\n"); } } while (0)

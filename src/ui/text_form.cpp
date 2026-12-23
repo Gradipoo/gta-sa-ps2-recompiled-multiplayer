@@ -3,6 +3,7 @@
 
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
+#include "ui/gametext.h"
 #include "ui/menu_touch.h"
 #include "ui/overlay_exit.h"
 #include "ui/pad_typer.h"
@@ -29,12 +30,14 @@ namespace ui::textform
         constexpr int kMaxFields = 6;
 
         bool g_open = false;
+        std::mutex g_askMu;
+        std::vector<Form> g_asked; // [sa] requestForm: opened by draw()
         int g_closeWait = 0;
         Form g_form;
         char g_buf[kMaxFields][kBuf] = {};
         bool g_focusFirst = false, g_refocus = false;
         int g_field = 0;
-        std::string g_stateText;
+        std::string g_places; // where the fields and Save are, 0..1 of the window (tests)
 
         padtype::Buttons g_pad;
         padtype::Typer g_typer;
@@ -76,6 +79,11 @@ namespace ui::textform
         g_field = 0;
         ui::overlay::swallow(); // the press that opened it is not its close
     }
+    void requestForm(Form form)
+    {
+        std::lock_guard<std::mutex> l(g_askMu);
+        g_asked.assign(1, std::move(form));
+    }
     bool formOpen() { return g_open; }
     void closeForm() { endForm(false); }
     bool blocksKeys() { return g_open || g_closeWait > 0; }
@@ -96,8 +104,9 @@ namespace ui::textform
     std::string formState()
     {
         char b[200];
-        std::snprintf(b, sizeof b, "open=%d title=%s fields=%d", g_open ? 1 : 0, g_open ? g_form.title.c_str() : "", g_open ? static_cast<int>(g_form.fields.size()) : 0);
-        return b;
+        std::snprintf(b, sizeof b, "open=%d title=%s fields=%d typing=%d", g_open ? 1 : 0, g_open ? g_form.title.c_str() : "", g_open ? static_cast<int>(g_form.fields.size()) : 0,
+                      ImGui::GetIO().WantTextInput ? 1 : 0); // typing: a phone shows its keyboard
+        return g_open ? b + g_places : b;
     }
 
     namespace
@@ -164,6 +173,15 @@ namespace ui::textform
 
     void draw()
     {
+        {
+            std::vector<Form> asked;
+            {
+                std::lock_guard<std::mutex> l(g_askMu);
+                asked.swap(g_asked);
+            }
+            if (!asked.empty())
+                openForm(std::move(asked.front()));
+        }
         if (g_open)
             takeRequests();
         if (!g_open)
@@ -181,10 +199,11 @@ namespace ui::textform
         const float fs = ui::theme::bodySize(touch ? 1.0f : 0.9f), pad = std::round(fs * 0.8f);
         const float availW = tmx.x1 - tmx.x0, availH = tmx.y1 - tmx.y0;
         const bool multi = std::any_of(g_form.fields.begin(), g_form.fields.end(), [](const Field &f) { return f.multiline; });
+        const bool padMode = padtype::padActive();
         const float w = std::min(availW * 0.97f, std::round(fs * (touch ? 46.0f : 52.0f)));
-        const float want = fs * (6.0f + 4.0f * static_cast<float>(g_form.fields.size()) + (multi ? 6.0f : 0.0f));
+        const float want = fs * (6.0f + 4.0f * static_cast<float>(g_form.fields.size()) + (multi ? 6.0f : 0.0f) + (padMode ? 7.0f : 0.0f)); // a controller: its row of letters below the fields
         const float h = std::min(availH * 0.96f - tm::topInset(), std::round(want));
-        const float x0 = tmx.x0 + (availW - w) * 0.5f, y0 = std::max(tmx.y0 + (availH - h) * 0.5f, vp->Pos.y + tm::topInset());
+        const float x0 = tmx.x0 + (availW - w) * 0.5f, y0 = std::max(tmx.y0 + (touch ? 0.0f : (availH - h) * 0.5f), vp->Pos.y + tm::topInset()); // touch: the system's keyboard covers the lower half
         const float btnH = std::max(fs * 2.0f, touch ? tm::targetSize() : 0.0f);
         ImGui::SetNextWindowPos(ImVec2(x0, y0));
         ImGui::SetNextWindowSize(ImVec2(w, h));
@@ -200,7 +219,6 @@ namespace ui::textform
         const ImGuiWindowFlags wf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav;
         bool save = false, cancel = false;
         const int nf = static_cast<int>(g_form.fields.size());
-        const bool padMode = padtype::padActive();
         if (padMode)
         {
             ImGuiIO &io = ImGui::GetIO();
@@ -223,23 +241,30 @@ namespace ui::textform
         {
             ImGui::PushFont(ui::theme::font(), fs);
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(P.accent));
-            ImGui::TextUnformatted(g_form.title.c_str());
+            ImGui::TextUnformatted(gametext::tr(g_form.title).c_str());
             ImGui::PopStyleColor();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(P.dim));
             ImGui::PushTextWrapPos(0.0f);
             if (!g_form.note.empty())
-                ImGui::TextUnformatted(g_form.note.c_str());
+                ImGui::TextUnformatted(gametext::tr(g_form.note).c_str());
             if (padMode && nf > 1)
-                ImGui::TextUnformatted("LB / RB (L1 / R1): next field.  Start saves.");
+                ImGui::TextUnformatted(gametext::tr("LB / RB (L1 / R1): next field.  Start saves.").c_str());
             else if (padMode)
-                ImGui::TextUnformatted("Start saves.");
+                ImGui::TextUnformatted(gametext::tr("Start saves.").c_str());
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
+            g_places.clear();
+            const auto notePlace = [&](const char *what) {
+                const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                char t[64];
+                std::snprintf(t, sizeof t, " %s=%.4f,%.4f", what, ((a.x + b.x) * 0.5f - vp->Pos.x) / vp->Size.x, ((a.y + b.y) * 0.5f - vp->Pos.y) / vp->Size.y);
+                g_places += t;
+            };
             for (int i = 0; i < nf; ++i)
             {
                 const Field &f = g_form.fields[static_cast<size_t>(i)];
                 if (!f.label.empty())
-                    ImGui::TextUnformatted(f.label.c_str());
+                    ImGui::TextUnformatted(gametext::tr(f.label).c_str());
                 ImGui::SetNextItemWidth(-1.0f);
                 const std::string id = "##tf" + std::to_string(i);
                 if ((i == 0 && g_focusFirst) || (padMode && g_refocus && i == g_field))
@@ -253,20 +278,27 @@ namespace ui::textform
                     ImGui::InputTextMultiline(id.c_str(), g_buf[i], static_cast<size_t>(f.maxLen) + 1, ImVec2(-1.0f, std::max(fs * (padMode ? 3.0f : 6.0f), h * (padMode ? 0.14f : 0.28f))), ImGuiInputTextFlags_WordWrap);
                 else if (ImGui::InputText(id.c_str(), g_buf[i], static_cast<size_t>(f.maxLen) + 1, ImGuiInputTextFlags_EnterReturnsTrue))
                     save = true; // Enter in a one-line field saves (a form with one field is a prompt)
+                notePlace("field");
             }
             if (!padMode)
             {
-                if (ImGui::Button(g_form.saveLabel.c_str(), ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
+                if (ImGui::Button(gametext::tr(g_form.saveLabel).c_str(), ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
                     save = true;
+                notePlace("save");
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
+                if (ImGui::Button(gametext::tr("Cancel").c_str(), ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
                     cancel = true;
             }
             ImGui::PopFont();
         }
         ImGui::End();
         if (padMode)
-            padtype::draw(g_typer, ImGui::GetForegroundDrawList(), ui::theme::font(), fs, x0 + pad, y0 + h - pad * 0.5f, w - pad * 2.0f, false);
+        {
+            const float top = padtype::draw(g_typer, ImGui::GetForegroundDrawList(), ui::theme::font(), fs, x0 + pad, y0 + h - pad * 0.5f, w - pad * 2.0f, false);
+            char t[32];
+            std::snprintf(t, sizeof t, " letters=%.4f", (top - vp->Pos.y) / vp->Size.y);
+            g_places += t;
+        }
         ImGui::PopStyleColor(5);
         ImGui::PopStyleVar(4);
         // [exit] Escape and the control channel's `overlay press esc|b|start` close it unsaved (on a real pad B erases a character and Start saves)

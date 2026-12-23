@@ -39,12 +39,16 @@ namespace spawn
     void begin(Source s);
     // Returns the number of vehicles (cars) or peds that were created in view and must be taken back by the caller
     // (policy only; the game removes them with its own code at the next opportunity, see sa_popspawn.cpp).
-    void end(Source s);
+    void end(Source s, bool cut = false); // cut: an EE checkpoint cut the call short, it goes on after this and makes its people then
 
     // The game's own removal code is about to run / ran for an entity (kind 0 vehicle, 1 ped; by 1 = PossiblyRemoveVehicle,
     // 2 = ManagePed said remove): the watcher attributes the despawn to it.
     void removalBegin(int kind, uint32_t entity, int by);
     void removalEnd(int kind, uint32_t entity);
+
+    // [sa] Quiet traffic: true when a parked car generator at `at` would make its car in plain sight (in view, not hidden by the map, within the
+    // distance cars are drawn): the caller puts the making off until the player looks away (SA_CAR_QUIET, SA_CAR_PARKED).
+    bool parkedCarInSight(const float at[3]);
 
     // PossiblyRemoveVehicle(vehicle): true = skip the call (policy on, the vehicle is in view: removal deferred).
     bool deferVehicleRemoval(uint32_t vehicle);
@@ -70,11 +74,19 @@ namespace spawn
     // `tries`: calls allowed per reference step (1 = one per 1/30 s; [sa] the ped channel passes the ped density, see sa_population.cpp).
     bool timeGate(int channel, float tries = 1.0f);
 
-    // Peds created in view / next to the player / on another ped are queued here by frame(); the caller removes them with the
-    // game's own CPopulation::RemovePed (0x1AC590). Returns how many were copied (at most n).
-    int takePedKills(uint32_t *out, int n);
-    // SA_PED_TAKEBACK=3: ManagePed's answer for a queued ped becomes "remove" (the game's own caller removes it)
-    bool pedTakebackWanted(uint32_t ped);
+    // [sa] Realistic spawning: was this person, made a frame ago, put in view, on the player or on another person, and does he go again for it
+    // (SA_PED_TAKEBACK)? Once true, the caller removes him: the game does not read ManagePed's answer (0x1A9670).
+    bool pedTakenBack(uint32_t ped, bool far);
+
+    double stepMs(); // [sa] game ms this frame stands for
+    // [sa] Game ms since the ped was last in the widened view, hidden by the map or not (a huge number: never, or not a ped of the pool)
+    double pedUnseenMs(uint32_t ped);
+    bool aboutInView(const float at[3]); // [sa] in the view (a little wider), hidden by the map or not
+    // [sa] true (once) when the ped's removal was put off in the ManagePed call that just ran: the game then only marks it to fade out, and it
+    // would be gone a second later all the same; the caller takes the mark back
+    bool pedHeldNow(uint32_t ped);
+    // [sa] the ped is faded out by the game (marked earlier): its end counts as ManagePed's
+    void pedFading(uint32_t ped);
 
     void resetStats();
     // One line for the `popwatch` control command.

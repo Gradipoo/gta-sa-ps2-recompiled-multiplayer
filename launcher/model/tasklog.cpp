@@ -1,4 +1,5 @@
 #include "tasklog.h"
+#include "core/game.h"
 
 #include "core/text.h"
 #include "modlog.h"
@@ -89,7 +90,7 @@ namespace launcher::tasklog
         m_file.open(m_path, std::ios::binary | std::ios::trunc);
         if (!m_file)
             return false;
-        m_file << "GTA San Andreas Recompiled - task log\n";
+        m_file << core::kGame.name << " - task log\n";
         m_file << "Started:   " << core::localTime(now, "%Y-%m-%d %H:%M:%S") << "\n";
         m_file << "Task:      " << title << " (" << kind << ")\n";
         m_file << "Command:   " << command << "\n";

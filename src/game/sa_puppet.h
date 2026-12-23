@@ -110,6 +110,13 @@ namespace gtasa::puppet
     void setHealth(int index, float health, float armour);
     // the puppet's whole clothes description (fat / muscle at +0x70 / +0x74) and its character's proportions
     bool setLook(int index, const uint8_t clothes[kClothesDescSize], int character);
+    // [sa fork] upstream's multiplayer: a ped of CJ's model that is no puppet (a player's ghost, by script handle) in a player's look,
+    // with the game's clothes rebuild (held back while a cutscene is loaded, like every look) and the character's proportions. done
+    // (game thread): false when the ped is gone or has another model. undressPed: its proportions are forgotten (it is going).
+    bool dressPed(int32_t handle, const uint8_t clothes[kClothesDescSize], int character, std::function<void(bool)> done = nullptr);
+    void undressPed(int32_t handle);
+    // this game's CJ's look as last sampled (clothes description with fat / muscle, starting character); false before the first frame
+    bool localLook(uint8_t clothes[kClothesDescSize], int &character);
     // the puppet's car: null = on foot (it gets out), else a copy of the remote player's vehicle is made the first time
     // (or the last one it drove is reused), the puppet is put in, and the copy follows the remote one from then on.
     // A passenger is put in the car of the puppet / local player named by driverIsMe / driverPuppet.

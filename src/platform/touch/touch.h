@@ -50,6 +50,12 @@ namespace touch
     bool handleFinger(const Finger &f);
     // Every finger let go (the app went to the background, the window lost the focus): nothing stays held.
     void cancelAll();
+    // [sa] Buttons that a game script draws on the HUD (hud.button): asked before the controls; true: the finger is the script's. Not while
+    // a menu of ours is open.
+    void setCardFinger(bool (*fn)(const Finger &)); // [sa] the same for our own question card (game/sa_ask_card.h), asked first
+    // [sa] ui.menu of a script is open: like our own menus it takes fingers directly, so only the top row stays (main thread)
+    void setScriptMenu(bool shown);
+    void setScriptFinger(bool (*fn)(const Finger &));
 
     // The game's controls context (game/sa_controls.h Context) and the menus over it, once per host frame.
     enum class GameContext
@@ -65,8 +71,13 @@ namespace touch
     {
         GameContext context = GameContext::OnFoot;
         bool game = false;         // a game runs (false in the graphics test)
+        const char *weaponIcon = nullptr; // [sa] TOUCHICONS: on foot, the picture of what is in hand (icons/<name>.svg; text that stays), nullptr:
+                                          // the layout's own, for the control with "weapon"
+        bool vehicleNear = false;  // [sa] TOUCHICONS: on foot by a vehicle: the get-in button lights up
         bool settingsMenu = false; // our settings menu is open: only the top row
         bool trainer = false;      // the trainer, Mod Bay or CLEO list is open: only the top row ("panel"; else "menu")
+        bool trainerMenu = true;   // ui.trainer_menu: false takes the trainer button out of the top row
+        bool multiplayer = false;  // [sa] the player is in a game with others: the top row has the button to its page
         bool inputBlocked = false; // the game takes no input now (our menus, a cutscene skip prompt...)
         float pictureAspect = 0.0f;     // the game's picture, width / height (0: 4:3); letterboxed in the screen
         float lookRadPerCount = 0.0025f; // what one camera-drag count turns the camera by (the game's mouse look)
@@ -75,11 +86,15 @@ namespace touch
 
     // Once per host frame after the events: the pad and the drags to the input router, top-row requests, haptics.
     void frame();
-    // Inside the Dear ImGui frame (platform::endUiFrame): the controls and, while editing, the editor's toolbar.
+    // Inside the Dear ImGui frame (platform::endUiFrame): the controls and, while editing, the editor's bar, tools and sheet.
     void draw();
     // [sa] The game layer's extra drawing for the editor (its leave hint with the device's button prompts), called last in
-    // draw() while editing so the toolbar does not cover it. Main thread.
+    // draw() while editing so the bar does not cover it. Main thread.
     void setEditorOverlay(void (*fn)());
+    // A clear place near the editor's bar for a w x h text (its top left corner). False: none now (a finger moves a control).
+    bool editorHintSpot(float w, float h, float &x, float &y);
+    // [sa] The menu language for the editor's words (ui/gametext.h trs; the platform library does not link it). Unset: English.
+    void setTranslator(std::string (*tr)(const std::string &));
 
     // Where the player's layout file (touch_controls.json) is kept; before the first frame. Unset: SA_DATA_DIR.
     void setDataDir(const std::string &dir);
@@ -99,6 +114,7 @@ namespace touch
         Mode mode = Mode::Auto;
         int scale = 100;   // % (70..140)
         int opacity = 65;  // % (30..100)
+        int topScale = 100, topOpacity = 100; // % (60..140, 20..100): the row of small buttons at the top, apart from the rest
         bool leftHanded = false;
         bool haptics = true;
         bool look = true;  // drag to look around (a free part of the screen turns the camera)
@@ -108,10 +124,16 @@ namespace touch
         bool lookFling = false;  // a quick flick keeps the camera turning a moment
         bool stickFloat = false; // the stick's base follows the thumb (default: fixed where the layout puts it)
         int style = 0;     // 0 Classic, 1 Minimal, 2 Outline (touch_overlay.cpp)
+        int icons = 0;     // [sa] TOUCHICONS: 0 what the button does (icons/), 1 the PS2 button it holds
+        std::string iconPack; // [sa] TOUCHICONS: the player's pack in use ("" = built-in), a folder of iconPacksDir()
     };
     // The camera drag's degrees per centimetre for a Look speed.
     inline float lookDegreesPerCm(int lookSens) { return 2.5f * static_cast<float>(lookSens < 1 ? 1 : lookSens > 20 ? 20 : lookSens); }
     Settings settings();
+    // [sa] TOUCHICONS: where icon packs live (<data folder>/icon_packs, "" = no data folder) and the ones there, by name
+    std::string iconPacksDir();
+    std::vector<std::string> iconPacks();
+    void iconPacksChanged(); // a pack was written again: the pictures are read once more
     void setSettings(const Settings &s); // saved at once
     void resetLayout();                  // every change of the editor on this screen class undone, size and opacity to the defaults
 
@@ -133,8 +155,8 @@ namespace touch
     // A mode for this run only, not saved (tests): -1 clears it.
     void setModeOverride(int mode);
 
-    // The layout editor: a tap picks a control, a drag moves it or its group, two fingers resize it; its panel picks the
-    // context shown, the selection's size, every control's size and opacity, snapping, named layouts, reset, done.
+    // The layout editor: a tap picks a control, a drag moves it or its group, two fingers resize it; a slim bar at an edge, the
+    // picked control's tools beside it and a sheet for the rest (touch_editor.h).
     void setEditing(bool on);
     bool editing();
     // [sa] Opens the editor now (the top row's pencil, the settings menu's Edit layout); any state of the game.
@@ -167,9 +189,11 @@ namespace touch
     bool touchPrimary();
     // Where the top-centre row ends (UI coordinates; 0 when it is not shown): the menus start below it.
     float topRowBottom();
+    // [sa] The same edge whether the row is shown right now or not (it comes back at a touch): the achievement pop-ups stay below it. 0: no row.
+    float topRowReserve();
     // [sa] MINIMAP: what the game's HUD keeps clear of (UI coordinates): the screen, the game's picture as the layout places
-    // it, the safe area, and a box per control shown in any gameplay context (on foot and the vehicles together, so the HUD
-    // does not jump when the player gets into a car), the top row and the Debug button. False when the overlay is not shown.
+    // it, the safe area, and a box per control shown in the gameplay context of now (on foot or a vehicle; in a menu the
+    // last of them), the top row and the Debug button. False when the overlay is not shown.
     struct KeepOut
     {
         float w = 0.0f, h = 0.0f;
@@ -190,7 +214,7 @@ namespace touch
     void setPpiOverride(float ppi);
     void setFoldOverride(int fold, float angle);
     // Tests: the editor's selection as its panel and fingers change it - "select" <CONTROL>, "whole" on|off, "size" <%>,
-    // "snap" on|off, "reset". False when not editing or unknown.
+    // "snap" on|off, "reset", "undo", "page" contexts|more|layouts|off. False when not editing or unknown.
     bool editorCommand(const std::string &verb, const std::string &arg);
 
     // [android] The launcher's settings (Controls page, Java SharedPreferences) at game start: applied when they changed

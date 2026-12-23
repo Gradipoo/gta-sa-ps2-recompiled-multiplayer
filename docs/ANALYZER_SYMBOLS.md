@@ -7,8 +7,8 @@ The database is made from Sony's libraries, so this repository does not bundle i
 (`PS2X_WITH_SCE_SYMBOLS=OFF`) the analyzer is built with a stub: it runs, finds functions by its other passes (debug
 symbols, JAL scan, control flow) and prints `symbol database not bundled; generate your own from your own SDK`
 for the SDK-naming step. The game recompile (`tools/recompile.py`) does not depend on it: the main ELF's library
-functions are listed in `game/sa`, and the library functions of the `.NM` overlays that must run as runtime stubs (MPEG.NM's
-libmpeg / IPU calls) are pinned in `tools/sa_overlays.py` (`PINNED_STUBS`). Without that list MPEG.NM compiled its own
+functions come from the game's own configuration (San Andreas: `game/sa`), and the library functions of San Andreas'
+`.NM` overlays that must run as runtime stubs (MPEG.NM's libmpeg / IPU calls) are pinned in `tools/sa_overlays.py` (`PINNED_STUBS`). Without that list MPEG.NM compiled its own
 libmpeg, which needs an IPU the runtime does not emulate, and every boot movie hung with no picture (2026-12-01 to 12-04).
 
 Two ways to get the names:

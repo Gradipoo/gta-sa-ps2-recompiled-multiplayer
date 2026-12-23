@@ -2,13 +2,14 @@
 #include "game/sa_hle_world.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_hle_vehicles.h"
-#include "game/sa_vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_vehicles / sa_moddraw)
+#include "core/vu1/vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_vehicles / sa_moddraw)
 #include "game/sa_hle_water.h"
 #include "game/sa_hle_untimed.h"
 #include "game/sa_moddraw.h"
 
 #include "runtime/gs/gs_backend.h"
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_keyed.h" // FlatMap64
 #include "runtime/ps2_hle_survey.h"
 #include "runtime/ps2_vu1_untimed.h"
 #include "runtime/gs/gs_hw.h"
@@ -34,10 +35,10 @@ namespace sa::hleworld
                 return false;
             uint32_t w1038 = 0, w00b0 = 0;
             std::memcpy(&w1038, c.vuCode + 0x1038u, sizeof(w1038));
-            if (w1038 != vu1win::kCode1038BuildingDN)
+            if (w1038 != core::vu1win::kCode1038BuildingDN)
                 return false;
             std::memcpy(&w00b0, c.vuCode + 0x00b0u, sizeof(w00b0));
-            if (vu1win::helperProgram(w00b0))
+            if (core::vu1win::helperProgram(w00b0))
                 return false;
             return true;
         }
@@ -244,7 +245,7 @@ namespace sa::hleworld
         {
             std::thread::id owner;
             bool haveOwner = false;
-            std::unordered_map<uint64_t, uint64_t> use; // meshKey -> last use (a batch counter)
+            ps2x::gs::FlatMap64 use; // meshKey -> last use (a batch counter)
             uint64_t tick = 0;
             uint64_t missesSeen = 0;
             size_t cap = 0;
@@ -260,7 +261,6 @@ namespace sa::hleworld
                     haveOwner = true;
                     cap = size_t(sa_env::ulongOr("SA_WORLD_MESH_CAP", 11000u));
                     cap = std::max<size_t>(cap, 64u);
-                    use.reserve(cap + cap / 2);
                     stat = sa_env::isSet("SA_WORLD_MESH_STAT");
                 }
                 return owner == me;
@@ -279,7 +279,9 @@ namespace sa::hleworld
             void releaseOldest(GS *gs)
             {
                 // past the cap: the oldest quarter goes (never one used in the last cap / 4 batches)
-                std::vector<std::pair<uint64_t, uint64_t>> byAge(use.begin(), use.end());
+                std::vector<std::pair<uint64_t, uint64_t>> byAge;
+                byAge.reserve(use.size());
+                use.forEach([&](uint64_t key, uint64_t last) { byAge.emplace_back(key, last); });
                 const size_t n = byAge.size() / 4;
                 std::nth_element(byAge.begin(), byAge.begin() + n, byAge.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
                 std::vector<uint64_t> keys;
@@ -371,7 +373,7 @@ namespace sa::hleworld
         // the PRIM value of the batch (VU data 1018: GIF tag, PRIM at bit 47)
         inline uint64_t d1018Prim(const ps2hle::MscalContext &c)
         {
-            return vu1win::primOf(c.vuData);
+            return core::vu1win::primOf(c.vuData);
         }
 
         bool nativeWorldLog()
@@ -594,9 +596,12 @@ namespace sa::hleworld
                 b.v[i].col = col;
             }
             float k[64] = {};
-            const float *clipZW = vu1win::windowFromData(c.vuData, k).clipZW;
+            const float *clipZW = core::vu1win::windowFromData(c.vuData, k).clipZW;
             // the output loops' cull: the strip triangle ending at vertex i gets ADC when the screen-space winding of (i-2, i-1, i) is
-            // positive for even i, negative for odd i (det of the homogeneous x, y, w rows = w0 w1 w2 * the screen area)
+            // positive for even i, negative for odd i (det of the homogeneous x, y, w rows = w0 w1 w2 * the screen area). The clip loop
+            // cuts at the near plane first, so every corner it looks at has w > 0: there the sign of det itself is the winding. Turned
+            // round for a corner behind the camera as well, walls and floors reaching past the camera went missing (issue #39, the
+            // Jefferson Motel)
             if (s_cullSign != 0)
             {
                 static thread_local std::vector<float> hv;
@@ -604,13 +609,13 @@ namespace sa::hleworld
                 for (uint32_t i = 0; i < n; ++i)
                 {
                     const RawVertex &v = b.v[i];
-                    vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
+                    core::vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
                 }
                 for (uint32_t i = 2; i < n; ++i)
                 {
                     const float *a = &hv[(i - 2) * 3], *bb = &hv[(i - 1) * 3], *cc = &hv[i * 3];
-                    float det = vu1win::stripDet(a, bb, cc);
-                    if (a[2] * bb[2] * cc[2] < 0.0f)
+                    float det = core::vu1win::stripDet(a, bb, cc);
+                    if (!b.clipLoop && a[2] * bb[2] * cc[2] < 0.0f)
                         det = -det;
                     bool culled = (i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f);
                     if (s_cullSign < 0)
@@ -629,17 +634,17 @@ namespace sa::hleworld
                 for (int l = 0; l < 3; ++l)
                     batchKey = (batchKey ^ bits[l]) * 1099511628211ull;
             }
-            vu1win::bridgeStrip(outVerts, n, [&](uint32_t i) { return b.v[i].adc; }, [&](uint32_t i) { return makeNativeVertex(b.v[i]); });
+            core::vu1win::bridgeStrip(outVerts, n, [&](uint32_t i) { return b.v[i].adc; }, [&](uint32_t i) { return makeNativeVertex(b.v[i]); });
             if (outVerts.empty())
                 return B_EMPTY;
             GSNativeDraw dr;
-            vu1win::transientStrip(dr, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
+            core::vu1win::transientStrip(dr, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
             float *kk = dr.constants;
-            vu1win::windowTex(kk, k);
-            vu1win::colourFinal(kk); // the colour is final (d1019 applied in the light pass)
+            core::vu1win::windowTex(kk, k);
+            core::vu1win::colourFinal(kk); // the colour is final (d1019 applied in the light pass)
             if (b.doFog)
-                vu1win::fog(kk, clipZW);
-            vu1win::clip(kk, c.vuData, k, b.clipLoop);
+                core::vu1win::fog(kk, clipZW);
+            core::vu1win::clip(kk, c.vuData, k, b.clipLoop);
             dr.constantCount = 60;
             GS *gs = ps2hle::gs();
             const uint64_t prim = d1018Prim(c);
@@ -762,6 +767,26 @@ namespace sa::hleworld
             }
             s_nativeLive = false;
             return false;
+        }
+
+        // SA_WORLD_QUICK_KEY / `hle worldkey 0|1|2`: the cheaper content key of a world batch. verify / 2: the old key too, and
+        // that both tell the same batches apart
+        sa_env::CompareSwitch g_quickKey{"SA_WORLD_QUICK_KEY"};
+        inline uint64_t foldedProduct(uint64_t a, uint64_t b)
+        {
+            const unsigned __int128 p = static_cast<unsigned __int128>(a) * b;
+            return static_cast<uint64_t>(p) ^ static_cast<uint64_t>(p >> 64);
+        }
+        void checkQuickKey(uint64_t old, uint64_t quick, bool sameCounts)
+        {
+            static std::unordered_map<uint64_t, uint64_t> s_quickOf, s_oldOf;
+            static uint64_t s_checked = 0, s_differ = 0;
+            const bool same = s_quickOf.emplace(old, quick).first->second == quick && s_oldOf.emplace(quick, old).first->second == old && sameCounts;
+            if (!same && ++s_differ <= 8u)
+                std::fprintf(stderr, "[sa-world-key] batch differs: key %016llx / %016llx\n", (unsigned long long)old, (unsigned long long)quick);
+            if ((++s_checked & 0x3FFFFu) == 0u)
+                std::fprintf(stderr, "[sa-world-key] %llu batches checked (%zu different ones), %llu differ\n", (unsigned long long)s_checked,
+                             s_quickOf.size(), (unsigned long long)s_differ);
         }
 
         bool beforeMscalImpl(const ps2hle::MscalContext &c, Reason &why);
@@ -955,18 +980,18 @@ namespace sa::hleworld
             if (vertexCount > 256)
             { why = R_BIGCOUNT; return c.isMscnt; }
 
-            const float *d974 = vu1win::vuRow(c.vuData, 974);
+            const float *d974 = core::vu1win::vuRow(c.vuData, 974);
             const float tNightColor = isBld ? 0.0f : d974[0]; // sa_bld_a has no day / night blend: the raw byte
             const float tNightAlpha = isBld ? 0.0f : d974[1];
 
             const uint32_t top = c.top & 0x3FFu;
 
-            const float *surfProps = vu1win::vuRow(c.vuData, 975);
-            const float *matColor = vu1win::vuRow(c.vuData, 1020);
-            const float *scaleColor = vu1win::vuRow(c.vuData, 1019);
+            const float *surfProps = core::vu1win::vuRow(c.vuData, 975);
+            const float *matColor = core::vu1win::vuRow(c.vuData, 1020);
+            const float *scaleColor = core::vu1win::vuRow(c.vuData, 1019);
 
             float k[64] = {};
-            const float *clipZW = vu1win::windowFromData(c.vuData, k).clipZW;
+            const float *clipZW = core::vu1win::windowFromData(c.vuData, k).clipZW;
 
 
             // [sa] SA_WORLD_GPU_MESH (default on, 0 = the transient path below): the batch's RAW vertex quadwords are hashed and sent;
@@ -1001,7 +1026,32 @@ namespace sa::hleworld
                 float cen[3] = {0, 0, 0};
                 int cenN = 0;
                 uint32_t colOr = 0;
-                for (uint32_t i = 0; i < vertexCount; ++i)
+                const int keyHow = g_quickKey.mode();
+                uint64_t quick[2] = {P1 ^ vertexCount, P2};
+                if (keyHow != 0)
+                    for (uint32_t i = 0; i < vertexCount; ++i)
+                    {
+                        // the same fields, two 128-bit products a vertex instead of ten 64-bit ones
+                        uint32_t w[12];
+                        std::memcpy(w, raw + size_t(i) * 12u, 48u);
+                        colOr |= w[8] | w[9] | w[10] | w[11];
+                        const uint64_t place = uint64_t(w[0]) | (uint64_t(w[1]) << 32), zAdc = uint64_t(w[2]) | (uint64_t(w[3] != 0u) << 32);
+                        const uint64_t uv = uint64_t(w[4]) | (uint64_t(w[5]) << 32);
+                        const uint64_t colour = uint64_t(w[8] & 0xFFFFu) | (uint64_t(w[9] & 0xFFFFu) << 16) | (uint64_t(w[10] & 0xFFFFu) << 32) |
+                                                (uint64_t(w[11] & 0xFFFFu) << 48);
+                        quick[0] = foldedProduct(quick[0] + place, zAdc ^ 0x589965CC75374CC3ull) ^ place;
+                        quick[1] = foldedProduct(quick[1] + uv, colour ^ 0x1D8E4E27C47D124Full) ^ uv;
+                        tris += (i >= 2u && w[3] == 0u) ? 1u : 0u;
+                    }
+                if (keyHow != 0)
+                    for (uint32_t i = 0; i < vertexCount; i += every, ++cenN)
+                        for (int a = 0; a < 3; ++a)
+                            cen[a] += float(int32_t(raw[size_t(i) * 12u + a]));
+                const uint32_t quickTris = tris;
+                const int quickCenN = cenN;
+                if (keyHow == 2)
+                    tris = 0, cenN = 0, cen[0] = cen[1] = cen[2] = 0.0f;
+                for (uint32_t i = 0; keyHow != 1 && i < vertexCount; ++i)
                 {
                     uint32_t w[12];
                     std::memcpy(w, raw + size_t(i) * 12u, 48u);
@@ -1031,6 +1081,10 @@ namespace sa::hleworld
                 if (tris == 0)
                 { why = R_EMPTY; return true; }
                 uint64_t key = acc[0] ^ ((acc[1] << 17) | (acc[1] >> 47)) ^ ((acc[2] << 31) | (acc[2] >> 33)) ^ ((acc[3] << 45) | (acc[3] >> 19));
+                if (keyHow == 2)
+                    checkQuickKey(key, quick[0] ^ ((quick[1] << 31) | (quick[1] >> 33)), tris == quickTris && cenN == quickCenN);
+                if (keyHow != 0)
+                    key = quick[0] ^ ((quick[1] << 31) | (quick[1] >> 33));
                 key = (key ^ (key >> 29)) * 0xBF58476D1CE4E5B9ull;
                 key ^= key >> 32;
                 if ((key >> 56) == 0xF3u) // the host models' tag
@@ -1057,22 +1111,21 @@ namespace sa::hleworld
                 if (hintOn)
                 {
                     g_worldSent.checkMisses();
-                    const auto it = g_worldSent.use.find(key);
-                    if (it != g_worldSent.use.end())
+                    if (uint64_t *const last = g_worldSent.use.find(key))
                     {
                         d.worldResidency = 2;
                         d.vertices = nullptr; // vertexCount / drawCount still describe the draw
-                        it->second = ++g_worldSent.tick;
+                        *last = ++g_worldSent.tick;
                     }
                     else
                         d.worldResidency = 1;
                 }
                 float *kk = d.constants;
-                vu1win::windowTex(kk, k);
-                vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
+                core::vu1win::windowTex(kk, k);
+                core::vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
                 if (doFog)
-                    vu1win::fog(kk, clipZW);
-                vu1win::clip(kk, c.vuData, k, clipLoop);
+                    core::vu1win::fog(kk, clipZW);
+                core::vu1win::clip(kk, c.vuData, k, clipLoop);
                 // 60: the day / night factors (rgb, alpha); 64..67: Q, 68: back-face pass on (see cullPlane below)
                 kk[60] = kk[61] = kk[62] = tNightColor;
                 kk[63] = tNightAlpha;
@@ -1091,7 +1144,7 @@ namespace sa::hleworld
                         for (int r = 0; r < 3; ++r)
                             for (int q = 0; q < 3; ++q)
                                 m[r][q] = H[r][col[q]];
-                        const double det = vu1win::det3d(m);
+                        const double det = core::vu1win::det3d(m);
                         kk[64 + j] = float(s_cullSign < 0 ? -det : det);
                     }
                     kk[68] = 1.0f;
@@ -1187,12 +1240,12 @@ namespace sa::hleworld
                 for (uint32_t i = 0; i < vertexCount; ++i)
                 {
                     const RawVertex &v = rawVerts[i];
-                    vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
+                    core::vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
                 }
                 for (uint32_t i = 2; i < vertexCount; ++i)
                 {
                     const float *a = &hv[(i - 2) * 3], *b = &hv[(i - 1) * 3], *cc = &hv[i * 3];
-                    const float det = vu1win::stripDet(a, b, cc);
+                    const float det = core::vu1win::stripDet(a, b, cc);
                     bool culled = (i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f);
                     if (s_cullSign < 0)
                         culled = !culled;
@@ -1225,7 +1278,7 @@ namespace sa::hleworld
                         {
                             const RawVertex &v = rawVerts[i];
                             float h[3];
-                            vu1win::homXYW(k, v.x, v.y, v.z, h);
+                            core::vu1win::homXYW(k, v.x, v.y, v.z, h);
                             const float sz = k[2] * v.x + k[6] * v.y + k[10] * v.z + k[14];
                             minW = std::min(minW, h[2]);
                             if (h[2] < 0.1f)
@@ -1243,7 +1296,7 @@ namespace sa::hleworld
                         if (minW < 3.0f)
                             std::fprintf(stderr, "[sa-probe] clip=%d mode=%x extra=%u n=%u live=%u behind=%u over=%u maxWover=%.3f minW=%.3f maxZ=%.3f c1021z=%.4f c1022z=%.4f\n",
                                          clipLoop ? 1 : 0, modeFlags, hasExtra, vertexCount, live, behind, over, maxWOver, minW, maxZ,
-                                         vu1win::vuRow(c.vuData, 1021)[2], vu1win::vuRow(c.vuData, 1022)[2]);
+                                         core::vu1win::vuRow(c.vuData, 1021)[2], core::vu1win::vuRow(c.vuData, 1022)[2]);
                     }
                 }
             }
@@ -1253,31 +1306,31 @@ namespace sa::hleworld
             outVerts.clear();
 
             // Gap: degenerate vertices bridge the restart; the odd count keeps the strip's winding parity
-            vu1win::bridgeStrip(outVerts, vertexCount, [&](uint32_t i) { return rawVerts[i].adc; },
+            core::vu1win::bridgeStrip(outVerts, vertexCount, [&](uint32_t i) { return rawVerts[i].adc; },
                                 [&](uint32_t i) { return makeNativeVertex(rawVerts[i]); });
 
             if (outVerts.empty())
             { why = R_EMPTY; return true; }
 
             GSNativeDraw d;
-            vu1win::transientStrip(d, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
+            core::vu1win::transientStrip(d, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
 
             float *kk = d.constants;
             // Texture matrix: identity for standard UVs
-            vu1win::windowTex(kk, k);
+            core::vu1win::windowTex(kk, k);
 
-            const uint64_t prim = vu1win::primOf(c.vuData);
+            const uint64_t prim = core::vu1win::primOf(c.vuData);
 
             // colour = trunc(min(offs + dn * scaleColor, 255)): scale = data[1019], offs = data[975].xyz * data[1020].x
-            vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
+            core::vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
 
             // fog F = clamp(zs * w - wOff * zs, 0, 255) (loop 0xb60: vf13.w clamped to [wOff*zs, wOff*zs + 255]); none in loop 0x940
             if (doFog)
-                vu1win::fog(kk, clipZW);
+                core::vu1win::fog(kk, clipZW);
 
             // The plain loops do not clip: the near / far planes are left open (C = (0, 0, 0, 1)). The clip loops (mode&2) clip
             // at C.z = d1021.z + d1022.z * w against +-w: near w = 0.1, far w = 400 (CLIPw in the 0xfe8 loop)
-            vu1win::clip(kk, c.vuData, k, clipLoop);
+            core::vu1win::clip(kk, c.vuData, k, clipLoop);
             d.constantCount = 60;
 
             GS *gs = ps2hle::gs();
@@ -1302,6 +1355,8 @@ namespace sa::hleworld
             }
         } s_registrar;
     }
+
+    void setQuickKey(int mode) { g_quickKey.set(mode); }
 
     void install()
     {

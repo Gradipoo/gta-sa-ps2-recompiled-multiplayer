@@ -42,6 +42,13 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "dxbc/gs_motion_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "dxbc/gs_motion_camera_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "dxbc/gs_motion_view_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
+#include "dxbc/gs_depth_alpha_ps.h"
+#include "dxbc/gs_fx_down_ps.h" // [sa]
+#include "dxbc/gs_fx_up_ps.h" // [sa]
+#include "dxbc/gs_grass_ps4.h" // [sa]
+#include "dxbc/gs_grass_ps4_ca.h" // [sa]
+#include "dxbc/gs_grass_ps5.h" // [sa]
+#include "dxbc/gs_grass_ps5_ca.h" // [sa]
 #include "dxbc/present_vs.h"
 #include "dxbc/present_ps.h"
 #include "dxbc/ui_vs.h"
@@ -49,24 +56,31 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "dxbc/gs_draw_ps0_noz.h"
 #include "dxbc/gs_draw_ps0_dual_noz.h"
 #include "dxbc/gs_draw_ps0_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps0_solid.h" // [sa]
 #include "dxbc/gs_draw_ps1_noz.h"
 #include "dxbc/gs_draw_ps1_dual_noz.h"
 #include "dxbc/gs_draw_ps1_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps1_solid.h" // [sa]
 #include "dxbc/gs_draw_ps2_noz.h"
 #include "dxbc/gs_draw_ps2_dual_noz.h"
 #include "dxbc/gs_draw_ps2_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps2_solid.h" // [sa]
 #include "dxbc/gs_draw_ps3_noz.h"
 #include "dxbc/gs_draw_ps3_dual_noz.h"
 #include "dxbc/gs_draw_ps3_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps3_solid.h" // [sa]
 #include "dxbc/gs_draw_ps4_noz.h"
 #include "dxbc/gs_draw_ps4_dual_noz.h"
 #include "dxbc/gs_draw_ps4_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps4_solid.h" // [sa]
 #include "dxbc/gs_draw_ps5_noz.h"
 #include "dxbc/gs_draw_ps5_dual_noz.h"
 #include "dxbc/gs_draw_ps5_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps5_solid.h" // [sa]
 #include "dxbc/gs_draw_ps6_noz.h"
 #include "dxbc/gs_draw_ps6_dual_noz.h"
 #include "dxbc/gs_draw_ps6_ca_noz.h" // [android]
+#include "dxbc/gs_draw_ps6_solid.h" // [sa]
 #endif
 #if defined(SA_HAVE_VULKAN)
 #include "spirv/gs_draw_vs.h"
@@ -116,6 +130,13 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "spirv/gs_motion_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "spirv/gs_motion_camera_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "spirv/gs_motion_view_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
+#include "spirv/gs_depth_alpha_ps.h"
+#include "spirv/gs_fx_down_ps.h" // [sa]
+#include "spirv/gs_fx_up_ps.h" // [sa]
+#include "spirv/gs_grass_ps4.h" // [sa]
+#include "spirv/gs_grass_ps4_ca.h" // [sa]
+#include "spirv/gs_grass_ps5.h" // [sa]
+#include "spirv/gs_grass_ps5_ca.h" // [sa]
 #include "spirv/present_vs.h"
 #include "spirv/present_ps.h"
 #include "spirv/ui_vs.h"
@@ -123,24 +144,31 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "spirv/gs_draw_ps0_noz.h"
 #include "spirv/gs_draw_ps0_dual_noz.h"
 #include "spirv/gs_draw_ps0_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps0_solid.h" // [sa]
 #include "spirv/gs_draw_ps1_noz.h"
 #include "spirv/gs_draw_ps1_dual_noz.h"
 #include "spirv/gs_draw_ps1_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps1_solid.h" // [sa]
 #include "spirv/gs_draw_ps2_noz.h"
 #include "spirv/gs_draw_ps2_dual_noz.h"
 #include "spirv/gs_draw_ps2_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps2_solid.h" // [sa]
 #include "spirv/gs_draw_ps3_noz.h"
 #include "spirv/gs_draw_ps3_dual_noz.h"
 #include "spirv/gs_draw_ps3_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps3_solid.h" // [sa]
 #include "spirv/gs_draw_ps4_noz.h"
 #include "spirv/gs_draw_ps4_dual_noz.h"
 #include "spirv/gs_draw_ps4_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps4_solid.h" // [sa]
 #include "spirv/gs_draw_ps5_noz.h"
 #include "spirv/gs_draw_ps5_dual_noz.h"
 #include "spirv/gs_draw_ps5_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps5_solid.h" // [sa]
 #include "spirv/gs_draw_ps6_noz.h"
 #include "spirv/gs_draw_ps6_dual_noz.h"
 #include "spirv/gs_draw_ps6_ca_noz.h" // [android]
+#include "spirv/gs_draw_ps6_solid.h" // [sa]
 #endif
 #if defined(SA_HAVE_METAL)
 #include "msl/gs_draw_vs.h"
@@ -188,6 +216,13 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "msl/gs_motion_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "msl/gs_motion_camera_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "msl/gs_motion_view_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
+#include "msl/gs_depth_alpha_ps.h"
+#include "msl/gs_fx_down_ps.h" // [sa]
+#include "msl/gs_fx_up_ps.h" // [sa]
+#include "msl/gs_grass_ps4.h" // [sa]
+#include "msl/gs_grass_ps4_ca.h" // [sa]
+#include "msl/gs_grass_ps5.h" // [sa]
+#include "msl/gs_grass_ps5_ca.h" // [sa]
 #include "msl/present_vs.h"
 #include "msl/present_ps.h"
 #include "msl/ui_vs.h"
@@ -195,24 +230,31 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "msl/gs_draw_ps0_noz.h"
 #include "msl/gs_draw_ps0_dual_noz.h"
 #include "msl/gs_draw_ps0_ca_noz.h" // [android]
+#include "msl/gs_draw_ps0_solid.h" // [sa]
 #include "msl/gs_draw_ps1_noz.h"
 #include "msl/gs_draw_ps1_dual_noz.h"
 #include "msl/gs_draw_ps1_ca_noz.h" // [android]
+#include "msl/gs_draw_ps1_solid.h" // [sa]
 #include "msl/gs_draw_ps2_noz.h"
 #include "msl/gs_draw_ps2_dual_noz.h"
 #include "msl/gs_draw_ps2_ca_noz.h" // [android]
+#include "msl/gs_draw_ps2_solid.h" // [sa]
 #include "msl/gs_draw_ps3_noz.h"
 #include "msl/gs_draw_ps3_dual_noz.h"
 #include "msl/gs_draw_ps3_ca_noz.h" // [android]
+#include "msl/gs_draw_ps3_solid.h" // [sa]
 #include "msl/gs_draw_ps4_noz.h"
 #include "msl/gs_draw_ps4_dual_noz.h"
 #include "msl/gs_draw_ps4_ca_noz.h" // [android]
+#include "msl/gs_draw_ps4_solid.h" // [sa]
 #include "msl/gs_draw_ps5_noz.h"
 #include "msl/gs_draw_ps5_dual_noz.h"
 #include "msl/gs_draw_ps5_ca_noz.h" // [android]
+#include "msl/gs_draw_ps5_solid.h" // [sa]
 #include "msl/gs_draw_ps6_noz.h"
 #include "msl/gs_draw_ps6_dual_noz.h"
 #include "msl/gs_draw_ps6_ca_noz.h" // [android]
+#include "msl/gs_draw_ps6_solid.h" // [sa]
 #endif
 
 namespace render
@@ -261,6 +303,19 @@ namespace render
             {kGsMotionPS, sizeof(kGsMotionPS)},
             {kGsMotionCameraPS, sizeof(kGsMotionCameraPS)},
             {kGsMotionViewPS, sizeof(kGsMotionViewPS)},
+            {kGsDepthAlphaPS, sizeof(kGsDepthAlphaPS)},
+            { // [sa]
+                {kGsDrawPS0Solid, sizeof(kGsDrawPS0Solid)},
+                {kGsDrawPS1Solid, sizeof(kGsDrawPS1Solid)},
+                {kGsDrawPS2Solid, sizeof(kGsDrawPS2Solid)},
+                {kGsDrawPS3Solid, sizeof(kGsDrawPS3Solid)},
+                {kGsDrawPS4Solid, sizeof(kGsDrawPS4Solid)},
+                {kGsDrawPS5Solid, sizeof(kGsDrawPS5Solid)},
+                {kGsDrawPS6Solid, sizeof(kGsDrawPS6Solid)},
+            },
+            {kGsFxDownPS, sizeof(kGsFxDownPS)},
+            {kGsFxUpPS, sizeof(kGsFxUpPS)},
+            {{{kGsGrassPS4, sizeof(kGsGrassPS4)}, {kGsGrassPS4CA, sizeof(kGsGrassPS4CA)}}, {{kGsGrassPS5, sizeof(kGsGrassPS5)}, {kGsGrassPS5CA, sizeof(kGsGrassPS5CA)}}},
         };
         if (backend == rhi::Backend::D3D11)
             return dxbc;
@@ -307,6 +362,19 @@ namespace render
             {kGsMotionPS_spv, sizeof(kGsMotionPS_spv)},
             {kGsMotionCameraPS_spv, sizeof(kGsMotionCameraPS_spv)},
             {kGsMotionViewPS_spv, sizeof(kGsMotionViewPS_spv)},
+            {kGsDepthAlphaPS_spv, sizeof(kGsDepthAlphaPS_spv)},
+            { // [sa]
+                {kGsDrawPS0Solid_spv, sizeof(kGsDrawPS0Solid_spv)},
+                {kGsDrawPS1Solid_spv, sizeof(kGsDrawPS1Solid_spv)},
+                {kGsDrawPS2Solid_spv, sizeof(kGsDrawPS2Solid_spv)},
+                {kGsDrawPS3Solid_spv, sizeof(kGsDrawPS3Solid_spv)},
+                {kGsDrawPS4Solid_spv, sizeof(kGsDrawPS4Solid_spv)},
+                {kGsDrawPS5Solid_spv, sizeof(kGsDrawPS5Solid_spv)},
+                {kGsDrawPS6Solid_spv, sizeof(kGsDrawPS6Solid_spv)},
+            },
+            {kGsFxDownPS_spv, sizeof(kGsFxDownPS_spv)},
+            {kGsFxUpPS_spv, sizeof(kGsFxUpPS_spv)},
+            {{{kGsGrassPS4_spv, sizeof(kGsGrassPS4_spv)}, {kGsGrassPS4CA_spv, sizeof(kGsGrassPS4CA_spv)}}, {{kGsGrassPS5_spv, sizeof(kGsGrassPS5_spv)}, {kGsGrassPS5CA_spv, sizeof(kGsGrassPS5CA_spv)}}},
         };
         if (backend == rhi::Backend::Vulkan)
             return spirv;
@@ -353,6 +421,19 @@ namespace render
             {kGsMotionPS_msl, sizeof(kGsMotionPS_msl)},
             {kGsMotionCameraPS_msl, sizeof(kGsMotionCameraPS_msl)},
             {kGsMotionViewPS_msl, sizeof(kGsMotionViewPS_msl)},
+            {kGsDepthAlphaPS_msl, sizeof(kGsDepthAlphaPS_msl)},
+            { // [sa]
+                {kGsDrawPS0Solid_msl, sizeof(kGsDrawPS0Solid_msl)},
+                {kGsDrawPS1Solid_msl, sizeof(kGsDrawPS1Solid_msl)},
+                {kGsDrawPS2Solid_msl, sizeof(kGsDrawPS2Solid_msl)},
+                {kGsDrawPS3Solid_msl, sizeof(kGsDrawPS3Solid_msl)},
+                {kGsDrawPS4Solid_msl, sizeof(kGsDrawPS4Solid_msl)},
+                {kGsDrawPS5Solid_msl, sizeof(kGsDrawPS5Solid_msl)},
+                {kGsDrawPS6Solid_msl, sizeof(kGsDrawPS6Solid_msl)},
+            },
+            {kGsFxDownPS_msl, sizeof(kGsFxDownPS_msl)},
+            {kGsFxUpPS_msl, sizeof(kGsFxUpPS_msl)},
+            {{{kGsGrassPS4_msl, sizeof(kGsGrassPS4_msl)}, {kGsGrassPS4CA_msl, sizeof(kGsGrassPS4CA_msl)}}, {{kGsGrassPS5_msl, sizeof(kGsGrassPS5_msl)}, {kGsGrassPS5CA_msl, sizeof(kGsGrassPS5CA_msl)}}},
         };
         if (backend == rhi::Backend::Metal)
             return msl;

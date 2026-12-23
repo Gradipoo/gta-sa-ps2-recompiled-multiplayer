@@ -15,6 +15,13 @@ namespace sa_util
         return std::string(s.begin(), s.end());
     }
 
+    // the same with '/' between the folders on every system
+    inline std::string u8Generic(const std::filesystem::path &p)
+    {
+        const auto s = p.generic_u8string();
+        return std::string(s.begin(), s.end());
+    }
+
     // UTF-8 text as a path
     inline std::filesystem::path pathOf(const std::string &utf8)
     {

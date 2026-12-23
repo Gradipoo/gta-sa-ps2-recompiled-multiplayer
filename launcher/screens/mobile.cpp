@@ -46,6 +46,7 @@ namespace screens
             bool overview = false, wantOverview = false;
             bool details = false;       // the "Show details" fold of the step shown
             bool advanced = false;      // iOS, the disc step: copying the disc over the cable
+            bool iosFile = false;       // iOS on a Mac: the way without Xcode was chosen (elsewhere it is the only one)
             bool ask = false;           // a fold was just opened: bring it into view
             bool discAck = false;       // iOS: the person has read that the disc is chosen in the app
             std::string confirm;        // a question asked inside the card: "licence", "install", "provision", "disc"
@@ -198,6 +199,14 @@ namespace screens
             c.y += ui::paragraph(kFontBody, px(theme::bodyText()), {c.body.x, c.y, std::min(c.body.w - px(60), px(780)), 0}, theme::kDim, sentence) + px(12);
         }
 
+        // "x.py" as this game runs it: its own tool when it has one of that name, else the shared one (tasks_internal.h toolPath)
+        std::string toolShown(const std::filesystem::path &root, const std::string &name)
+        {
+            std::error_code ec;
+            const std::filesystem::path own = std::filesystem::path(core::kGame.toolsFolder) / name;
+            return std::filesystem::is_regular_file(root / own, ec) ? launcher::pathText(own) : "tools/" + name;
+        }
+
         // the fold under every step: the commands it runs and where the logs are
         void detailsFold(Ctx &c, const std::vector<std::string> &commands)
         {
@@ -215,8 +224,15 @@ namespace screens
                 return;
             ui::label(kFontSemibold, px(theme::smallText()), {c.body.x, c.y, c.body.w, px(20)}, theme::kFaint, tr("It runs"));
             c.y += px(22);
-            for (const std::string &cmd : commands)
+            for (std::string cmd : commands)
             {
+                if (const size_t at = cmd.find("tools/"), end = cmd.find(".py", at); at != std::string::npos && end != std::string::npos)
+                {
+                    std::string shown = toolShown(c.app.root, cmd.substr(at + 6, end + 3 - at - 6));
+                    if (core::kTitleCount == 1 && std::string_view(core::kGame.toolsFolder) != "tools" && shown.rfind("tools/", 0) == 0)
+                        shown += std::string(" --game ") + core::kGame.id; // a shared tool: the launcher says it with RECOMP_GAME
+                    cmd.replace(at, end + 3 - at, shown);
+                }
                 const float h = ui::paragraphHeight(kFontMono, px(theme::smallText()), c.body.w - px(24), cmd) + px(14);
                 rect({c.body.x, c.y, c.body.w, h}, theme::kLogFill, px(8));
                 ui::paragraph(kFontMono, px(theme::smallText()), {c.body.x + px(12), c.y + px(7), c.body.w - px(24), 0}, theme::kDim, cmd);
@@ -317,19 +333,20 @@ namespace screens
             for (size_t i = 0; i < acts.size(); ++i)
             {
                 const B &b = acts[i];
-                const float w = ui::buttonWidth(b.label, b.icon);
+                const char32_t icon = ui::buttonWidth(b.label, b.icon) > footer.w ? 0 : b.icon; // a narrow page: the words matter more
+                const float w = std::min(ui::buttonWidth(b.label, icon), footer.w);
                 bool clicked = false;
                 if (twoRows && i > 0)
                 {
                     if (lx > footer.x && lx + w > footer.right())
                         continue; // (more than two rows of them: the rest is on the rail)
-                    clicked = ui::button(b.label, {lx, y1, w, h}, b.style, b.icon, b.enabled);
+                    clicked = ui::button(b.label, {lx, y1, w, h}, b.style, icon, b.enabled);
                     lx += w + gap;
                 }
                 else
                 {
                     rx -= w;
-                    clicked = ui::button(b.label, {rx, twoRows ? y2 : y1, w, h}, b.style, b.icon, b.enabled);
+                    clicked = ui::button(b.label, {rx, twoRows ? y2 : y1, w, h}, b.style, icon, b.enabled);
                     rx -= gap;
                     // Enter does the primary thing (unless the keyboard is walking the controls)
                     if (i == 0 && b.enabled && ui::inputAllowed() && !ui::state.focusVisible && platform::input.key(platform::kKeyEnter))
@@ -450,12 +467,13 @@ namespace screens
                 else
                     statusRow(c.r(), c.y, false, tr("Your disc"), tr("Not chosen yet."));
                 offer(tr("Choose your disc"), tr("Choose another"), theme::icon::kOpenFile, free, [] { chooseIso(); });
-                commands = {"python3 tools/sa_disc.py check <your .iso>"};
+                if (launcher::caps().hasDataHome) // (a game without sa_disc.py: the launcher reads the disc itself)
+                    commands = {"python3 tools/sa_disc.py check <your .iso>"};
                 break;
             }
             case 2: // the app
             {
-                stepHeader(c, tr("Build the app here, or use a ready-made APK."));
+                stepHeader(c, tr("A ready-made APK from a release skips the build."));
                 statusRow(c.r(), c.y, f.appOk, tr("The app"), c.ws().detail);
                 if (apk["present"].boolean())
                     statusRow(c.r(), c.y, true, tr("Size"), core::sizeText(apk["size"].num()));
@@ -464,7 +482,6 @@ namespace screens
                     if (blockedBy(c.r(), c.y, tr("The Android tools are missing. Set them up first."), tr("Set up the Android tools"), theme::icon::kChevronRight, true, "togo"))
                         go(c, 0);
                 }
-                cardText(c, tr("A ready-made APK from a release skips the build."), theme::kFaint);
                 offer(tr("Build the app"), tr("Build again"), theme::icon::kChip, free && f.toolsOk, [&app] { app.startAndroidBuild(false); });
                 offerSide(tr("Use a ready-made APK"), theme::icon::kOpenFile, free, [&app] { chooseApk(app); });
                 commands = {"python3 tools/android.py build --progress json"};
@@ -480,7 +497,7 @@ namespace screens
                     cardText(c, tr("Versions differ. Prepare the pack or rebuild the app."), theme::kAmber);
                 if (!app.disc.ok)
                 {
-                    if (blockedBy(c.r(), c.y, tr("Choose your disc first. The pack is made from it."), tr("Choose your disc"), theme::icon::kChevronRight, true, "togo"))
+                    if (blockedBy(c.r(), c.y, tr("Choose your disc first."), tr("Choose your disc"), theme::icon::kChevronRight, true, "togo"))
                         go(c, 1);
                 }
                 else if (!f.toolsOk)
@@ -488,7 +505,6 @@ namespace screens
                     if (blockedBy(c.r(), c.y, tr("The Android tools are missing. Set them up first."), tr("Set up the Android tools"), theme::icon::kChevronRight, true, "togo"))
                         go(c, 0);
                 }
-                cardText(c, tr("The pack is made from your disc. Keep it to yourself."), theme::kFaint);
                 offer(f.mismatch ? tr("Prepare the game pack again") : tr("Prepare the game pack"), tr("Prepare the game pack again"), theme::icon::kChip,
                       free && app.disc.ok && f.toolsOk, [&app] { app.startAndroidPack(); });
                 commands = {"python3 tools/android.py pack --recompile-if-needed <your .iso> --progress json"};
@@ -535,7 +551,7 @@ namespace screens
             }
             case 5: // install
             {
-                stepHeader(c, tr("Installs the app and copies the game pack. Saves on the phone stay."));
+                stepHeader(c, tr("Your saves on the phone stay."));
                 const Block block = installBlock(f, app.disc.ok);
                 if (g.confirm == "install" && block.text.empty())
                 {
@@ -551,7 +567,7 @@ namespace screens
                         g.confirm.clear();
                 }
                 statusRow(c.r(), c.y, f.appOk, tr("The app"), f.appOk ? core::leafName(apk["path"].str()) : tr("Build the app or use a ready-made APK."));
-                statusRow(c.r(), c.y, f.packOk && !f.mismatch, tr("Game pack"), f.packOk ? core::leafName(pk["path"].str()) : tr("Not made yet. This takes a while, once."));
+                statusRow(c.r(), c.y, f.packOk && !f.mismatch, tr("Game pack"), f.packOk ? core::leafName(pk["path"].str()) : tr("Not made yet."));
                 statusRow(c.r(), c.y, f.phoneOk, tr("Phone"), f.phoneOk ? f.phoneName : tr("No phone is connected yet."));
                 if (!block.text.empty())
                 {
@@ -573,6 +589,8 @@ namespace screens
                                           : tr("Nothing to open yet: install the app first."));
                 if (f.installed)
                     cardText(c, tr("The app asks for your disc, so put the .iso in the phone's Downloads first."), theme::kText);
+                if (f.installed && pk["import_in_app"].boolean())
+                    cardText(c, tr("In the app, choose Disc > Import game library. The file is in the phone's Downloads."), theme::kText);
                 logsHint(c);
                 offer(tr("Open the app on the phone"), tr("Open the app on the phone"), theme::icon::kPlay, free && f.installed, [&app] { app.startPhoneOpen(); });
                 g_footer.keepPrimary = true;
@@ -580,6 +598,86 @@ namespace screens
                 commands = {"python3 tools/phone.py open", "python3 tools/phone.py log"};
                 break;
             }
+            }
+            detailsFold(c, commands);
+        }
+
+        // ---- iPhone / iPad without Xcode: the release's app + the player's own pack = an .ipa for a sideload tool --------------
+        bool iosFileWay() { return core::kGame.iosShell && (!launcher::os::kMac || g.iosFile); }
+
+        void switchIosWay(bool file)
+        {
+            g.iosFile = file;
+            g.step[kIos] = 0;
+            g.outcomeAt = -1;
+        }
+
+        void chooseIosShell(launcher::App &app)
+        {
+            shell.pending = [&app] {
+                std::filesystem::path picked;
+                if (platform::openFileDialog(picked, tr("Choose the iPhone app (.ipa)").c_str(), {{tr("iPhone app (*.ipa)").c_str(), "*.ipa"}}))
+                {
+                    app.iosShellFile = picked;
+                    app.iosOwnFile.clear();
+                }
+            };
+        }
+
+        void iosFileStep(Ctx &c)
+        {
+            launcher::App &app = c.app;
+            const bool free = c.free;
+            const auto showFile = [&app] { launcher::revealFile(app.iosOwnFile); };
+            std::vector<std::string> commands = {"python3 tools/ios.py insert --shell <the app>.ipa <your .iso>"};
+            switch (c.step)
+            {
+            case 0: // your disc
+                stepHeader(c, tr("Made from your own disc. Nothing is uploaded."));
+                statusRow(c.r(), c.y, app.disc.ok, tr("Your disc"), app.disc.ok ? launcher::pathText(app.iso.filename()) : tr("Not chosen yet."));
+                offer(tr("Choose your disc"), tr("Choose another"), theme::icon::kOpenFile, free, [] { chooseIso(); });
+                if (launcher::os::kMac)
+                    offerSide(tr("Use Xcode instead"), theme::icon::kChip, free, [] { switchIosWay(false); });
+                break;
+            case 1: // the app without a game
+                stepHeader(c, tr("Download the iPhone app (.ipa) from the release page, then choose it here. It has no game in it yet."));
+                statusRow(c.r(), c.y, c.done(), tr("The app"), c.ws().detail);
+                offer(tr("Choose the app (.ipa)"), tr("Choose another"), theme::icon::kOpenFile, free, [&app] { chooseIosShell(app); });
+                break;
+            case 2: // the two put together
+            {
+                stepHeader(c, tr("Puts your game into the app and saves it as a new file. You don't need a Mac for this."));
+                statusRow(c.r(), c.y, c.done(), tr("Your own app"), c.ws().detail);
+                bool blocked = false;
+                if (!app.disc.ok)
+                {
+                    blocked = true;
+                    if (blockedBy(c.r(), c.y, tr("Choose your disc first."), tr("Choose your disc"), theme::icon::kOpenFile, free, "disc"))
+                        chooseIso();
+                }
+                else if (app.iosShellFile.empty())
+                {
+                    blocked = true;
+                    if (blockedBy(c.r(), c.y, tr("Choose the iPhone app first."), tr("Choose the app (.ipa)"), theme::icon::kOpenFile, free, "shell"))
+                        chooseIosShell(app);
+                }
+                cardText(c, tr("Your game is in this file, so don't share it."), theme::kFaint);
+                offer(tr("Make my iPhone app"), tr("Make it again"), theme::icon::kChip, free && !blocked, [&app] { app.startIosFile(); });
+                if (c.done())
+                    offerSide(tr("Show the file"), theme::icon::kFolder, true, showFile);
+                break;
+            }
+            default: // on the device
+                stepHeader(c, tr("Connect your iPhone or iPad, open a sideload tool such as iloader, sign in with your Apple ID and install your file."));
+                smallHeading(c.r(), c.y, tr("THEN, ON THE DEVICE"));
+                cardText(c, tr("1. In Settings > General > VPN & Device Management, trust your Apple ID."), theme::kText);
+                cardText(c, tr("2. Turn on Developer Mode in Settings > Privacy & Security."), theme::kText);
+                cardText(c, tr("3. Open the app. It asks for your disc: choose the .iso in Files."), theme::kText);
+                cardText(c, tr("A free Apple ID's app stops after 7 days. Install it again; saves stay."), theme::kFaint);
+                logsHint(c);
+                if (!app.iosOwnFile.empty())
+                    offerSide(tr("Show the file"), theme::icon::kFolder, true, showFile);
+                break;
             }
             detailsFold(c, commands);
         }
@@ -606,6 +704,8 @@ namespace screens
                 smallHeading(c.r(), c.y, tr("DEVELOPER MODE"));
                 cardText(c, tr("Turn on Developer Mode on the device later: Settings > Privacy & Security."), theme::kFaint);
                 offer(tr("Check again"), tr("Check again"), theme::icon::kRefresh, free, [&app] { app.startIosStatus(); });
+                if (core::kGame.iosShell)
+                    offerSide(tr("No Xcode? Make a file"), theme::icon::kDocument, free, [] { switchIosWay(true); });
                 commands = {"python3 tools/ios.py setup --progress json"};
                 break;
             }
@@ -732,8 +832,7 @@ namespace screens
             }
             case 5: // your disc
             {
-                stepHeader(c, tr("The disc isn't in the app. Choose it there from Files or a USB drive."));
-                cardText(c, tr("Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it."), theme::kText);
+                stepHeader(c, tr("Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it."));
                 const std::string foldLabel = g.advanced ? tr("Hide") : tr("Copy the disc to the device over the cable (advanced)");
                 const char32_t foldIcon = g.advanced ? theme::icon::kChevronDown : theme::icon::kChevronRight;
                 if (ui::button(foldLabel + "##iosadv", {c.body.x, c.y, ui::buttonWidth(foldLabel, foldIcon), px(theme::tap(34))}, ButtonStyle::Ghost, foldIcon))
@@ -749,7 +848,7 @@ namespace screens
                     const std::uintmax_t onDisk = app.disc.ok ? std::filesystem::file_size(app.iso, ec) : 0;
                     const double discSize = ec || onDisk == 0 ? 4.5 * double(1 << 30) : double(onDisk); // (not readable here: the usual size)
                     notice(c.r(), c.y, theme::kAmber, tr("This takes a while"),
-                           tr("Copies your 4.5 GB disc to the device. If you stop halfway, the game can't read it until you copy it again."));
+                           tr("If you stop halfway, the game can't read the disc until you copy it again."));
                     if (g.confirm == "disc")
                     {
                         cardText(c, trf("Copies your disc ({0}) to the device. It needs that much free space.", {core::sizeText(discSize)}), theme::kText);
@@ -766,7 +865,7 @@ namespace screens
                     else if (inlineButton(c.r(), c.y, tr("Copy disc to device"), ButtonStyle::Secondary, theme::icon::kDisc, free && f.deviceOk && app.disc.ok, "iosdisc"))
                         g.confirm = "disc";
                     if (!app.disc.ok)
-                        cardText(c, tr("Choose your disc first: it is the file that is copied."), theme::kAmber);
+                        cardText(c, tr("Choose your disc first."), theme::kAmber);
                     else if (!f.deviceOk)
                         cardText(c, tr("Connect and choose your iPhone or iPad first."), theme::kAmber);
                     showFold(c, foldTop);
@@ -856,6 +955,8 @@ namespace screens
                     g.wantStep = w.substr(5);
                 else if (w.rfind("confirm:", 0) == 0)
                     g.confirm = w.substr(8);
+                else if (w == "file")
+                    g.iosFile = true;
                 else if (w == "advanced")
                     g.advanced = g.ask = true;
                 else if (w == "wdetails")
@@ -880,22 +981,22 @@ namespace screens
         arrive();
         const float h = px(theme::tap(36));
         float y = content.y;
+        const std::string label = g.overview ? tr("Step by step") : tr("Overview");
+        const char32_t icon = g.overview ? theme::icon::kChevronRight : theme::icon::kList;
+        const float bw = ui::buttonWidth(label, icon);
         if (!g.overview)
         {
             std::vector<std::string> options = {tr("Android"), tr("iPhone / iPad")};
             int selected = g.platform;
-            if (ui::segmented("#mplatform", {content.x, y, px(300), h}, options, selected) && selected != g.platform)
+            if (ui::segmented("#mplatform", {content.x, y, std::min(px(300), content.w - bw - px(8)), h}, options, selected) && selected != g.platform)
             {
                 g.platform = selected;
                 g.confirm.clear();
                 g.details = false;
             }
-            if (!launcher::os::kMac)
+            if (!launcher::os::kMac && !core::kGame.iosShell)
                 ui::label(kFontBody, px(theme::smallText()), {content.x + px(312), y, px(260), h}, theme::kFaint, tr("iPhone / iPad builds need a Mac"));
         }
-        const std::string label = g.overview ? tr("Step by step") : tr("Overview");
-        const char32_t icon = g.overview ? theme::icon::kChevronRight : theme::icon::kList;
-        const float bw = ui::buttonWidth(label, icon);
         if (ui::button(label + "##moverview", {content.right() - bw, y, bw, h}, ButtonStyle::Ghost, icon))
             g.wantOverview = !g.overview;
         return y + h + px(14);
@@ -929,6 +1030,11 @@ namespace screens
                 waiting(area, app.busy() && app.task->kind == "phone_status" ? tr("Checking the Android tools and the phone...") : tr("Not checked yet."),
                         tr("Check"), [&app] { app.startPhoneStatus(); }, app.busy());
         }
+        else if (iosFileWay())
+        {
+            wiz = mob::iosFileWizard(app.disc.ok, launcher::pathText(app.iosShellFile.filename()), launcher::pathText(app.iosOwnFile.filename()));
+            ready = true;
+        }
         else if (!launcher::os::kMac)
         {
             ui::card(area);
@@ -936,7 +1042,6 @@ namespace screens
             const Rect r{area.x + px(26), y, area.w - px(52), 0};
             ui::label(kFontSemibold, px(theme::type(21)), {r.x, y, r.w, px(30)}, theme::kText, tr("You need a Mac with Xcode to build for iOS"));
             y += px(40);
-            para(r, y, tr("The app is built from your disc with Xcode, on a Mac. Don't share it."), theme::kDim, 680);
         }
         else
         {
@@ -989,6 +1094,8 @@ namespace screens
         c.scroll = scrollId;
         if (p == kAndroid)
             androidStep(c, flow);
+        else if (iosFileWay())
+            iosFileStep(c);
         else
             iosStep(c, ios);
         // a question that just opened sits at the top of the card: bring the top into view if the card was scrolled down

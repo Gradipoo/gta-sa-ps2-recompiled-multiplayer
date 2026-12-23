@@ -20,6 +20,7 @@
 // a PS2 frame) per frame, the shake call runs once per 1/30 s of game time (the other frames keep the sway where it is).
 // Nothing changes at a step of 50/30 or more (cap 30, or a game slower than 30 fps).
 // SA_TIMING_IDLECAM=0: as is. `timing idlecam [0|1|reset]`: switch live / the measured numbers.
+#include "game/sa_ramview.h"
 #include "game/sa_timing.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_controls.h" // [sa] STEADYCAM
@@ -48,7 +49,7 @@ namespace gtasa::timing
         constexpr uint32_t kObjFailCount = 0x54;        // line-of-sight failures
         constexpr uint32_t kObjIdleFrames = 0x94;       // frames with an unchanged pad stamp
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origFrames = nullptr, g_origSight = nullptr, g_origShake = nullptr;
         bool g_on = true;
 

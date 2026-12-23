@@ -11,8 +11,13 @@ namespace sa_overlays
     void install();
     void setActiveId(int id);
     bool setActiveByName(const char *name);
-    // [sa] the name the game last loaded an overlay under ("init.nm"), "" when none is loaded (the hot reload puts it back after a call)
+    // [sa] the name the game last loaded an overlay under ("init.nm"), "" before the first one; an unloaded one keeps its
+    // name, its code is still in memory (the hot reload puts it back after a call)
     std::string activeName();
+    // [sa fork] the overlay in use for the co-op mods' "sit out during a cutscene" checks: activeName(), except "" for cutscene.nm
+    // once the game says no cutscene is loaded (addr::kCutsceneLoadStatus 0). Upstream stopped clearing the name when an overlay
+    // is unloaded (their issue #33, the Supply Lines / Mike Toreno freeze), so the name alone stays "cutscene.nm" after the intro.
+    std::string sceneName();
     // [sa] the recompiled function of CUTSCENE.NM at `address` (nullptr when the build has no overlays; implemented in
     // sa_overrides.cpp, the one file built with them); for ps2_overlay::wrap
     PS2Runtime::RecompiledFunction cutsceneFunction(uint32_t address);

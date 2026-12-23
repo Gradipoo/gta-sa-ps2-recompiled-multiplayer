@@ -27,7 +27,7 @@ import ps2max_parse  # noqa: E402
 from sa_paths import ROOT  # noqa: E402
 
 SOURCES = ["tests/saves_native/saves_native_cli.cpp", "launcher/model/saves_native.cpp", "launcher/model/saves_formats.cpp", "launcher/model/mods_native.cpp",
-           "launcher/model/json.cpp", "src/debug/bundle.cpp", "src/debug/scrub.cpp", "src/game/sa_mod_install.cpp"]
+           "launcher/model/json.cpp", "src/debug/bundle.cpp", "src/debug/scrub.cpp", *headless.MOD_INSTALLER]
 FOLDER = "BASLUS-20946GTA50000"
 SIZE = 202752
 VERSION = 0x641DDC4C  # the word the game checks (PC 1.0 saves: 0x35DA8175)
@@ -44,9 +44,10 @@ def check(cond, what):
 
 
 def build_cli(out_dir):
+    zflags, zlibs = headless.zlib_args("saves_native_check")
     return headless.build_test("saves_native_check", SOURCES, "saves_native_cli", out_dir=out_dir, includes=("launcher",),
                                deps=("launcher/model/saves_native.h", "launcher/model/saves_formats.h","launcher/model/mods_native.h", "src/util/*.h"),
-                               flags=("-std=c++20", "-O1", "-Wall", "-Wextra", "-Wno-deprecated-declarations", "-DSA_MODS_ZLIB"), libs=("-lz",),
+                               flags=("-std=c++20", "-O1", "-Wall", "-Wextra", "-Wno-deprecated-declarations", "-DSA_MODS_ZLIB", *zflags), libs=zlibs,
                                label="saves-native")
 
 
@@ -302,6 +303,23 @@ def run(exe, work):
     d6 = new_data("d6")
     rc, out = cli(exe, d6, "import", zx)
     check(rc == 0 and len(out.get("imported", [])) == 2 and order(d6) == order(d), "export -> import round trip: %r / %r" % (out, order(d6)))
+    # the time played goes along; an import takes the larger one, never the sum
+    played = os.path.join(d, "playtime.json")
+    with open(played, "w") as f:
+        f.write('{"version": 1, "seconds": 7300}')
+    zp = os.path.join(work, "export-played.zip")
+    cli(exe, d, "export", zp)
+    os.remove(played)
+    d7 = os.path.join(work, "played")
+    for mine, want in ((None, 7300), (100, 7300), (9000, 9000)):
+        os.makedirs(d7, exist_ok=True)
+        if mine is not None:
+            with open(os.path.join(d7, "playtime.json"), "w") as f:
+                f.write('{"version": 1, "seconds": %d}' % mine)
+        rc, out = cli(exe, d7, "import", zp)
+        with open(os.path.join(d7, "playtime.json")) as f:
+            got = json.load(f)["seconds"]
+        check(rc == 0 and got == want, "time played: %r here, 7300 in the zip -> %r" % (mine, got))
     # export into a folder names the file itself
     ed = os.path.join(work, "exports")
     os.makedirs(ed)
@@ -330,6 +348,21 @@ def run(exe, work):
     shutil.rmtree(os.path.join(d, "mc0"))
     rc, out = cli(exe, d, "restore", "frompy")
     check(pyb.returncode == 0 and rc == 0 and os.path.exists(os.path.join(d, "mc0", FOLDER, "8  End Of The Line.b")), "a Python backup restores natively: %r" % out)
+    # free roam's card: an older backup leaves it alone, one that holds it brings it back (both programs)
+    free = os.path.join(d, "mc0_freeroam", FOLDER, "1  In the beginning.b")
+    os.makedirs(os.path.dirname(free))
+    for how in ("the launcher", "tools/backup.py"):
+        def again(name, how=how):
+            if how == "the launcher":
+                return cli(exe, d, "restore", name)[0]
+            return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "backup.py"), "restore", name, "--force"], capture_output=True, env=env).returncode
+        with open(free, "wb") as f:
+            f.write(b"first")
+        cli(exe, d, "backup", "with-free-roam")
+        with open(free, "wb") as f:
+            f.write(b"second")
+        check(again("frompy") == 0 and open(free, "rb").read() == b"second", "%s: a backup without free roam's card leaves it alone" % how)
+        check(again("with-free-roam") == 0 and open(free, "rb").read() == b"first", "%s: one with it restores it" % how)
     rc, out = cli(exe, d, "restore", "../evil")
     check(rc != 0, "a backup name with a path is refused")
 
@@ -443,6 +476,64 @@ def run_formats(exe, work, src, d, d2, d5, new_data):
     open(p, "wb").write(b"")
     rc, out = cli(exe, new_data("e_p4"), "import", p)
     check(rc != 0, "an empty .psu is refused: %r" % out)
+
+    # a quick save (docs/SAVES.md): the game's bytes and our lines behind them; exported as a plain save that the import takes
+    dq = new_data("e_quick")
+    quick = bytearray(make_save("Big Smoke"))
+    quick[-4:] = struct.pack("<I", sum(quick[:-4]))
+    os.makedirs(os.path.join(dq, "mc0", "quicksaves"))
+    name = os.path.join(dq, "mc0", "quicksaves", "auto-20261215-120000.sav")
+    with open(name, "wb") as f:
+        f.write(bytes(quick) + b"\nSA-QUICKSAVE 1\nkind=auto\ntime=1765800000\ntitle=Big Smoke\nplace=Ganton\n")
+    qx = os.path.join(work, "quick-out")
+    os.makedirs(qx)
+    rc, out = cli(exe, dq, "export-quick", os.path.basename(name), qx)
+    check(rc == 0 and open(out["path"], "rb").read() == bytes(quick) and "autosave" in os.path.basename(out["path"]), "a quick save exports as the game's own file: %r" % out)
+    if rc == 0:
+        rc, out = cli(exe, new_data("e_quick2"), "import", out["path"])
+        check(rc == 0 and len(out.get("imported", [])) == 1, "... which the import takes: %r" % out)
+    # the whole export takes the quick saves along, the import puts them back beside those that are there, never into a slot
+    d3 = new_data("e_quick3")
+    with open(name, "rb") as f:
+        held = f.read()
+    rc, out = cli(exe, dq, "export", qx)
+    check(rc == 0 and out.get("quick") == 1 and out.get("saves") == 0, "quick saves alone can be exported: %r" % out)
+    qzip = out.get("path", "")
+    qdir = os.path.join(d3, "mc0", "quicksaves")
+    rc, out = cli(exe, d3, "import", qzip)
+    back = sorted(os.listdir(qdir)) if os.path.isdir(qdir) else []
+    check(rc == 0 and out.get("quick") == 1 and not out.get("imported") and len(back) == 1 and open(os.path.join(qdir, back[0]), "rb").read() == held,
+          "... and come back as quick saves, byte for byte, in no slot: %r %r" % (out, back))
+    rc, out = cli(exe, d3, "import", qzip)
+    check(rc == 0 and out.get("quick") == 0 and sorted(os.listdir(qdir)) == back, "... once, however often they are imported: %r" % out)
+    many = os.path.join(work, "many", "quicksaves")
+    os.makedirs(many)
+    for k in range(6):
+        with open(os.path.join(many, "%d.sav" % k), "wb") as f:
+            f.write(bytes(quick) + b"\nSA-QUICKSAVE 1\nkind=auto\ntime=%d\ntitle=Big Smoke\nplace=Ganton\n" % (1765800000 if k == 0 else 1765810000 + k * 60))
+    with open(os.path.join(many, "odd.sav"), "wb") as f:
+        f.write(bytes(quick) + b"\nSA-QUICKSAVE 1\nkind=quick\ntime=99999999999999999\ntitle=Far\n")
+    broken = bytearray(held)
+    broken[5000] ^= 1
+    with open(os.path.join(many, "broken.sav"), "wb") as f:
+        f.write(broken)
+    rc, out = cli(exe, d3, "import", os.path.join(work, "many"))
+    now = os.listdir(qdir)
+    check(rc == 0 and out.get("quick") == 4 and set(back) < set(now) and len(now) == 5, "the three newest of a kind, what was there stays, a damaged one is left out, a mad date does no harm: %r %r" % (out, now))
+    full = new_data("e_quick4")
+    for k in range(8):
+        one = os.path.join(work, "%d  Full.b" % (k + 1))
+        with open(one, "wb") as f:
+            f.write(make_save("Full", k))
+        cli(exe, full, "import", one)
+    rc, out = cli(exe, full, "import", qzip)
+    check(rc == 0 and out.get("quick") == 1, "they need no free slot: %r" % out)
+    rc, out = cli(exe, dq, "export-quick", "../quicksaves/auto-20261215-120000.sav", qx)
+    check(rc != 0 and out.get("error") == "no_save", "a name with a path is refused: %r" % out)
+    rc, out = cli(exe, dq, "backup", "with-quick")
+    os.remove(name)
+    rc2, out2 = cli(exe, dq, "restore", "with-quick")
+    check(rc == 0 and rc2 == 0 and os.path.isfile(name), "a backup holds the quick saves: %r %r" % (out, out2))
 
     # export refusals
     rc, out = cli(exe, d2, "export-save", "9  Nothing.b", ex, "zip")
