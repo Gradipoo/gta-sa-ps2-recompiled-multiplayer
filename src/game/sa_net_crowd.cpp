@@ -94,6 +94,7 @@ namespace gtasa::net::crowd
             int32_t ped = 0, car = 0; // the person, or the one at the wheel
             bool busy = false, made = false, dead = false, locked = false;
             double nextSiren = 0;
+            bool twin = false; // [sa fork] this game has the same one of its own (ownTwin)
             double waits = 0; // [sa fork] since when its place has been taken by another car like it (placeTaken)
             float drivers = 0, owedDriver = 0; // [sa fork] as written and owed, of who sits at the wheel
             double nextDriver = 0, driverDead = 0;
@@ -799,6 +800,22 @@ namespace gtasa::net::crowd
                 c.waits = 0;
             return taken && now - c.waits < kWaitMost;
         }
+        // [sa fork] A shop's clerk, a club's dancers: the building's script makes them in the game of everybody who is in there, on the same spot. (Not
+        // left out by the teller: a friend's wingman is made by a script as well, and only in the friend's game.)
+        bool ownTwin(const Copy &c, uint8_t area)
+        {
+            if (!area || c.is.flags & CrowdOne::Car || onJob())
+                return false;
+            bool is = false;
+            eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
+                if (is || static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex)) != c.is.model || sa_guest::rd8(ped + a::kPedMadeBy) != kMadeByMission || g_foreignPeds.count(h) || ped == rd32(a::kPlayersPed))
+                    return;
+                float pos[3];
+                entityPosition(ped, pos);
+                is = metresApart(pos, c.is.pos) < 1.5f;
+            });
+            return is;
+        }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
             if (now < c.nextTry || g_making >= kMakingMost || (c.is.flags & CrowdOne::Dead && !(c.is.flags & CrowdOne::Car)))
@@ -1374,6 +1391,12 @@ namespace gtasa::net::crowd
                     if (tryRun(kDeleteChar, {i(c.ped)}))
                         c.ped = 0;
                 }
+            if (!c.busy && (c.twin || ownTwin(c, at.me.area))) // [sa fork] once found it stays so: they need not stand still together
+            {
+                c.twin = !c.made || takeOut(c);
+                ++it;
+                continue;
+            }
             if (!c.busy && drivenByOwner(it->first, c, at))
             {
                 if (c.made) // the owner got in: what is still said of it on the street is old. Not made: the owner is getting out.
