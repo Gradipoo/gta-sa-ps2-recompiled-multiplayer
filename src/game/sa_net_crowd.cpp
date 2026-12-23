@@ -63,6 +63,7 @@ namespace gtasa::net::crowd
             uint16_t model = 0; // 0: nobody
             uint8_t type = 0;
             bool dead = false, safe = false;
+            uint8_t gun = 0; // what it would lean out with, 0: none
             bool operator==(const RiderIs &) const = default;
         };
         struct RidersSaid
@@ -70,8 +71,21 @@ namespace gtasa::net::crowd
             std::array<RiderIs, kRiderSeats> is;
             double at = 0;
             bool driverSafe = false;
+            uint8_t driverGun = 0; // only while it leans out
         };
-        constexpr uint8_t kDriverSafe = 0xFF; // in place of a seat: the one at the wheel cannot be hurt
+        constexpr uint8_t kDriver = 0xFF; // in place of a seat: the one at the wheel. Then 1: it cannot be hurt, and its gun
+        // [sa fork] the gun this person can shoot out of a car with, 0: none
+        uint8_t gunOf(uint32_t ped)
+        {
+            const uint32_t slot = static_cast<uint32_t>(sa_guest::rd8(ped + n::kPedWeaponSlot)), weapon = slot < n::kWeaponSlots ? rd32(ped + n::kPedWeapons + slot * n::kWeaponStride) : 0;
+            return weapon >= shots::kFirstGun && weapon <= shots::kLastGun ? static_cast<uint8_t>(weapon) : 0;
+        }
+        // [sa fork] it sits in a car and shoots out of it
+        bool leansOut(uint32_t ped, double now)
+        {
+            const shots::Shot *last = shots::lastOf(ped);
+            return rdf(ped + n::kPedHealth) > 0.0f && (taskOf(ped, a::kDriveByVtbl) || (last && now >= last->at && now - last->at < 700.0));
+        }
         // the mission protects them (SET_CHAR_PROOFS, SET_CAR_PROOFS): no bullet of this player's hurts them, so none of a friend's
         bool safe(uint32_t entity) { return sa_guest::rd8(entity + a::kPhysProofs) & 0x04; }
         void protect(uint32_t ped, bool on)
@@ -110,6 +124,8 @@ namespace gtasa::net::crowd
             bool lies = false, burns = false;
             int32_t flames = 0; // the effect, 0: none
             double layAgain = 0, burnAgain = 0;
+            uint8_t leans = 0; // [sa fork] a car's: which seats lean out here (CrowdOne::shooters)
+            double nextLean = 0;
             Riders rider{}; // [sa fork] who sits in its other seats here, and as above for each
             struct
             {
@@ -378,6 +394,44 @@ namespace gtasa::net::crowd
                             e.target = static_cast<uint8_t>(k / 2 + 1);
             }
         }
+        // [sa fork] police and gangs who shoot out of their car. At whom: the player their last bullet went nearest to
+        void describeShooters(CrowdOne &e, uint32_t car, const Around &at)
+        {
+            constexpr float kNearTo = 4.0f;
+            const uint32_t me = rd32(a::kPlayersPed), most = static_cast<uint32_t>(sa_guest::rd8(car + n::kVehMaxPassengers));
+            const shots::Shot *last = nullptr;
+            uint32_t shotsAll = 0;
+            for (uint32_t s = 0; s < 4 && s <= most; ++s)
+                if (const uint32_t who = rd32(car + n::kVehDriver + 4 * s); sa_guest::inRam(who, n::kPedPoolStride) && who != me)
+                {
+                    shotsAll += shots::shotsOf(who);
+                    if (!leansOut(who, at.now))
+                        continue;
+                    e.shooters |= static_cast<uint8_t>(1u << s);
+                    if (const shots::Shot *l = shots::lastOf(who); l && (!last || l->at > last->at))
+                        last = l;
+                }
+            e.shots = shotsAll & 3;
+            if (!e.shooters)
+                return;
+            e.target = CrowdOne::kAhead;
+            if (!last || at.now - last->at > 5000.0)
+                return;
+            const float way[3] = {last->to[0] - last->from[0], last->to[1] - last->from[1], last->to[2] - last->from[2]}, length = std::hypot(way[0], way[1], way[2]);
+            float best = kNearTo;
+            for (int p = 0; p < sa_net::kMaxPlayers && length > 0.1f; ++p)
+                if (p == at.own || (at.seen[p] && at.others[p].area == at.me.area))
+                {
+                    const float *pos = p == at.own ? at.me.pos : at.others[p].pos;
+                    float along = 0, off[3];
+                    for (int k = 0; k < 3; ++k)
+                        along += (pos[k] - last->from[k]) * way[k] / length;
+                    for (int k = 0; k < 3; ++k)
+                        off[k] = pos[k] - last->from[k] - way[k] / length * along;
+                    if (const float d = std::hypot(off[0], off[1], off[2]); along > 0.0f && d < best)
+                        best = d, e.target = static_cast<uint8_t>(p + 1);
+                }
+        }
         // [sa fork] is it thrown off its feet? The task of a person of the streets may be a part of another one
         bool offFeet(uint32_t ped)
         {
@@ -431,26 +485,27 @@ namespace gtasa::net::crowd
             for (uint32_t s = 0; s < std::min(kRiderSeats, seats); ++s)
                 if (const uint32_t who = rd32(car + n::kVehDriver + 4 * (s + 1)); sa_guest::inRam(who, n::kPedPoolStride) && who != rd32(a::kPlayersPed))
                     if (const int model = static_cast<int>(sa_guest::rd16(who + a::kEntModelIndex)); tellable(model) && !g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who)))
-                        is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f), safe(who)};
+                        is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f), safe(who), gunOf(who)};
             const uint32_t driver = rd32(car + n::kVehDriver);
             const bool driverSafe = sa_guest::inRam(driver, n::kPedPoolStride) && safe(driver);
-            const bool none = !driverSafe && std::none_of(is.begin(), is.end(), [](const RiderIs &r) { return r.model; });
+            const uint8_t driverGun = sa_guest::inRam(driver, n::kPedPoolStride) && driver != rd32(a::kPlayersPed) && leansOut(driver, now) ? gunOf(driver) : uint8_t{0};
+            const bool none = !driverSafe && !driverGun && std::none_of(is.begin(), is.end(), [](const RiderIs &r) { return r.model; });
             const auto it = g_ridersSaid.find(number);
-            if (it == g_ridersSaid.end() ? none : it->second.is == is && it->second.driverSafe == driverSafe && now - it->second.at < kRidersAgainMs)
+            if (it == g_ridersSaid.end() ? none : it->second.is == is && it->second.driverSafe == driverSafe && it->second.driverGun == driverGun && now - it->second.at < kRidersAgainMs)
                 return;
             if (g_riderNews.size() > 1000) // the rest with the next round
                 return;
             if (none)
                 g_ridersSaid.erase(it);
             else
-                g_ridersSaid[number] = {is, now, driverSafe};
-            for (const int v : {number & 0xFF, number >> 8, static_cast<int>(std::count_if(is.begin(), is.end(), [](const RiderIs &r) { return r.model; })) + driverSafe})
+                g_ridersSaid[number] = {is, now, driverSafe, driverGun};
+            for (const int v : {number & 0xFF, number >> 8, static_cast<int>(std::count_if(is.begin(), is.end(), [](const RiderIs &r) { return r.model; })) + (driverSafe || driverGun)})
                 g_riderNews.push_back(static_cast<uint8_t>(v));
-            if (driverSafe)
-                g_riderNews.insert(g_riderNews.end(), {kDriverSafe, 0, 0, 0});
+            if (driverSafe || driverGun)
+                g_riderNews.insert(g_riderNews.end(), {kDriver, driverSafe, driverGun, 0});
             for (uint32_t s = 0; s < kRiderSeats; ++s)
                 if (is[s].model)
-                    for (const int v : {static_cast<int>(s), is[s].model & 0xFF, is[s].model >> 8, is[s].type | (is[s].dead ? 0x80 : 0) | (is[s].safe ? 0x40 : 0)})
+                    for (const int v : {static_cast<int>(s), is[s].model & 0xFF, is[s].model >> 8 | is[s].gun << 1, is[s].type | (is[s].dead ? 0x80 : 0) | (is[s].safe ? 0x40 : 0)})
                         g_riderNews.push_back(static_cast<uint8_t>(v));
         }
         void tellOthers(const Around &at, std::vector<CrowdOne> &send)
@@ -520,7 +575,7 @@ namespace gtasa::net::crowd
                         e.flags |= CrowdOne::Locked;
                     if (job && carOfJob(w.entity))
                         e.flags |= CrowdOne::Mission;
-                    noteRiders(w.entity, e.id, at.now);
+                    noteRiders(w.entity, e.id, at.now), describeShooters(e, w.entity, at);
                 }
                 else
                 {
@@ -1078,6 +1133,65 @@ namespace gtasa::net::crowd
             if (fired)
                 shots::fireCopy(c.ped, {c.weapon, {point[0], point[1], point[2]}}, false);
         }
+        // [sa fork] who shoots out of a car: the same task and the same picture of a shot as for another player who leans out (shootGhost in sa_net.cpp)
+        void leanCopies(uint32_t key, Copy &c, uint32_t car, const Around &at)
+        {
+            const uint8_t fired = c.counted ? (c.is.shots - c.shots) & 3 : 0;
+            c.shots = c.is.shots, c.counted = true;
+            if (!c.is.shooters && !c.leans)
+                return;
+            const auto heard = g_ridersHeard.find(key);
+            const int whom = c.is.target - 1;
+            const float *to = whom == at.own ? at.me.pos : whom >= 0 && whom < sa_net::kMaxPlayers && at.seen[whom] ? at.others[whom].pos : nullptr;
+            float point[3], ahead[3];
+            entityPosition(car, point), readVec(rd32(car + n::kEntMatrix) + 0x10u, ahead);
+            for (int k = 0; k < 3; ++k)
+                point[k] = to ? to[k] + (k == 2 ? 0.3f : 0.0f) : point[k] + ahead[k] * 20.0f;
+            std::vector<std::pair<int32_t, uint8_t>> ready; // who has its gun in the hand, and which
+            for (uint32_t s = 0; s < 4; ++s)
+            {
+                const int32_t who = s ? c.rider[s - 1] : c.ped;
+                const uint32_t ped = pedOf(who);
+                const uint8_t bit = static_cast<uint8_t>(1u << s);
+                if (!ped || !(rdf(ped + n::kPedHealth) > 0.0f) || vehicleOf(ped) != car)
+                {
+                    c.leans &= static_cast<uint8_t>(~bit);
+                    continue;
+                }
+                if (!(c.is.shooters & bit))
+                {
+                    if (c.leans & bit && tryRun(kClearTasks, {i(who)}))
+                        c.leans &= static_cast<uint8_t>(~bit);
+                    continue;
+                }
+                const uint8_t said = heard == g_ridersHeard.end() ? uint8_t{0} : s ? heard->second.is[s - 1].gun : heard->second.driverGun;
+                const uint8_t gun = said >= shots::kFirstGun && said <= shots::kLastGun ? said : static_cast<uint8_t>(shots::kFirstGun);
+                if (gunOf(ped) != gun)
+                {
+                    if (const int model = trainer::modelOfWeapon(gun); !c.busy && at.now >= c.nextArm && model && askForModel(model))
+                        c.nextArm = at.now + 300.0, copyStep(key, kModelLoaded, {i(model)}, [who, gun, model](Copy &, const script::Result &r) {
+                            if (r.cond != 1 || !pedOf(who))
+                                return;
+                            run(kGiveWeapon, {i(who), i(gun), i(30000)}), run(kSetWeapon, {i(who), i(gun)});
+                            modelUsed(model);
+                        });
+                    continue;
+                }
+                ready.emplace_back(who, gun);
+                if (const uint32_t task = taskOf(ped, a::kDriveByVtbl)) // it aims, and shoots when the real one did
+                    writeVec(task + n::kDriveByPoint, point), sa_guest::wr16(task + n::kDriveByPause, 400), sa_guest::wr8(task + n::kDriveByBurst, 0);
+                else if (at.now >= c.nextLean)
+                {
+                    c.nextLean = at.now + 300.0, c.leans |= bit;
+                    run(kDriveBy, {i(who), i(-1), i(-1), f(point[0]), f(point[1]), f(point[2]), f(300.0f), i(8), i(s & 1), i(100)});
+                }
+            }
+            for (uint8_t k = 0; k < fired && !ready.empty(); ++k)
+            {
+                const auto &[who, gun] = ready[(c.is.shots + k) % ready.size()];
+                shots::fireCopy(who, {gun, {point[0], point[1], point[2]}}, true);
+            }
+        }
         // [sa fork] the flames alone, as on a player's ghost (sa_net.cpp burnGhost). Set alight here it has the game's own
         void burnCopy(uint32_t key, Copy &c, uint32_t ped, double now)
         {
@@ -1220,6 +1334,8 @@ namespace gtasa::net::crowd
                     c.nextSiren = at.now + 1000.0, run(kSiren, {i(c.car), i(siren)});
                 if (!c.is.driver || pedOf(c.ped))
                     seatRiders(key, c, entity, at.now, out);
+                if (!c.busy)
+                    leanCopies(key, c, entity, at); // [sa fork]
                 if (c.busy)
                     return;
                 if (const uint32_t who = pedOf(c.ped))
@@ -1668,10 +1784,10 @@ namespace gtasa::net::crowd
             RidersSaid said;
             said.at = now;
             for (size_t end = k + 4 * many; k < end; k += 4)
-                if (b[k] == kDriverSafe)
-                    said.driverSafe = true;
+                if (b[k] == kDriver)
+                    said.driverSafe = b[k + 1] & 1, said.driverGun = b[k + 2];
                 else if (b[k] < kRiderSeats)
-                    said.is[b[k]] = {static_cast<uint16_t>(b[k + 1] | b[k + 2] << 8), static_cast<uint8_t>(b[k + 3] & 31u), (b[k + 3] & 0x80u) != 0, (b[k + 3] & 0x40u) != 0};
+                    said.is[b[k]] = {static_cast<uint16_t>(b[k + 1] | (b[k + 2] & 1) << 8), static_cast<uint8_t>(b[k + 3] & 31u), (b[k + 3] & 0x80u) != 0, (b[k + 3] & 0x40u) != 0, static_cast<uint8_t>(b[k + 2] >> 1)};
             if (!many)
                 g_ridersHeard.erase(key);
             else if (g_ridersHeard.size() < 1000 || g_ridersHeard.count(key))

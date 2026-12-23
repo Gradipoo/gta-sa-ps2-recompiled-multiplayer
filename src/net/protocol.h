@@ -192,6 +192,9 @@ namespace sa_net
         uint8_t type = 0; // [sa fork] ePedType of the person, or of who drives the car
         uint8_t weapon = 0, target = 0, shots = 0; // [sa fork] a person's: what it holds; whom it aims at (a player's number + 1, kAhead: something else, 0: nobody); shots fired, modulo 16
         static constexpr uint8_t kAhead = 15;
+        // [sa fork] a car's: who leans out of it with a gun, a bit for each of the first four seats from the wheel on. `target` and `shots` (here modulo
+        // 4) are theirs together. They travel in the bits that the type and the driver's model leave free
+        uint8_t shooters = 0;
         // [sa fork] a person's: knocked off the feet; burning; the last swing of a fist or a held weapon (game/sa_net_swing.h): its combo, which move
         // of it, how many there were, modulo 16
         enum : uint8_t { Down = 1, Burning = 2, AllActs = 3 };
@@ -434,7 +437,7 @@ namespace sa_net
         }
         // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 type, u16 model, u16 driver,
         // u8 colours[2] (a person: weapon, target | shots << 4), u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4].
-        // [sa fork] In place of the driver a person has packActs()
+        // [sa fork] In place of the driver a person has packActs(). A car: type | shots << 5 | target's bit 3 << 7, and driver | shooters << 9 | target << 13
         inline void encodeCrowd(std::vector<uint8_t> &o, const CrowdPart &c)
         {
             const size_t n = c.all.size() < kCrowdMax ? c.all.size() : kCrowdMax;
@@ -445,9 +448,9 @@ namespace sa_net
             {
                 const CrowdOne &e = c.all[k];
                 sa_util::putLe16(o, e.id);
-                o.push_back(e.flags), o.push_back(e.type);
                 const bool car = e.flags & CrowdOne::Car;
-                sa_util::putLe16(o, car ? packModel(e.model, e.extra) : e.model), sa_util::putLe16(o, car ? e.driver : e.packActs());
+                o.push_back(e.flags), o.push_back(car ? static_cast<uint8_t>((e.type & 31) | (e.shots & 3) << 5 | (e.target & 8) << 4) : e.type);
+                sa_util::putLe16(o, car ? packModel(e.model, e.extra) : e.model), sa_util::putLe16(o, car ? static_cast<uint16_t>((e.driver & 511) | (e.shooters & 15) << 9 | (e.target & 7) << 13) : e.packActs());
                 o.push_back(car ? e.colour[0] : e.weapon), o.push_back(car ? e.colour[1] : static_cast<uint8_t>((e.target & 15) | e.shots << 4));
                 sa_util::putLe16(o, e.health);
                 for (float v : e.pos)
@@ -471,7 +474,11 @@ namespace sa_net
                 e.id = sa_util::le16(q), e.flags = q[2], e.model = sa_util::le16(q + 4), e.driver = sa_util::le16(q + 6);
                 e.type = q[3];
                 if (e.flags & CrowdOne::Car)
+                {
                     e.colour[0] = q[8], e.colour[1] = q[9], e.model = unpackModel(e.model, e.extra);
+                    e.target = static_cast<uint8_t>(e.driver >> 13 | (e.type & 128) >> 4), e.shooters = e.driver >> 9 & 15, e.shots = e.type >> 5 & 3;
+                    e.driver &= 511, e.type &= 31;
+                }
                 else
                 {
                     e.weapon = q[8], e.target = q[9] & 15, e.shots = q[9] >> 4;

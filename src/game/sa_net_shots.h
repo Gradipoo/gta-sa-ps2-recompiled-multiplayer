@@ -39,6 +39,7 @@ namespace gtasa::net::shots
     bool takeOwn(Fired &out); // this player's next shot that nobody was told of yet; a shotgun's pellets are one
     // [sa fork] shots this person of this game's streets has fired from a gun, modulo 16
     uint8_t shotsOf(uint32_t ped);
+    const Shot *lastOf(uint32_t ped); // the newest of them, nullptr: none
     // another player has shot: flash, sound and bullet of their person here, with the weapon it holds; `car`: it sits in one
     void fireCopy(int32_t ped, const Fired &shot, bool car); // [sa fork] also a copy of the streets
 }

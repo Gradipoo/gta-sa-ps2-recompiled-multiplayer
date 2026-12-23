@@ -147,6 +147,7 @@ namespace
                 CrowdOne e;
                 e.id = static_cast<uint16_t>(in.u8() << (k & 7)), e.flags = in.u8() & 7, e.model = e.flags & 1 ? 411 : 105;
                 (void)e.unpackActs(static_cast<uint16_t>(in.u8() << (k & 7)));
+                e.shooters = e.combo, e.target = e.swings, e.shots = e.move;
                 m.crowd.all.push_back(e);
             }
         std::vector<uint8_t> d = encodeMessage(m);
@@ -188,7 +189,7 @@ namespace
         {
             must(c.from < kMaxPlayers && c.all.size() <= kCrowdMax, "a crowd outside its range");
             for (const CrowdOne &e : c.all)
-                must(e.acts <= CrowdOne::AllActs && e.combo < 16 && e.move < 8 && e.swings < 16 && (e.flags & CrowdOne::Car ? !e.packActs() : !e.driver), "somebody who does what nobody can");
+                must(e.acts <= CrowdOne::AllActs && e.combo < 16 && e.move < 8 && e.swings < 16 && (e.flags & CrowdOne::Car ? !e.packActs() && e.shots < 4 : !e.driver && !e.shooters) && e.shooters < 16 && e.type < 32 && (e.target <= kMaxPlayers || e.target == CrowdOne::kAhead), "somebody who does what nobody can");
         }
         must(parts <= 200, "crowds without an end");
     }
