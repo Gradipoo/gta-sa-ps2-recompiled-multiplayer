@@ -59,14 +59,24 @@ namespace gtasa::net::crowd
         {
             uint16_t model = 0; // 0: nobody
             uint8_t type = 0;
-            bool dead = false;
+            bool dead = false, safe = false;
             bool operator==(const RiderIs &) const = default;
         };
         struct RidersSaid
         {
             std::array<RiderIs, kRiderSeats> is;
             double at = 0;
+            bool driverSafe = false;
         };
+        constexpr uint8_t kDriverSafe = 0xFF; // in place of a seat: the one at the wheel cannot be hurt
+        // the mission protects them (SET_CHAR_PROOFS, SET_CAR_PROOFS): no bullet of this player's hurts them, so none of a friend's
+        bool safe(uint32_t entity) { return sa_guest::rd8(entity + a::kPhysProofs) & 0x04; }
+        void protect(uint32_t ped, bool on)
+        {
+            const uint8_t is = static_cast<uint8_t>(sa_guest::rd8(ped + a::kPhysProofs));
+            if (const uint8_t want = static_cast<uint8_t>(on ? is | a::kPhysProofsAll : is & ~a::kPhysProofsAll); is != want)
+                sa_guest::wr8(ped + a::kPhysProofs, want);
+        }
         std::unordered_map<uint16_t, RidersSaid> g_ridersSaid;  // of this game's cars, by number
         std::unordered_map<uint32_t, RidersSaid> g_ridersHeard; // of the others', as g_copies
         std::vector<uint8_t> g_riderNews;                       // to tell
@@ -360,22 +370,26 @@ namespace gtasa::net::crowd
             for (uint32_t s = 0; s < std::min(kRiderSeats, seats); ++s)
                 if (const uint32_t who = rd32(car + n::kVehDriver + 4 * (s + 1)); sa_guest::inRam(who, n::kPedPoolStride) && who != rd32(a::kPlayersPed))
                     if (const int model = static_cast<int>(sa_guest::rd16(who + a::kEntModelIndex)); tellable(model) && !g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who)))
-                        is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f)};
-            const bool none = std::none_of(is.begin(), is.end(), [](const RiderIs &r) { return r.model; });
+                        is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f), safe(who)};
+            const uint32_t driver = rd32(car + n::kVehDriver);
+            const bool driverSafe = sa_guest::inRam(driver, n::kPedPoolStride) && safe(driver);
+            const bool none = !driverSafe && std::none_of(is.begin(), is.end(), [](const RiderIs &r) { return r.model; });
             const auto it = g_ridersSaid.find(number);
-            if (it == g_ridersSaid.end() ? none : it->second.is == is && now - it->second.at < kRidersAgainMs)
+            if (it == g_ridersSaid.end() ? none : it->second.is == is && it->second.driverSafe == driverSafe && now - it->second.at < kRidersAgainMs)
                 return;
             if (g_riderNews.size() > 1000) // the rest with the next round
                 return;
             if (none)
                 g_ridersSaid.erase(it);
             else
-                g_ridersSaid[number] = {is, now};
-            for (const int v : {number & 0xFF, number >> 8, static_cast<int>(std::count_if(is.begin(), is.end(), [](const RiderIs &r) { return r.model; }))})
+                g_ridersSaid[number] = {is, now, driverSafe};
+            for (const int v : {number & 0xFF, number >> 8, static_cast<int>(std::count_if(is.begin(), is.end(), [](const RiderIs &r) { return r.model; })) + driverSafe})
                 g_riderNews.push_back(static_cast<uint8_t>(v));
+            if (driverSafe)
+                g_riderNews.insert(g_riderNews.end(), {kDriverSafe, 0, 0, 0});
             for (uint32_t s = 0; s < kRiderSeats; ++s)
                 if (is[s].model)
-                    for (const int v : {static_cast<int>(s), is[s].model & 0xFF, is[s].model >> 8, is[s].type | (is[s].dead ? 0x80 : 0)})
+                    for (const int v : {static_cast<int>(s), is[s].model & 0xFF, is[s].model >> 8, is[s].type | (is[s].dead ? 0x80 : 0) | (is[s].safe ? 0x40 : 0)})
                         g_riderNews.push_back(static_cast<uint8_t>(v));
         }
         void tellOthers(const Around &at, std::vector<CrowdOne> &send)
@@ -451,6 +465,8 @@ namespace gtasa::net::crowd
                     e.quat[2] = std::sin(half), e.quat[3] = std::cos(half);
                     describeState(e, w.entity, rdf(w.entity + n::kPedHealth));
                     describeArms(e, w.entity, at);
+                    if (safe(w.entity))
+                        e.flags |= CrowdOne::Mission;
                 }
                 send.push_back(e);
             }
@@ -464,6 +480,8 @@ namespace gtasa::net::crowd
         // false: dead of it
         bool hurtPerson(int32_t handle, uint32_t ped, float lost)
         {
+            if (safe(ped))
+                return true;
             const float left = rdf(ped + n::kPedHealth) - lost;
             if (left >= 1.0f)
                 return run(kCharHealth, {i(handle), i(static_cast<int32_t>(left))}), true;
@@ -603,7 +621,7 @@ namespace gtasa::net::crowd
             {
                 const float lost = static_cast<float>(e.value[1]);
                 const float had = rdf(entity + (isCar ? n::kVehHealth : n::kPedHealth));
-                if (!(had > 0.0f))
+                if (!(had > 0.0f) || (sa_guest::rd8(entity + a::kPhysProofs) & (isCar && e.value[1] >= kCarGone ? 0x80 : 0x04)))
                     return;
                 if (isCar && e.value[1] >= kCarGone)
                     run(kExplodeCar, {i(handle)});
@@ -818,13 +836,15 @@ namespace gtasa::net::crowd
             }
             c.driverDead = 0;
             if (c.is.flags & CrowdOne::DriverDead)
-                return killPerson(c.ped);
+                return protect(who, false), killPerson(c.ped);
             if (!c.is.driver) // it got out over there: it walks about as a copy of its own
             {
                 if (tryRun(kDeleteChar, {i(c.ped)}))
                     c.ped = 0;
                 return;
             }
+            const auto heard = g_ridersHeard.find(key);
+            protect(who, heard != g_ridersHeard.end() && heard->second.driverSafe && now - heard->second.at < 3 * kRidersAgainMs);
             wrf(who + n::kPedHealth, kFull), c.drivers = kFull;
         }
         // [sa fork] the others in the car: as the driver, one at a time and only while there is room for people
@@ -866,9 +886,9 @@ namespace gtasa::net::crowd
                             c.rider[s] = 0;
                     }
                     else if (r.dead = 0; want.dead)
-                        killPerson(c.rider[s]);
+                        protect(who, false), killPerson(c.rider[s]);
                     else
-                        wrf(who + n::kPedHealth, 100.0f), r.written = 100.0f;
+                        protect(who, want.safe), wrf(who + n::kPedHealth, 100.0f), r.written = 100.0f;
                     continue;
                 }
                 c.rider[s] = 0;
@@ -988,7 +1008,7 @@ namespace gtasa::net::crowd
                     if (isCar)
                         run(kExplodeCar, {i(c.car)});
                     else if (health > 0.0f)
-                        killPerson(c.ped);
+                        protect(entity, false), killPerson(c.ped);
                 }
                 else if (!dead && at.now - c.deadAt > 3000.0)
                     takeOut(c); // its owner says it lives
@@ -1023,6 +1043,7 @@ namespace gtasa::net::crowd
                 c.drivers = c.owedDriver = 0, c.driverDead = 0;
                 return seatDriver(key, c, at.now);
             }
+            protect(entity, c.is.flags & CrowdOne::Mission); // [sa fork]
             if (loose || g_held.count(key)) // [sa fork] held: a co-op mod has it fight here (its health still goes both ways)
                 return;
             const float heading = 2.0f * std::atan2(s.quat[2], s.quat[3]);
@@ -1432,13 +1453,15 @@ namespace gtasa::net::crowd
             const uint32_t key = static_cast<uint32_t>(from) << 16 | b[k] | b[k + 1] << 8;
             const size_t many = b[k + 2];
             k += 3;
-            if (many > kRiderSeats || k + 4 * many > b.size())
+            if (many > kRiderSeats + 1 || k + 4 * many > b.size())
                 return;
             RidersSaid said;
             said.at = now;
             for (size_t end = k + 4 * many; k < end; k += 4)
-                if (b[k] < kRiderSeats)
-                    said.is[b[k]] = {static_cast<uint16_t>(b[k + 1] | b[k + 2] << 8), static_cast<uint8_t>(b[k + 3] & 31u), (b[k + 3] & 0x80u) != 0};
+                if (b[k] == kDriverSafe)
+                    said.driverSafe = true;
+                else if (b[k] < kRiderSeats)
+                    said.is[b[k]] = {static_cast<uint16_t>(b[k + 1] | b[k + 2] << 8), static_cast<uint8_t>(b[k + 3] & 31u), (b[k + 3] & 0x80u) != 0, (b[k + 3] & 0x40u) != 0};
             if (!many)
                 g_ridersHeard.erase(key);
             else if (g_ridersHeard.size() < 1000 || g_ridersHeard.count(key))
