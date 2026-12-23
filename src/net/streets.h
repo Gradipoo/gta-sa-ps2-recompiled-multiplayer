@@ -7,10 +7,19 @@
 #include "net/protocol.h"
 
 #include <cmath>
+#include <cstdint>
 
 namespace sa_net::streets
 {
     constexpr float kShareWithin = 80.0f, kShareUntil = 110.0f; // metres between players who have one traffic
+    // A part of a Crowd that was overtaken on its way: `time` and `last`, the newest had of that car or person, are on its owner's clock. Far
+    // below, that clock was set anew.
+    constexpr int32_t kClockAnewMs = 5000;
+    inline bool overtaken(uint32_t time, uint32_t last)
+    {
+        const int32_t ahead = static_cast<int32_t>(time - last);
+        return ahead <= 0 && ahead > -kClockAnewMs;
+    }
     struct Seat
     {
         bool here = false, wanted = false, still = false; // still: its game makes nobody now (the pause menu, a race)

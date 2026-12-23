@@ -90,7 +90,7 @@ namespace gtasa::net::crowd
             CrowdOne is; // the newest
             uint8_t area = 0; // [sa fork] where this player was when it was last told of: the owner tells only of what is there
             double heard = 0, nextTry = 0, nextHurt = 0, deadAt = 0;
-            uint32_t seq = 0;
+            uint32_t seq = 0, time = 0; // [sa fork] time: of `is`, on its owner's clock
             int32_t ped = 0, car = 0; // the person, or the one at the wheel
             bool busy = false, made = false, dead = false, locked = false;
             double nextSiren = 0;
@@ -1347,6 +1347,8 @@ namespace gtasa::net::crowd
                 if (!g_copies.count(key) && ++known[part.from % sa_net::kMaxPlayers] > kKnownMost)
                     continue;
                 Copy &c = g_copies[key];
+                if (c.seq && sa_net::streets::overtaken(part.time, c.time)) // [sa fork] older than what is shown
+                    continue;
                 if (c.made && (c.is.model != e.model || (c.is.flags ^ e.flags) & CrowdOne::Car))
                 {
                     if (c.busy || !takeOut(c))
@@ -1354,7 +1356,7 @@ namespace gtasa::net::crowd
                     c.way.reset();
                 }
                 PlayerState s;
-                s.seq = ++c.seq, s.time = part.time;
+                s.seq = ++c.seq, s.time = c.time = part.time;
                 std::copy(e.pos, e.pos + 3, s.pos), std::copy(e.vel, e.vel + 3, s.vel), std::copy(e.quat, e.quat + 4, s.quat);
                 c.way.push(s, at.now);
                 c.is = e, c.heard = at.now, c.area = at.me.area;

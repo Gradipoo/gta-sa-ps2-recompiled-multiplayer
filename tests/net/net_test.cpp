@@ -1455,6 +1455,10 @@ static void whoseStreets()
     late[1] = -1;
     streets::choose(s, late);
     check(late[1] == -1, "and with who says to be on their own");
+    using streets::overtaken; // [sa fork]
+    check(overtaken(1000, 1066) && overtaken(1066, 1066) && !overtaken(1132, 1066), "news of the streets that were overtaken on the way are old");
+    check(!overtaken(20, 0xFFFFFFF0u) && overtaken(0xFFFFFFF0u, 20), "also when the clock runs over");
+    check(!overtaken(100, 90000), "a clock set anew is not");
 }
 
 // [sa fork] what arrives in the pause menu
