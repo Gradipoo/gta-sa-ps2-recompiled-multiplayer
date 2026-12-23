@@ -23,6 +23,8 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
+#include "game/sa_net_crowd.h" // [sa fork] a car of another player's streets
+#include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
 #include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
 #include "core/input/prompt_device.h"
 #include "game/sa_fork.h" // [sa fork] SA_FORK_COOP: our co-op modules (parked while they move onto upstream's network)
@@ -687,7 +689,42 @@ namespace gtasa::trainer
                     return skipCall(ctx); // the caller's event (and the die task it holds) is destroyed right after
                 }
             }
+            if (rdu(getRegU32(ctx, 5)) == addr::kInAirEventVtbl && net::lying::is(rdu(getRegU32(ctx, 4) + 4u)))
+                return skipCall(ctx); // [sa fork] the copy of a player who was thrown off their feet: it lies, it does not fall
             g_origEventAdd(rdram, ctx, runtime);
+        }
+
+        // [sa fork] the game's own cheats that were on before the host's rule came: off while it holds, back after it (as god mode is).
+        // The switches are the game's 92 bytes; 73, aiming while driving, is this port's own setting.
+        void forbidCheats(bool forbid)
+        {
+            constexpr uint32_t kCheats = 92, kAimWhileDriving = addr::kDriveByCheat - addr::kCheatsActive;
+            static uint8_t was[kCheats];
+            static float speed = 1.0f;
+            static bool held = false;
+            if (!playerPed() || (!forbid && !held))
+                return;
+            if (forbid && !held)
+            {
+                std::fill(std::begin(was), std::end(was), uint8_t{0});
+                const float s = rdf(addr::kTimerTimeScale);
+                speed = 1.0f;
+                if (s > 1.01f) // the faster game; a slower one is a scene's or a mission's
+                    speed = s, wrf(addr::kTimerTimeScale, 1.0f);
+            }
+            for (uint32_t k = 0; k < kCheats; ++k)
+            {
+                if (k == kAimWhileDriving)
+                    continue;
+                const uint8_t on = static_cast<uint8_t>(rd8(addr::kCheatsActive + k));
+                if (forbid && on)
+                    was[k] = on, wr8(addr::kCheatsActive + k, 0);
+                else if (!forbid && was[k])
+                    wr8(addr::kCheatsActive + k, was[k]);
+            }
+            if (!forbid && speed > 1.01f)
+                wrf(addr::kTimerTimeScale, speed);
+            held = forbid;
         }
 
         void tickPersistent()
@@ -695,6 +732,7 @@ namespace gtasa::trainer
             // [sa] achievements: a switch that keeps changing the game (god mode, no-clip, the frozen clock, never wanted, infinite armour,
             // regeneration; also when sa.ini restored it at start) locks the session. Free camera and the menu itself do not count.
             const bool allowed = !g_forbidden.load();
+            forbidCheats(!allowed);
             if (allowed && (g_p.god.load() || g_p.noclip.load() || g_p.freezeClock.load())) // the player page's switches lock in plTick
                 gtasa::achievements::ruleHit("trainer-switch");
             godTick(playerPed());
@@ -703,7 +741,7 @@ namespace gtasa::trainer
                 g_ncPending = true;
                 noclipTick();
             }
-            if (allowed && g_p.freezeClock.load())
+            if (allowed && g_p.freezeClock.load() && !worldIsTheHosts())
             {
                 wr8(addr::kClockHours, static_cast<uint8_t>(g_p.fh.load()));
                 wr8(addr::kClockMinutes, static_cast<uint8_t>(g_p.fm.load()));
@@ -2491,6 +2529,9 @@ namespace gtasa::trainer
     }
     bool forbidden() { return g_forbidden.load(std::memory_order_relaxed); }
     void setShield(bool on) { g_shield = on; }
+    std::atomic<int64_t> g_hostsWorldNs{0};
+    void hostsWorld() { g_hostsWorldNs = sa_clock::nowNs(); }
+    bool worldIsTheHosts() { return g_hostsWorldNs.load(std::memory_order_relaxed) && sa_clock::nowNs() - g_hostsWorldNs.load(std::memory_order_relaxed) < 1500000000ll; }
     void setForbidden(bool on)
     {
         if (g_forbidden.exchange(on) == on || !on)

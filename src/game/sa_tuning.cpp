@@ -426,6 +426,42 @@ namespace gtasa::tuning
                 sa_guest::wr16(a, 0xFFFFu);
         }
     }
+    void fit(uint32_t veh0, int id)
+    {
+        if (!vehAlive(veh0) || partSlot(id) < 0)
+            return;
+        const int node = attachNode(veh0, id), model = rds16(veh0 + kVehModel);
+        if (node == -2)
+            return;
+        trainer::postGuest([veh0, id, node, model](uint32_t, uint32_t v0, int stage) {
+            if (!vehAlive(veh0) || rds16(veh0 + kVehModel) != model)
+                return finish();
+            switch (stage)
+            {
+            case 0: return guestCall(addr::kFnRequestVehicleUpgrade, static_cast<uint32_t>(id), 8u);
+            case 1: return guestCall(addr::kFnLoadAllRequestedModels, 0u);
+            case 2: return guestCall(addr::kFnHasVehicleUpgradeLoaded, static_cast<uint32_t>(id));
+            case 3:
+                if (!v0)
+                    return finish();
+                return node >= 0 ? guestCall(addr::kFnGetFrameFromId, rdu(veh0 + kVehClump), static_cast<uint32_t>(node))
+                                 : guestCall(addr::kFnAddVehicleUpgrade, veh0, static_cast<uint32_t>(id));
+            case 4: return node >= 0 && v0 ? guestCall(addr::kFnAddVehicleUpgrade, veh0, static_cast<uint32_t>(id)) : finish();
+            default: return finish();
+            }
+        });
+    }
+    void strip(uint32_t veh0, int id)
+    {
+        trainer::postGuest([veh0, id](uint32_t, uint32_t, int stage) {
+            if (!vehAlive(veh0))
+                return finish();
+            if (stage == 0)
+                return guestCall(addr::kFnRemoveVehicleUpgrade, veh0, static_cast<uint32_t>(id));
+            unlistRemoved(veh0, id);
+            return finish();
+        });
+    }
     void removePart(int id)
     {
         const uint32_t veh0 = target();
@@ -515,6 +551,22 @@ namespace gtasa::tuning
             return guestCall(addr::kFnSetRemap, veh0, static_cast<uint32_t>(host ? -1 : index));
         });
         toast(index < 0 ? "Paintjob removed" : fmt<256>("Paintjob %d", index + 1));
+    }
+
+    void paint(uint32_t veh0, int index)
+    {
+        if (!vehAlive(veh0))
+            return;
+        const int model = rds16(veh0 + kVehModel);
+        if (index >= paintjobCount(model))
+            return;
+        trainer::postGuest([veh0, index, model](uint32_t, uint32_t, int stage) {
+            if (!vehAlive(veh0) || stage > 0 || rds16(veh0 + kVehModel) != model)
+                return finish();
+            const bool host = index >= discPaintjobCount(model);
+            sa::paintjobs::setVirtual(veh0, model, host ? index + 1 : 0);
+            return guestCall(addr::kFnSetRemap, veh0, static_cast<uint32_t>(host ? -1 : index));
+        });
     }
 
     // ---- extras ----

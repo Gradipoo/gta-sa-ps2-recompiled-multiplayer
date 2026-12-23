@@ -3,12 +3,14 @@
 
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
+#include "game/sa_net_crowd.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/clock.h"
 
 #include <algorithm>
 #include <deque>
+#include <unordered_map>
 
 namespace gtasa::net::shots
 {
@@ -23,6 +25,14 @@ namespace gtasa::net::shots
         std::deque<Fired> g_mine;
         uint32_t g_shown = 0; // the muzzle's address while fireCopy() lets a copy shoot
 
+        uint32_t g_showing = 0; // [sa fork] the copy that shoots for the looks now: its bullet hits no person and no car
+        struct Count
+        {
+            uint8_t shots = 0;
+            double at = 0;
+        };
+        std::unordered_map<uint32_t, Count> g_people; // [sa fork] who of the streets has shot
+
         int playerOf(uint32_t ped)
         {
             for (int p = 0; ped && p < sa_net::kMaxPlayers; ++p)
@@ -34,9 +44,24 @@ namespace gtasa::net::shots
         PS2_GUEST_CC void impactHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const int p = ctx->pc == n::kFnBulletImpact ? playerOf(getRegU32(ctx, 5)) : -1; // another pc: it goes on after a pause
-            if (p < 0)
-                return g_impact(rdram, ctx, runtime);
             const uint32_t victim = getRegU32(ctx, 6);
+            if (p < 0)
+            {
+                const uint32_t by = ctx->pc == n::kFnBulletImpact && g_own >= 0 ? getRegU32(ctx, 5) : 0;
+                if (by && by == g_showing && victim && (static_cast<uint32_t>(sa_guest::rd8(victim + n::kEntType)) & n::kEntTypeMask) != 1u) // 1: a building
+                {
+                    ctx->pc = getRegU32(ctx, 31);
+                    return;
+                }
+                if (by && by != g_showing && isGun(rd32(getRegU32(ctx, 4))))
+                {
+                    if (g_people.size() > 200)
+                        g_people.clear();
+                    if (Count &c = g_people[by]; sa_clock::nowMsF() - c.at > 5.0) // a shotgun's pellets are one
+                        ++c.shots, c.at = sa_clock::nowMsF();
+                }
+                return g_impact(rdram, ctx, runtime);
+            }
             Shot &s = g_last[p];
             const double now = sa_clock::nowMsF();
             const bool pellet = now - s.at < 5.0;
@@ -57,8 +82,8 @@ namespace gtasa::net::shots
         PS2_GUEST_CC void fireHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const int p = ctx->pc == n::kFnWeaponFire ? playerOf(getRegU32(ctx, 5)) : -1;
-            const uint32_t weapon = p >= 0 ? rd32(getRegU32(ctx, 4)) : 0;
-            if (p >= 0 && p != g_own && isGun(weapon))
+            const uint32_t weapon = ctx->pc == n::kFnWeaponFire && g_own >= 0 && p != g_own ? rd32(getRegU32(ctx, 4)) : 0;
+            if (p != g_own && isGun(weapon) && (p >= 0 || crowd::isPicture(getRegU32(ctx, 5))))
             {
                 if (!g_shown || getRegU32(ctx, 6) != g_shown) // the copy's own idea: it looks as if, and nothing leaves the gun
                 {
@@ -86,6 +111,11 @@ namespace gtasa::net::shots
         std::copy(peds, peds + sa_net::kMaxPlayers, g_peds), g_own = own;
         if (own < 0)
             g_mine.clear();
+    }
+    uint8_t shotsOf(uint32_t ped)
+    {
+        const auto it = g_people.find(ped);
+        return it == g_people.end() ? 0 : it->second.shots & 15;
     }
     const Shot &last(int player) { return g_last[player]; }
     bool takeOwn(Fired &out)
@@ -121,11 +151,11 @@ namespace gtasa::net::shots
                 writeVec(muzzle, from), writeVec(muzzle + 0x10u, shot.to), writeVec(muzzle + 0x20u, start);
                 sa_guest::wr32(held + n::kWeaponState, 0), sa_guest::wr32(held + n::kWeaponClip, 10), sa_guest::wr32(held + n::kWeaponAmmo, 30000);
                 sa_guest::wr32(ped + n::kPedArms, rd32(ped + n::kPedArms) | n::kArmOnTarget);
-                g_shown = muzzle;
+                g_shown = muzzle, g_showing = ped;
                 s.addr = n::kFnWeaponFire, s.a[0] = held, s.a[1] = ped, s.a[2] = s.a[3] = muzzle;
             }
             else if (stage == 2)
-                g_shown = 0, s.addr = n::kFnMuzzleFlash, s.a[0] = ped, s.a[1] = 100, s.a[2] = 0;
+                g_shown = g_showing = 0, s.addr = n::kFnMuzzleFlash, s.a[0] = ped, s.a[1] = 100, s.a[2] = 0;
             else
                 s.done = true;
             return s;

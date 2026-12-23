@@ -15,6 +15,9 @@ namespace gtasa::net::shots
     constexpr uint32_t kFirstGun = 22, kLastGun = 32, kSniper = 34, kMinigun = 38; // eWeaponType: 22 to 32 pistols to the Tec-9
     inline bool isGun(uint32_t weapon) { return (weapon >= kFirstGun && weapon <= kSniper) || weapon == kMinigun; } // its bullets arrive at once
 
+    // [sa fork] what is held up to aim: also rocket launchers and the flamethrower, which fire no bullets
+    inline bool canAim(uint32_t weapon) { return weapon >= kFirstGun && weapon <= kMinigun; }
+
     struct Shot // the last one
     {
         uint32_t count = 0;
@@ -34,6 +37,8 @@ namespace gtasa::net::shots
         float to[3] = {};
     };
     bool takeOwn(Fired &out); // this player's next shot that nobody was told of yet; a shotgun's pellets are one
+    // [sa fork] shots this person of this game's streets has fired from a gun, modulo 16
+    uint8_t shotsOf(uint32_t ped);
     // another player has shot: flash, sound and bullet of their person here, with the weapon it holds; `car`: it sits in one
-    void fireCopy(int32_t ped, const Fired &shot, bool car);
+    void fireCopy(int32_t ped, const Fired &shot, bool car); // [sa fork] also a copy of the streets
 }

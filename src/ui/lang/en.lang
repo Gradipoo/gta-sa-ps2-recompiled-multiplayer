@@ -99,6 +99,7 @@ Adds player 2 beside CJ. Not during missions or indoors.
 Adds the amount above to your money.	
 Adds the amount to your money.	
 Advanced	
+After a crash, ask whether to open the folder with the crash log. Nothing is sent anywhere (docs/PRIVACY.md).	
 After you get out of a car, enemies aim like they do when you never drove. Off is the PS2.	
 Aim	
 Aim by turning the phone	
@@ -158,6 +159,7 @@ Arrow
 Arrows: move	
 As in the launcher	
 Ask me before somebody joins	
+Ask to open the crash log after a crash	
 Asking...	
 Asks the game of your last invite or address whether it can be reached. You do not join.	
 Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes.	
@@ -202,6 +204,7 @@ Below 50 real fps
 Below 60 real fps	
 Better lighting on HD vehicle parts. Applies after a restart.	
 Bigger rows and buttons in menus. Auto turns it on for touch screens.	
+Bigger wars	
 Bike	
 Bikes	
 Bilinear (original)	
@@ -218,6 +221,7 @@ Boxes
 Brake, reverse and head lamps work on PC car models.	
 Brake, reverse and tail lights	
 Brakes your vehicle to a standstill.	
+Brawl only	
 Brings the player's vehicle (or CJ) to a standstill at once.	
 Budget follows RAM	
 Budget in MB	
@@ -313,9 +317,13 @@ Cloudy (SF)
 Cloudy (Vegas)	
 Cloudy (countryside)	
 Cloudy weather	
+Co-op mod	
+Co-op mod. When you host, your switch counts for everyone in the game, friends already playing too; they need nothing installed.	
+Co-op mods	
 Collect memory details for bug reports. Applies after a restart.	
 Collision file slots	
 Collision file slots in use.	
+Colour filter	
 Colours 3 and 4	
 Compact	
 Compact fits more rows. Roomy spaces them out.	
@@ -353,8 +361,10 @@ Count texture memory against model streaming. Applies after a restart.
 Countryside / desert	
 Created	
 Creates player 2 next to CJ. The second controller plays them.	
+Crew emotes	
 Cross (A)	
 Crouch	
+Crowd	
 Curved TV	
 Custom	
 Custom 1	
@@ -386,9 +396,11 @@ D-pad: move
 DLSS 2x	
 DLSS 3x	
 DLSS 4x	
+Dance challenges	
 Data	
 Data files	
 Data files changed since start: restart to use them.	
+Dead	
 Debug	
 Debug button	
 Debug capture	
@@ -446,6 +458,21 @@ Effects
 Eject from the vehicle	
 Emergency	
 Emergency light bars	
+Emote gang wars	
+Emote list	
+Emotes	
+Emotes NPCs react to	
+Emotes, CJ Trash Talk and Wingman. When you host, your switches there count for everyone in the game.	
+Emotes: CJ chats with his hands while he walks, until you press it again.	
+Emotes: Dance starts a loop the move stick drives; CJs dancing near each other keep one beat. (The host's setting counts.)	
+Emotes: Raise 'em up, Crew line, Hype buddies and Handshake with other players near. (The host's setting counts.)	
+Emotes: challenge people to a call-and-response dance; win and they become your fan. (The host's setting counts.)	
+Emotes: fans you won in a dance challenge fight beside you in a gang war. (The host's setting counts.)	
+Emotes: how far flipping off a gang group can go: insults only, a fistfight, or a gang war (two players flipping them off together start it at once). Grove counts like any gang. Nothing is saved: no territory. (The host's setting counts.)	
+Emotes: how many people react to a dance. (The host's setting counts.)	
+Emotes: opens the list; a number key fires one, this key again repeats the last; it also joins a crew emote, challenges someone to a dance and claps while dancing.	
+Emotes: the chance a gang war's gang has pistols; otherwise fists only. (The host's setting counts.)	
+Emotes: up to two waves of three more gang members join a war (only when the game has room). (The host's setting counts.)	
 Encoder	
 End	
 End co-op	
@@ -510,11 +537,13 @@ Extra sunny (desert)
 Extra sunny weather	
 Extra sunny, smog (LA)	
 Extras	
+F5 > Add-ons > Mods	
 FIND A MOD	
 FPS counter size	
 FPS counter text	
 FSR 1 (sharp)	
 Fair enemy aim on foot	
+Fans fight	
 Far	
 Far streets and cars glow at night.	
 Fast loading screens	
@@ -538,6 +567,7 @@ Fixed memory for mod models, in MB. Applies after a restart.
 Fixes dark bonnets and doors on some HD cars. Applies after a restart.	
 Flat TV	
 Fling	
+Flipping off a gang	
 Floating stick	
 Fly through the world: movement keys fly, Shift is faster, no collisions. Turn it off to land.	
 Fly through walls and ground. Switch off to drop down.	
@@ -578,6 +608,7 @@ Free camera, the game's original cheats, the status readout and the screen-fade 
 Free drive-by aiming	
 Free mod texture memory once the graphics card has it. Applies after a restart.	
 Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	
+Freestyle dance	
 Freeze in place	
 Freeze report after	
 Freeze the clock	
@@ -631,9 +662,12 @@ Go
 Go back to before it and try again?	
 Go outside first.	
 Go there	
+Go there, kick, block	
+Go there, vote to kick	
 Go to a saved place, a city or interior, or the map marker. Save where you are.	
 Go to a two-player marker	
 Go to one of the mod's placements in this area. The ground below is found before you are let go.	
+Go to this player	
 Go to where the script created it (it may have moved since).	
 God mode	
 Good to know	
@@ -747,9 +781,11 @@ Installs the .zip, .7z or .rar files you put in the mods folder.
 Installs the mods waiting in the mods folder.	
 Instant speed-up	
 Instant stop	
+Insults	
 Interface	
 Interior	
 Interiors	
+Internet join code	
 Invert gyro vertical	
 Invert up / down	
 Invert vertical look	
@@ -770,6 +806,7 @@ It works. Files that another mod replaces: {0} ({1}).
 It works. It is only a settings page.	
 It works. Its PC plug-in is left out: {1}.	
 Italian	
+Its mod folder is switched off in the mod list. Press Enter to switch it on, then use this switch.	
 Its script needs the PC game and can't run here: {1}.	
 Its script ran for a while and then stopped: {1}.	
 Its scripts start when you pick them in the CLEO tab.	
@@ -806,7 +843,6 @@ Keys
 Keys it uses	
 Keys of {0}: the mod's own keys again	
 Kick	
-Kick, block	
 Kill	
 L / R: on / off	
 L1 (left bumper)	
@@ -1088,6 +1124,7 @@ No-clip
 Nobody answers there. Is the host's game open?	
 Nobody gets in over mobile data. Join a Wi-Fi, open a hotspot for your friends, or use the same VPN, such as Tailscale.	
 Nobody has asked yet	
+Nobody here to impress.	
 Nodes of the world's sector lists for buildings, objects and peds. Scaled with the mods' map lines.	
 None	
 None (stock)	
@@ -1109,6 +1146,7 @@ Not saved: the file could not be written.
 Not supported because	
 Not supported: this version of the game has no achievements.	
 Not used	
+Not yet	
 Not {0}	
 Note	
 Nothing	
@@ -1173,10 +1211,12 @@ On: everybody can go to every city while you play together, without roadblocks a
 On: money and weapons won in a replayed mission stay with you.	
 On: nobody new gets in. Who has been in this game can come back.	
 On: who comes for the first time waits until you say yes on this page. Who has been in this game before comes back without asking.	
+On: your story missions stay open and your friends play them with you; skipping a cutscene is a vote. Off: no missions while you play together.	
 One folder is one mod. Some changes apply at the next start.	
 One line about what happened. It goes into the report; nothing is uploaded.	
 One moment...	
 One set of pad buttons for every menu.	
+Online co-op	
 Only join people you trust	
 Only mobile data	
 Only the shown text changes. Clear a field to get it back.	
@@ -1246,6 +1286,7 @@ PLANNED
 PS2	
 PS2 (as the game)	
 PS2 (original)	
+PS2 (soft)	
 PS2 buttons	
 PS2 layout	
 Pacing	
@@ -1266,6 +1307,7 @@ Parts, paint and wheels for the vehicle you are in. Sit in a car first; the came
 Password	
 Paste invite	
 Pause	
+Paused	
 Ped model entries added beyond the disc's 278.	
 Ped spawned: {0}	
 Ped {0} did not spawn	
@@ -1338,9 +1380,10 @@ Press again to load the quick save of {0}. What you did since is lost.
 Press again to replace it	
 Press again to sign out.	
 Press it twice: loads the newest quick save.	
-Press to ask the others whether this player should leave. The host cannot be voted out.	
+Press to copy it. A friend in another home types it under Join with a code: it holds your address and the code.	
 Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	
-Press to kick or block. The four signs behind the name tell two players with the same name apart.	
+Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	
+Press to go there, or to ask the others whether this player should leave.	
 Press {0} now	
 Press {0} to answer	
 Press {0} to give up	
@@ -1367,7 +1410,9 @@ Puts on the clothes, haircut and tattoos kept in this outfit.
 Puts the garage camera back to its first view.	
 Puts you in a passenger seat of the closest vehicle.	
 Puts you in the driver's seat of the closest vehicle.	
+Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	
 Quality	
+Quick emotes (dance, wave, flip off, talk, crew emotes...) that people around react to, shared with your co-op friends. G opens the list, N talks.	
 Quick load	
 Quick save	
 Quick save made	
@@ -1513,6 +1558,7 @@ Risky tools that can change your save. A backup is made first.
 Risky tools: replay a story mission. A backup of your saves is made first.	
 Roof	
 Roomy	
+Rowdy	
 Rules	
 Running	
 Running (started with the game)	
@@ -1610,6 +1656,8 @@ Share this only with friends you trust
 Shared	
 Shared object dictionary	
 Shared: keyboard + pad = player 1	
+Sharp	
+Sharp keeps edges clean above 1x. PS2 (soft) draws the game's shifted second copy, a soft double outline around everything.	
 Shirts, jackets and tops. Left / Right try the next one, Enter opens the whole list.	
 Shoes	
 Shoes and boots. Left / Right try the next one, Enter opens the whole list.	
@@ -1726,6 +1774,7 @@ Stops every script and starts the enabled mods' scripts again from their files. 
 Stops every script and starts the mods' scripts again from their files.	
 Stops game time (day and night stay as they are).	
 Stored in the mod's own file {0} ({1}).	
+Story together	
 Stream cap	
 Streamed models and textures in memory against the budget (Graphics > Advanced > Model memory).	
 Stretch	
@@ -1769,6 +1818,7 @@ Takes the amount away.
 Takes the avoidable frames out of the queue to the screen (one frame in flight, two swapchain images with V-sync On): less delay from input to picture at the same speed on most computers. Vulkan renderer only. Frame generation keeps its own queue. Off if the frame rate drops.	
 Takes the second player out of the game.	
 Takes this piece off. CJ is built again with it gone.	
+Talk on / off	
 Tap < > or the switch to change	
 Tap a chip: category	
 Tap a page	
@@ -1806,6 +1856,8 @@ The amount that Give money, Take money and Set money to the amount use. Left / R
 The amount the three money actions below use.	
 The armour value Enter applies (0 to 100). Left / Right change the number in steps of 10.	
 The blur when driving fast. Off looks like the PC version.	
+The body and haircut your CJ starts with. The others see it, and your clothes.	
+The body and haircut your CJ starts with; the others see it, and your clothes, online. Clothes shops, barbers and the gym change him as always.	
 The button that then opens the F5 menu.	
 The button you hold first.	
 The buttons' size (100 % is the same size under the thumb on every screen).	
@@ -1862,8 +1914,12 @@ The host is being asked...
 The host said no.	
 The host sees the address and the join code on this page. Leave the code empty when there is none.	
 The host sees the address on this page.	
+The host switches the co-op mods for everyone in the game; a change reaches you within a second.	
 The host turned the trainer off	
+The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	
 The hour the clock is set to. Left / Right change it, Enter applies.	
+The internet join code your friend's game shows under Invite a friend.	
+The internet join code your friend's game shows, such as ABCDE-FGH23-K7M2-PQRS.	
 The intro movie and the other full-motion videos, relative to the master volume.	
 The invite is copied. Paste it into a message to your friends.	
 The join code is wrong.	
@@ -1941,12 +1997,14 @@ The two games are different versions. Both need the same one.
 The vehicle's body colours: pick a colour for each of the colour slots.	
 The vote is over: you stay	
 The vote is over: {0} stays	
+The wingman combo ended.	
 There are only PC plug-ins in it. They can't run here.	
 There is a newer autosave ({0}): menu, Saves.	
 There is a newer quick save ({0}): menu, Saves.	
 There is no meeting point in this version.	
 There is no mods folder to keep profiles for.	
 There is no quick save yet.	
+There is no way to {0}: in the air, at sea or too far off	
 There is only a readme or pictures in it.	
 There was a vote about this player. Wait five minutes.	
 These clothes are CJ's. They show when you are CJ again (Player > Skin > Reset to CJ).	
@@ -1965,6 +2023,7 @@ This device is in more than one network. Friends need the address of the one the
 This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	
 This entry is gone (a newer one replaced it)	
 This group is gone (the mods were reloaded)	
+This host's game does not send its mods (an older version): Emotes follows your own switch, the others stay off.	
 This key is gone	
 This mod has no settings.	
 This mod has no things of this kind.	
@@ -2119,9 +2178,11 @@ Wanted level +2
 Wanted level now	
 Wanted level position	
 Wanted level: {0}	
+War	
 Wardrobe	
 Wardrobe (clothes)	
 Warn below 30 real fps	
+Wars with guns	
 Watch	
 Watches. Left / Right try the next one, Enter opens the whole list.	
 Weapon	
@@ -2147,6 +2208,7 @@ What to check: Settings > Multiplayer
 Wheel changes radio in vehicles	
 Wheels	
 When unfocused	
+When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.	
 Where	
 Where the radar and HUD go. Auto uses Mobile while touch controls are shown.	
 Where: {0}	
@@ -2191,6 +2253,7 @@ You are in. {0} ms. No missions while you play together.
 You are not CJ	
 You are not CJ. The clothes show when you are CJ again.	
 You can start a vote every two minutes.	
+You can't go to {0} right now	
 You can't load right now.	
 You can't save during a gang war.	
 You can't save during a mission.	
@@ -2206,6 +2269,7 @@ You have voted
 You keep playing as always. Others can join while your game runs.	
 You seem to be in another network than your friend.	
 You took its script access away, so its script stopped: {1}.	
+Your CJ	
 Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again.	
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	
@@ -2318,8 +2382,10 @@ nothing changes
 nothing here	
 now	
 off	
+off (host)	
 ok	
 on	
+on (host)	
 on / off	
 on-screen controls	
 one pad each	
@@ -2359,6 +2425,7 @@ search
 seen	
 set	
 set on the mod's Settings page	
+silent	
 slow connection	
 sound	
 sound files applied	
@@ -2412,6 +2479,7 @@ zip > mods folder > Install all
 {0} changed	
 {0} clash	
 {0} clashes	
+{0} died	
 {0} differ from the defaults.	
 {0} got you	
 {0} got {1}	
@@ -2420,7 +2488,9 @@ zip > mods folder > Install all
 {0} has other script or car mods: things can differ	
 {0} in {1}	
 {0} is already "{1}" ({2}).	
+{0} is in a building	
 {0} is now {1}	
+{0} is right here	
 {0} joined	
 {0} key	
 {0} key, {1} clash	
@@ -2471,6 +2541,7 @@ zip > mods folder > Install all
 {0} wants to join your game	
 {0} wants to join. Say yes or no below.	
 {0} wants to kick {1}.	
+{0} was arrested	
 {0} wins	
 {0} wins over {1}	
 {0}, A to Z	

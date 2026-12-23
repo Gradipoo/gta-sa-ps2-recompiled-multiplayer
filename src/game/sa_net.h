@@ -119,6 +119,7 @@ namespace gtasa::net
     void setAskFirst(bool on);
     void lockGame(bool on); // this game only
     void answerVisitor(uint64_t who, bool yes);
+    void goToPlayer(int player, const std::string &name); // [sa fork] puts this player beside that one, or says why not; `name`: as with kickPlayer()
     void startVote(int player, const std::string &name); // a vote to kick; `name`: as with kickPlayer()
     void sayVote(uint32_t vote, bool yes);
     void kickPlayer(int player, uint64_t who, bool block); // `who`: the one the page showed, if another sits there by now nothing happens

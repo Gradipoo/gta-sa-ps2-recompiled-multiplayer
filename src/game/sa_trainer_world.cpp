@@ -459,7 +459,7 @@ namespace gtasa::trainer::world
             }
             if (!playerPed())
                 return;
-            if (g_freezeKeepsWeather && g_clockFrozen.load(std::memory_order_relaxed))
+            if (g_freezeKeepsWeather && !worldIsTheHosts() && g_clockFrozen.load(std::memory_order_relaxed))
             {
                 // frozen clock: the forecast stays where it was when the clock was frozen (the weather itself blends on as before)
                 const uint32_t cur = rdu(addr::kWeatherInList);
@@ -478,10 +478,13 @@ namespace gtasa::trainer::world
                 if (t >= 0 && g_hooks.setTime)
                     g_hooks.setTime(t / 60, t % 60, true);
             }
+            const bool theirs = worldIsTheHosts();
             const int w = g_lockWeather.load();
+            if (w >= 0 && (theirs || forbidden()) && rd16s(addr::kForcedWeather) == w) // [sa fork] the lock lets go: the host's sky, or no trainer
+                guestRam()[addr::kForcedWeather] = guestRam()[addr::kForcedWeather + 1] = 0xFF;
             static uint32_t askedAt = 0;
             // a request can be thrown away unanswered (the list is full, the host switched the trainer off): asked again after 5 s
-            if (w >= 0 && frame % 10 == 0 && (!g_weatherPending.load() || frame - askedAt > 300u) && !forbidden() &&
+            if (w >= 0 && !theirs && frame % 10 == 0 && (!g_weatherPending.load() || frame - askedAt > 300u) && !forbidden() &&
                 (rd16s(addr::kForcedWeather) != w || rd16s(addr::kOldWeather) != w || rd16s(addr::kNewWeather) != w))
             {
                 g_weatherPending = true;

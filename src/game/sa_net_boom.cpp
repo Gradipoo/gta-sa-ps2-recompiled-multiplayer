@@ -41,6 +41,7 @@ namespace gtasa::net::boom
         };
         Slot g_slots[n::kProjectileCount];
         uint32_t g_own = 0, g_nextNumber = 1, g_launch = 0, g_picture = 0;
+        uint32_t g_silent = 0; // [sa fork] silent()
         bool g_harmless = false; // the explosion being made is a picture
         double g_nextPath = 0;
         std::vector<ModEvent> g_out;
@@ -123,8 +124,25 @@ namespace gtasa::net::boom
         {
             if (ctx->pc != n::kFnAddExplosion) // it goes on after a pause
                 return g_explode(rdram, ctx, runtime);
+            if (const uint32_t car = getRegU32(ctx, 4); car && car == g_silent)
+            {
+                g_silent = 0;
+                return leaveOut(ctx);
+            }
             const uint32_t from = getRegU32(ctx, 31), at = getRegU32(ctx, 7);
             g_harmless = g_picture && at == g_picture;
+            // [sa fork] another player's car, or one of its streets, blows up here because it does over there: what that costs is worked out over
+            // there, for everybody. Not when this player did it here just now, or sits in it.
+            if (const uint32_t car = getRegU32(ctx, 4), me = rd32(a::kPlayersPed), mine = vehicleOf(me); !g_harmless && car && car != mine && crowd::isCopyCar(car))
+                if (const uint32_t who = getRegU32(ctx, 5); !who || (who != me && who != mine))
+                {
+                    g_harmless = true;
+                    SET_GPR_U32(ctx, 5, 0);
+                    g_pictureBooms.emplace_back(rdf(at), rdf(at + 4));
+                    if (g_pictureBooms.size() > 2 * n::kExplosionCount)
+                        g_pictureBooms.erase(g_pictureBooms.begin());
+                    return g_explode(rdram, ctx, runtime);
+                }
             if (g_harmless)
             {
                 g_picture = 0;
@@ -489,6 +507,7 @@ namespace gtasa::net::boom
                 holdCopy(k, names, now);
     }
 
+    void silent(uint32_t car) { g_silent = car; }
     bool anyCopies()
     {
         for (uint32_t k = 0; k < n::kProjectileCount; ++k)
@@ -500,7 +519,7 @@ namespace gtasa::net::boom
     {
         std::fill(std::begin(g_slots), std::end(g_slots), Slot{});
         g_out.clear(), g_late.clear(), g_pictureFires.clear(), g_pictureBooms.clear();
-        g_own = g_launch = g_picture = 0, g_harmless = false;
+        g_own = g_launch = g_picture = g_silent = 0, g_harmless = false;
     }
 
     std::string report()

@@ -551,6 +551,8 @@
                     continue;
                 if (driver && rdu(v + kPlVehDriver))
                     continue;
+                if (driver ? !net::crowd::mayTake(v) : net::crowd::isCopyCar(v)) // [sa fork] online: another player's
+                    continue;
                 const uint32_t m = rdu(v + 0x14);
                 if (!inRam(m, 0x40))
                     continue;
@@ -573,7 +575,9 @@
                 const int model = static_cast<int16_t>(rd16(v + 0x22));
                 const char *vn = itemName(lists::vehicles(), model);
                 const std::string name = vn ? vn : fmt<256>("model %d", model);
-                auto enter = [driver, ph, vh, reply, name] {
+                auto enter = [driver, ph, v, vh, reply, name] {
+                    if (driver && net::crowd::mayTake(v))
+                        net::crowd::take(v, sa_clock::nowMsF());
                     auto fin = [reply, name, driver](const script::Result &r) {
                         const uint32_t p = playerPed();
                         uint32_t now = 0;

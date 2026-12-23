@@ -43,7 +43,8 @@ namespace gtasa::coopstory
         char passLabel[8];    // its key: M_PASS (cash), M_PASSR (respect) ...
         int32_t passNumber;   // its number (the cash or the respect)
         int32_t passTime;     // its time in ms
-        uint8_t reserved2[4];
+        uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
+        uint8_t reserved2[3];
     };
     struct VoteMsg // joiner -> host
     {
@@ -213,6 +214,17 @@ namespace gtasa::coopstory
     // "Mission passed" texts: MISSION PASSED! with the cash (M_PASS), the respect (M_PASSR), both (M_PASSS) ...
     inline bool missionPassedLabel(const char *label) { return std::strncmp(label, "M_PASS", 6) == 0; }
 
+    // The cash in such a text, for the joiners as well: M_PASS and M_PASSS show "$" and the number; M_PASSR and the like have no cash. 0: none.
+    // The number comes from another game: one no mission pays is not taken.
+    inline int32_t passCash(const char *label, bool hasNumber, int32_t number)
+    {
+        const bool cash = std::strncmp(label, "M_PASS", 8) == 0 || std::strncmp(label, "M_PASSS", 8) == 0;
+        return cash && hasNumber && number > 0 && number <= 1000000 ? number : 0;
+    }
+
+    // The mission table's story part; the rest are side jobs (schools, pool, races ...): the host's own business, nobody is brought along
+    inline bool storyMission(int32_t index) { return index >= 11 && index <= 112; }
+
     // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
     // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.
     inline size_t operandLen(const uint8_t *p, size_t n)
@@ -292,7 +304,7 @@ namespace gtasa::coopstory
                 continue;
             }
             int32_t idx = 0;
-            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && idx >= 11 && idx <= 112 &&
+            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && storyMission(idx) &&
                 lastLoc >= 0 && (size_t)lastLoc + window >= o)
                 if (out.empty() || out.back() != (uint32_t)lastLoc)
                     out.push_back((uint32_t)lastLoc);

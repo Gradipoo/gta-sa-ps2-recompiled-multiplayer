@@ -5,6 +5,8 @@
 #include "net/invite.h"
 #include "net/reach.h"
 #include "net/session.h"
+#include "net/standing.h"
+#include "net/streets.h"
 #include "net/things.h"
 
 #include <chrono>
@@ -42,7 +44,7 @@ static PlayerState driver()
 {
     PlayerState s = walker(100.0f, 20.0f);
     s.flags = PlayerState::InVehicle;
-    s.radio = 7, s.taken = 5, s.skin = 288, s.model = 411, s.carHealth = 987, s.colour[0] = 3, s.colour[1] = 126;
+    s.follows = 8, s.how = PlayerState::OnFire, s.radio = 7, s.taken = 5, s.skin = 288, s.model = 411, s.carHealth = 987, s.colour[0] = 3, s.colour[1] = 126;
     s.quat[0] = 0.0f, s.quat[1] = 0.1f, s.quat[2] = 0.7f, s.quat[3] = std::sqrt(1.0f - 0.5f);
     return s;
 }
@@ -96,9 +98,31 @@ static void packets()
     const PlayerState s = driver();
     const std::vector<uint8_t> d = encodeMessage(stateMessage(s));
     decodeMessage(d.data(), d.size(), r);
-    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
+    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.follows == 8 && r.state.how == PlayerState::OnFire && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
+    { // [sa fork] what a person of the streets holds, whom it aims at, what it fired; a car has its colours there
+        Message m = stateMessage(driver());
+        m.type = Type::Crowd, m.crowd.from = 1;
+        CrowdOne man, car;
+        man.id = 3, man.model = 280, man.type = 6, man.weapon = 22, man.target = kMaxPlayers, man.shots = 15;
+        car.id = 4, car.model = 596, car.flags = CrowdOne::Car | CrowdOne::DriverDead, car.type = 6, car.colour[0] = 250, car.colour[1] = 251;
+        m.crowd.all = {man, car};
+        std::vector<uint8_t> c = encodeMessage(m);
+        Message b;
+        const bool read = decodeMessage(c.data(), c.size(), b) == Decoded::Ok && b.crowd.all.size() == 2;
+        const CrowdOne one = read ? b.crowd.all[0] : CrowdOne{}, two = read ? b.crowd.all[1] : CrowdOne{};
+        check(one.type == 6 && one.weapon == 22 && one.target == kMaxPlayers && one.shots == 15 && one.colour[0] == 0 && two.type == 6 && two.colour[0] == 250 && two.colour[1] == 251 &&
+                  two.weapon == 0 && two.flags == car.flags,
+              "a person of the streets: weapon, target and shots survive; a car: its colours");
+        const size_t at = c.size() - 2 * kCrowdOneBytes;
+        const auto with = [&](size_t byte, uint8_t v) {
+            std::vector<uint8_t> x = c;
+            x[at + byte] = v;
+            return decodeMessage(x.data(), x.size(), b) == Decoded::Ok;
+        };
+        check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20) && !with(2, 0x40) && !with(2, 0x80) && !with(kCrowdOneBytes + 2, 0xC1) && with(kCrowdOneBytes + 2, 0x61), "a target, weapon, type or flag there is none of: refused");
+    }
     bool named = true;
     for (uint32_t pick = 0; pick < 100000; ++pick)
         named = named && !randomName(pick * 43691u).empty() && playerNameFrom(randomName(pick * 43691u)) == randomName(pick * 43691u);
@@ -129,11 +153,16 @@ static void packets()
         x.radio = static_cast<uint8_t>(radio), ok = ok && refused(x);
     x = driver(), x.model = 399, ok = ok && refused(x);
     x = driver(), x.model = 612, ok = ok && refused(x);
-    x = driver(), x.flags = 0x4000 | PlayerState::InVehicle, ok = ok && refused(x);
+    x = driver(), x.steer(0.42f), x.flags |= PlayerState::Braking, ok = ok && !refused(x) && std::fabs(x.steered() - 0.4f) < 0.001f;
+    x.steer(-9.0f), ok = ok && !refused(x) && std::fabs(x.steered() + 0.7f) < 0.001f && x.flags & PlayerState::Braking && x.flags & PlayerState::InVehicle;
+    x = driver(), x.flags = 0x8000 | PlayerState::InVehicle, ok = ok && refused(x); // no such step
+    x = driver(), x.flags = 0x4000, ok = ok && refused(x);                          // on foot
+    x = driver(), x.flags = PlayerState::Braking, ok = ok && refused(x);
     for (float &q : x.quat)
         q = 0;
     x.flags = PlayerState::InVehicle, ok = ok && refused(x);
-    x = driver(), x.seat = 1, x.ride = 0, ok = ok && refused(x); // in its own car as a passenger
+    x = driver(), x.seat = 1, x.ride = kMaxPlayers, ok = ok && refused(x);
+        x = driver(), x.seat = 1, x.ride = x.id, ok = ok && !refused(x) && !x.rides(); // in its own car as a passenger: somebody of that game's drives
     x = driver(), x.aim[0] = 9, ok = ok && !refused(x);          // the aim is cut to its range before it leaves
     x = driver(), x.flags |= PlayerState::Through, ok = ok && !refused(x); // has finished a race and drives on
     x.flags |= PlayerState::Watching, ok = ok && refused(x);               // who watches has no car
@@ -1380,6 +1409,66 @@ static void whoMayPlay()
     check(!h.keptOut(), "nobody from outside has been here");
 }
 
+// [sa fork] who fills the streets: every game must come to the same answer, also when they have not seen the same past
+static void whoseStreets()
+{
+    std::printf("whose streets\n");
+    using streets::Seat;
+    const auto at = [](float x) { Seat s; s.here = true, s.pos[0] = x; return s; };
+    int with[kMaxPlayers];
+    std::fill(std::begin(with), std::end(with), -1);
+    Seat s[kMaxPlayers];
+    s[0] = at(0), s[1] = at(70), s[2] = at(175);
+    streets::choose(s, with);
+    check(with[0] == -1 && with[1] == 0 && with[2] == -1, "near share, the third is on its own");
+    s[1] = at(100);
+    streets::choose(s, with);
+    check(with[1] == 0 && with[2] == -1, "a convoy: the middle one still follows the first, so the last one fills its own streets");
+    s[1] = at(115);
+    streets::choose(s, with);
+    check(with[1] == -1 && with[2] == 1, "too far from the first: the middle one leads, the last one follows it");
+    s[2].wanted = true;
+    streets::choose(s, with);
+    check(with[2] == -1 && with[1] == 2, "a wanted player leads");
+    s[2].still = true;
+    streets::choose(s, with);
+    check(with[2] == -1 && with[1] == -1, "one in the pause menu does not");
+    s[2] = at(115), s[2].area = 3;
+    streets::choose(s, with);
+    check(with[2] == -1, "nor is anybody shared with a room");
+    s[2] = Seat{}, s[1] = at(100);
+    int late[kMaxPlayers], early[kMaxPlayers]; // 100 m apart: it counts who followed whom, and who joined a moment ago hears it from them
+    std::fill(std::begin(late), std::end(late), -1), std::fill(std::begin(early), std::end(early), -1);
+    early[1] = late[1] = 0;
+    streets::choose(s, early), streets::choose(s, late);
+    check(early[1] == 0 && late[1] == 0, "a late one agrees with what the player says");
+    late[1] = -1;
+    streets::choose(s, late);
+    check(late[1] == -1, "and with who says to be on their own");
+}
+
+// [sa fork] what arrives in the pause menu
+static void whileStanding()
+{
+    std::printf("while standing\n");
+    using Kind = Standing::Kind;
+    Standing w;
+    const auto ev = [](uint8_t from, uint32_t id, uint32_t v) { ModEvent e; e.from = from, e.id = id, e.count = 1, e.value[0] = v; return e; };
+    for (uint32_t k = 0; k < 5000; ++k) // a look in two parts, again and again
+        w.add(ev(1, 20, 2 * k), Kind::Latest, true), w.add(ev(1, 20, 2 * k + 1), Kind::Latest, false);
+    w.add(ev(2, 20, 7), Kind::Latest, true);
+    w.add(ev(1, 6, 0), Kind::Stale, true);
+    ModEvent e;
+    check(w.size() == 3, "of a state only the newest is kept, per sender; an old shot is not");
+    check(w.take(e) && e.value[0] == 9998 && w.take(e) && e.value[0] == 9999, "with all its parts, in order");
+    w.clear();
+    w.add(ev(1, 2, 42), Kind::Keep, true);
+    for (uint32_t k = 0; k < 3000; ++k)
+        w.add(ev(1, 13, k), Kind::Chat, true);
+    check(w.size() == Standing::kMost && w.take(e) && e.id == 2 && e.value[0] == 42, "a taken car outlives any amount of chatter");
+    check(w.take(e) && e.value[0] == 3000 - (Standing::kMost - 1), "the oldest chatter went first");
+}
+
 // a guest without a game, for a check with real ones (tools/net_meet_live_check.py): `guest ADDRESS CODE NAME VERSION [SEAT]`. With SEAT it asks
 // for a vote about that player once it is in. It prints why it ends
 static int guestAlone(int argc, char **argv)
@@ -1431,6 +1520,8 @@ int main(int argc, char **argv)
     reachLive();
     firewallRules();
     thrownThings();
+    whoseStreets();
+    whileStanding();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

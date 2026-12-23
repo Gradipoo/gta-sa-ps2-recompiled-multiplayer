@@ -2274,7 +2274,6 @@ On: who comes for the first time waits until you say yes on this page. Who has b
 One moment...	Um momento...
 Only this network	Só esta rede
 Please read this once.	Leia isto uma vez.
-Press to kick or block. The four signs behind the name tell two players with the same name apart.	Pressione para expulsar ou bloquear. Os quatro sinais depois do nome distinguem dois jogadores de mesmo nome.
 Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	Alguém de fora da sua rede perguntou e não teve resposta. Se for um amigo, escolha Amigos com meu código.
 Somebody wants to join	Alguém quer entrar
 That code is too short. A code for the internet has twelve letters.	Este código é curto demais. Um código para a internet tem doze letras.
@@ -2327,7 +2326,6 @@ good connection	boa conexão
 slow connection	conexão lenta
 no answer	sem resposta
 No answer	Sem resposta
-Kick, block	Expulsar, bloquear
 Out now. Can come back after a minute.	Sai agora. Pode voltar depois de um minuto.
 Out for good. You can undo it under Blocked players.	Fora de vez. Você pode desfazer em Jogadores bloqueados.
 Vote to kick	Votar para expulsar
@@ -2350,7 +2348,6 @@ You have voted	Você votou
 Yes, kick {0}	Sim, expulsar {0}
 No, {0} stays	Não, {0} fica
 Who is kicked by a vote can come back after five minutes.	Quem sai por votação pode voltar depois de cinco minutos.
-Press to ask the others whether this player should leave. The host cannot be voted out.	Aperte para perguntar aos outros se este jogador deve sair. O anfitrião não pode ser expulso por votação.
 {0} seconds	{0} segundos
 A new code is made each hour.	Um novo código é criado a cada hora.
 No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	Nenhum jogo está aberto com este código. Um código expira em uma hora: peça o novo ao seu amigo.
@@ -2497,3 +2494,18 @@ changes show later	aparece depois
 empty	vazio
 not found	não encontrado
 wearing	vestido
+Go to this player	Ir até este jogador
+Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Coloca você no caminho mais próximo ao lado dele. Não durante uma missão, nem enquanto ele estiver em um prédio, no ar ou no mar.
+Go there, kick, block	Ir até lá, expulsar, bloquear
+Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Pressione para ir até lá, expulsar ou bloquear. Os quatro sinais depois do nome distinguem dois jogadores de mesmo nome.
+Go there, vote to kick	Ir até lá, votar para expulsar
+Press to go there, or to ask the others whether this player should leave.	Aperte para ir até lá ou para perguntar aos outros se este jogador deve sair.
+The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	O anfitrião. O radar e o mapa mostram os outros. Perto do carro de um amigo, o botão de entrar em carros leva você junto.
+Dead	Morto
+Paused	Em pausa
+{0} died	{0} morreu
+{0} was arrested	{0} foi preso
+You can't go to {0} right now	Você não pode ir até {0} agora
+{0} is in a building	{0} está em um prédio
+{0} is right here	{0} está bem aqui
+There is no way to {0}: in the air, at sea or too far off	Não há caminho até {0}: no ar, no mar ou longe demais

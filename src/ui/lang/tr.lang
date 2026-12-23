@@ -2274,7 +2274,6 @@ On: who comes for the first time waits until you say yes on this page. Who has b
 One moment...	Bir saniye...
 Only this network	Yalnız bu ağ
 Please read this once.	Bunu bir kez oku.
-Press to kick or block. The four signs behind the name tell two players with the same name apart.	Çıkarmak ya da engellemek için bas. Adın arkasındaki dört işaret, aynı addaki iki oyuncuyu ayırır.
 Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	Ağının dışından biri sordu ve yanıt almadı. O bir arkadaşınsa Kodumu bilen arkadaşlar'ı seç.
 Somebody wants to join	Biri katılmak istiyor
 That code is too short. A code for the internet has twelve letters.	Bu kod çok kısa. İnternet için kod on iki harflidir.
@@ -2327,7 +2326,6 @@ good connection	bağlantı iyi
 slow connection	bağlantı yavaş
 no answer	yanıt yok
 No answer	Yanıt yok
-Kick, block	Çıkar, engelle
 Out now. Can come back after a minute.	Şimdi çıkar. Bir dakika sonra geri gelebilir.
 Out for good. You can undo it under Blocked players.	Temelli çıkar. Engellenen oyuncular altında geri alabilirsin.
 Vote to kick	Çıkarma oylaması
@@ -2350,7 +2348,6 @@ You have voted	Oy verdin
 Yes, kick {0}	Evet, {0} çıksın
 No, {0} stays	Hayır, {0} kalsın
 Who is kicked by a vote can come back after five minutes.	Oylamayla çıkarılan beş dakika sonra geri gelebilir.
-Press to ask the others whether this player should leave. The host cannot be voted out.	Bu oyuncu çıksın mı diye diğerlerine sormak için bas. Oyunu kuran kişi oylamayla çıkarılamaz.
 {0} seconds	{0} saniye
 A new code is made each hour.	Her saat yeni bir kod yapılır.
 No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	Bu kodla açık bir oyun yok. Kodlar bir saat geçerlidir: arkadaşından yenisini iste.
@@ -2497,3 +2494,18 @@ changes show later	değişiklikler sonra görünür
 empty	boş
 not found	bulunamadı
 wearing	giyili
+Go to this player	Bu oyuncunun yanına git
+Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Seni onun yanındaki en yakın yola koyar. Görev sırasında ve o bir binada, havada ya da denizdeyken olmaz.
+Go there, kick, block	Yanına git, çıkar, engelle
+Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Yanına gitmek, çıkarmak ya da engellemek için bas. Adın arkasındaki dört işaret, aynı addaki iki oyuncuyu ayırır.
+Go there, vote to kick	Yanına git, çıkarma oylaması
+Press to go there, or to ask the others whether this player should leave.	Yanına gitmek ya da bu oyuncu çıksın mı diye diğerlerine sormak için bas.
+The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	Oyunu kuran kişi. Radar ve harita diğerlerini gösterir. Bir arkadaşının arabasının yanında, arabaya binme düğmesi seni de bindirir.
+Dead	Ölü
+Paused	Duraklatıldı
+{0} died	{0} öldü
+{0} was arrested	{0} tutuklandı
+You can't go to {0} right now	Şu anda {0} adlı oyuncuya gidemezsin
+{0} is in a building	{0} bir binada
+{0} is right here	{0} hemen burada
+There is no way to {0}: in the air, at sea or too far off	{0} için yol yok: havada, denizde ya da çok uzakta

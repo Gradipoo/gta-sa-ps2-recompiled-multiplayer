@@ -195,7 +195,7 @@ namespace gtasa::trashtalk
         std::copy(players, players + kMaxPlayers, g_s.players);
         if (!online || myId < 0)
         {
-            g_s.hostOn = false, g_s.brawls.clear(), g_s.requests.clear(), g_s.toPlay.clear();
+            g_s.hostOn = false, g_s.brawls.clear(), g_s.requests.clear(), g_s.toPlay.clear(), g_s.lastSeq = 0;
             g_ref.clear(), g_sendTaunts.clear(), g_wasOn = false;
             return;
         }

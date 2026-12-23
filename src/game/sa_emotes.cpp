@@ -171,6 +171,12 @@ namespace gtasa::emotes
     {
         std::lock_guard<std::mutex> lock(g_mu);
         g_s.online = online && myId >= 0, g_s.host = host, g_s.myId = myId, g_s.tickAt = msNow();
+        for (int p = 0; p < kMaxPlayers; ++p)
+            if (g_s.players[p].active && !players[p].active) // [sa fork] left: whoever takes this seat counts from the start
+            {
+                g_s.emoteSeq[p] = g_s.talkSeq[p] = g_s.reactSeq[p] = 0, g_s.rawSeqs[p].clear();
+                g_s.talking[p] = false;
+            }
         std::copy(players, players + kMaxPlayers, g_s.players);
         if (!g_s.online || !g_on.load())
         {

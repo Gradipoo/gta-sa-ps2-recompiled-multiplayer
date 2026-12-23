@@ -57,10 +57,10 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 9;
+    constexpr uint16_t kProtocol = 111; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
-    constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 68;
+    constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
     constexpr size_t kNameBytes = 16;
     constexpr int kMaxEventValues = 16;
     constexpr uint32_t kEventVote = 255; // a vote to kick (net/vote.h): the session's own, the game never sees it
@@ -75,11 +75,35 @@ namespace sa_net
     enum class Reason : uint8_t { None = 0, Full, OtherProtocol, OtherGame, Bye, Timeout, WrongCode, Kicked, Blocked, Locked, Declined, Asking, VotedOut, CodeOver, Count }; // Asking: not a no, the host is being asked; CodeOver: only to who proves that it has a code of this game from before
 
     // what a player does; all of it is the sender's own business: nobody else simulates this player
+    // [sa fork] A vehicle's model with its two extra pieces (a soft top, a roof rack, other seats ...; the game picks them when it makes one) in the
+    // bits a model number leaves free: 0 none, else the piece's number + 1
+    constexpr uint8_t kLastExtra = 7;
+    inline uint16_t packModel(uint16_t model, const uint8_t extra[2]) { return static_cast<uint16_t>((model & 0x3FF) | (extra[0] & 7) << 10 | (extra[1] & 7) << 13); }
+    inline uint16_t unpackModel(uint16_t v, uint8_t extra[2])
+    {
+        extra[0] = static_cast<uint8_t>(v >> 10 & 7), extra[1] = static_cast<uint8_t>(v >> 13);
+        return v & 0x3FF;
+    }
+
     struct PlayerState
     {
-        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, Wanted = 1024, AllFlags = 2047 }; // Paused: their game stands still; [sa fork] Wanted: the police are after them (their game leads the streets near them);
+        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, Wanted = 1024, Braking = 2048, AllFlags = 65535 }; // Paused: their game stands still; [sa fork] Wanted: the police are after them (their game leads the streets near them);
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
+        // [sa fork] of who drives: Braking, and in the four highest bits how far the front wheels are turned (-7..7, left is above 0)
+        enum How : uint8_t { Lying = 1, OnFire = 2, AllHow = 3 }; // knocked off the feet; burning
+        static constexpr int kSteerSteps = 7;
+        static constexpr float kSteerStep = 0.1f; // radians
+        void steer(float angle)
+        {
+            const int k = static_cast<int>(std::lround(std::fmax(-1.0f * kSteerSteps, std::fmin(1.0f * kSteerSteps, angle / kSteerStep))));
+            flags = static_cast<uint16_t>((flags & 0x0FFF) | (k & 15) << 12);
+        }
+        float steered() const
+        {
+            const int k = flags >> 12;
+            return static_cast<float>(k > kSteerSteps ? k - 16 : k) * kSteerStep;
+        }
         uint8_t id = 0;         // which player
         uint32_t seq = 0;       // +1 per State of this player; an older one than the last is dropped
         uint32_t time = 0;      // ms on the sender's clock: only differences mean something
@@ -95,10 +119,14 @@ namespace sa_net
         uint16_t model = 0;     // 400..611, the disc's ids
         uint16_t carHealth = 0; // 0..1000 and a little more
         uint8_t colour[2] = {};
+        uint8_t extra[2] = {}; // [sa fork] see packModel
         uint8_t seat = 0;       // 0 = driver, 1..8: a passenger in the car of player `ride`; pos, model ... are that car's then
-        uint8_t ride = 0;       // meaningful with seat > 0 only
+        uint8_t ride = 0;       // meaningful with seat > 0 only; [sa fork] their own number: beside somebody of their game's (or nobody) at the wheel, `model` ... are told as a driver's
+        bool rides() const { return seat && ride != id; } // in another player's car
         uint8_t radio = 0;      // a driver's: the station, 1 to 11, kRadioOff; 0: nothing to share
         uint8_t taken = 0;      // a driver's: bit n = the game's own people sit in passenger seat n + 1
+        uint8_t follows = 0;    // [sa fork] whose streets this player shares, that player + 1; 0: their own game makes them (net/streets.h)
+        uint8_t how = 0;        // [sa fork] see How
         float aim[2] = {};      // where it points a weapon: radians, 0 = north, and up
         float quat[4] = {0, 0, 0, 1}; // x, y, z, w; length 1
     };
@@ -131,12 +159,16 @@ namespace sa_net
     // A car or person of the game's own around the player who looks after it (src/game/sa_net_crowd.h)
     struct CrowdOne
     {
-        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, AllFlags = 7 };
+        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, Mission = 8, DriverDead = 16, Braking = 32, Locked = 32, Left = 64, Right = 128, AllFlags = 255 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it; Locked: a car's with nobody at the wheel (else that bit is Braking)
         uint16_t id = 0;    // the sender's number for it
         uint8_t flags = 0;
         uint16_t model = 0; // a person's, or a car's 400..611
         uint16_t driver = 0; // a car's: the model of who drives it, 0: nobody
         uint8_t colour[2] = {};
+        uint8_t extra[2] = {}; // [sa fork] a car's: see packModel
+        uint8_t type = 0; // [sa fork] ePedType of the person, or of who drives the car
+        uint8_t weapon = 0, target = 0, shots = 0; // [sa fork] a person's: what it holds; whom it aims at (a player's number + 1, kAhead: something else, 0: nobody); shots fired, modulo 16
+        static constexpr uint8_t kAhead = 15;
         uint16_t health = 0;
         float pos[3] = {}, vel[3] = {}, quat[4] = {0, 0, 0, 1}; // a person's turn is a rotation too
     };
@@ -266,13 +298,18 @@ namespace sa_net
         for (float v : s.vel)
             if (!inRange(v, -kMaxSpeed, kMaxSpeed))
                 return false;
+        // [sa fork] only who drives steers and brakes, and there is no step -8
+        if (s.flags >> 12 == 8 || (s.flags & (0xF000 | PlayerState::Braking) && (!(s.flags & PlayerState::InVehicle) || s.seat)))
+            return false;
         if (s.flags & PlayerState::Watching && (!(s.flags & PlayerState::Through) || s.flags & (PlayerState::InVehicle | PlayerState::Firing | PlayerState::Aiming)))
             return false;
         if (!inRange(s.aim[0], -3.2f, 3.2f) || !inRange(s.aim[1], -1.6f, 1.6f))
             return false;
+        if (s.follows > kMaxPlayers || s.follows == s.id + 1 || s.how & ~PlayerState::AllHow)
+            return false;
         if (!(s.flags & PlayerState::InVehicle))
             return true;
-        if (s.seat && (s.ride >= kMaxPlayers || s.ride == s.id))
+        if (s.seat && s.ride >= kMaxPlayers)
             return false;
         float len = 0;
         for (float q : s.quat)
@@ -313,7 +350,7 @@ namespace sa_net
             for (int i = 0; i < 4; ++i)
                 q[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 2 * i))) / 32767.0f;
         }
-        // the 68 bytes of a State after the header
+        // the 70 bytes of a State after the header
         inline void encodeState(std::vector<uint8_t> &o, const PlayerState &s)
         {
             o.push_back(s.id), o.push_back(s.area), o.push_back(s.weapon), o.push_back(s.seat);
@@ -326,7 +363,7 @@ namespace sa_net
             for (float v : s.vel)
                 sa_util::putLeF32(o, v);
             sa_util::putLeF32(o, s.heading);
-            sa_util::putLe16(o, s.model);
+            sa_util::putLe16(o, packModel(s.model, s.extra));
             sa_util::putLe16(o, s.carHealth);
             o.push_back(s.colour[0]), o.push_back(s.colour[1]);
             o.push_back(s.ride), o.push_back(s.radio);
@@ -335,6 +372,7 @@ namespace sa_net
                 sa_util::putLe16(o, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::fmax(-3.2f, std::fmin(3.2f, a)) * 10000.0f))));
             sa_util::putLe16(o, s.skin);
             o.push_back(s.taken), o.push_back(s.fullHealth);
+            o.push_back(s.follows), o.push_back(s.how);
         }
         inline void decodeState(const uint8_t *p, PlayerState &s)
         {
@@ -344,15 +382,15 @@ namespace sa_net
             for (int i = 0; i < 3; ++i)
                 s.pos[i] = leF32(p + 16 + 4 * i), s.vel[i] = leF32(p + 28 + 4 * i);
             s.heading = leF32(p + 40);
-            s.model = sa_util::le16(p + 44), s.carHealth = sa_util::le16(p + 46);
+            s.model = unpackModel(sa_util::le16(p + 44), s.extra), s.carHealth = sa_util::le16(p + 46);
             s.colour[0] = p[48], s.colour[1] = p[49], s.ride = p[50], s.radio = p[51];
             for (int i = 0; i < 2; ++i)
                 s.aim[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 60 + 2 * i))) / 10000.0f;
             getQuat(p + 52, s.quat);
-            s.skin = sa_util::le16(p + 64), s.taken = p[66], s.fullHealth = p[67];
+            s.skin = sa_util::le16(p + 64), s.taken = p[66], s.fullHealth = p[67], s.follows = p[68], s.how = p[69];
         }
-        // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 0, u16 model, u16 driver,
-        // u8 colours[2], u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4]
+        // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 type, u16 model, u16 driver,
+        // u8 colours[2] (a person: weapon, target | shots << 4), u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4]
         inline void encodeCrowd(std::vector<uint8_t> &o, const CrowdPart &c)
         {
             const size_t n = c.all.size() < kCrowdMax ? c.all.size() : kCrowdMax;
@@ -363,9 +401,10 @@ namespace sa_net
             {
                 const CrowdOne &e = c.all[k];
                 sa_util::putLe16(o, e.id);
-                o.push_back(e.flags), o.push_back(0);
-                sa_util::putLe16(o, e.model), sa_util::putLe16(o, e.driver);
-                o.push_back(e.colour[0]), o.push_back(e.colour[1]);
+                o.push_back(e.flags), o.push_back(e.type);
+                const bool car = e.flags & CrowdOne::Car;
+                sa_util::putLe16(o, car ? packModel(e.model, e.extra) : e.model), sa_util::putLe16(o, e.driver);
+                o.push_back(car ? e.colour[0] : e.weapon), o.push_back(car ? e.colour[1] : static_cast<uint8_t>((e.target & 15) | e.shots << 4));
                 sa_util::putLe16(o, e.health);
                 for (float v : e.pos)
                     sa_util::putLeF32(o, v);
@@ -386,7 +425,12 @@ namespace sa_net
             {
                 CrowdOne e;
                 e.id = sa_util::le16(q), e.flags = q[2], e.model = sa_util::le16(q + 4), e.driver = sa_util::le16(q + 6);
-                e.colour[0] = q[8], e.colour[1] = q[9], e.health = sa_util::le16(q + 10);
+                e.type = q[3];
+                if (e.flags & CrowdOne::Car)
+                    e.colour[0] = q[8], e.colour[1] = q[9], e.model = unpackModel(e.model, e.extra);
+                else
+                    e.weapon = q[8], e.target = q[9] & 15, e.shots = q[9] >> 4;
+                e.health = sa_util::le16(q + 10);
                 for (int i = 0; i < 3; ++i)
                     e.pos[i] = leF32(q + 12 + 4 * i), e.vel[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(q + 24 + 2 * i))) / 50.0f;
                 getQuat(q + 30, e.quat);
@@ -394,8 +438,9 @@ namespace sa_net
                 float len = 0;
                 for (float v : e.quat)
                     len += v * v;
-                if ((e.flags & ~CrowdOne::AllFlags) || !inRange(e.pos[0], -kMaxXY, kMaxXY) || !inRange(e.pos[1], -kMaxXY, kMaxXY) ||
-                    !inRange(e.pos[2], kMinZ, kMaxZ) || !inRange(len, 0.9f, 1.1f) || e.health > 2000 || e.driver >= kFirstVehicle ||
+                constexpr uint8_t kBothWays = CrowdOne::Left | CrowdOne::Right, kDriven = kBothWays | CrowdOne::Braking; // [sa fork]
+                if ((e.flags & kBothWays) == kBothWays || (!car && e.flags & kDriven) || !inRange(e.pos[0], -kMaxXY, kMaxXY) || !inRange(e.pos[1], -kMaxXY, kMaxXY) ||
+                    !inRange(e.pos[2], kMinZ, kMaxZ) || !inRange(len, 0.9f, 1.1f) || e.health > 2000 || e.driver >= kFirstVehicle || e.type > 31 || e.weapon > kLastWeapon || (e.target > kMaxPlayers && e.target != CrowdOne::kAhead) ||
                     (car ? e.model < kFirstVehicle || e.model > kLastVehicle : e.model == 0 || e.model >= kFirstVehicle))
                     return false;
                 for (float v : e.vel)

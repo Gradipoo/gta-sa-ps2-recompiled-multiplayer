@@ -298,6 +298,12 @@ namespace gtasa::script
                         w8(p + k, k < static_cast<int>(a.s.size()) ? static_cast<uint8_t>(a.s[k]) : 0);
                     p += 8;
                     break;
+                case Arg::Global:
+                    if (!need(3)) return 0;
+                    w8(p++, 2); // a global variable
+                    w16(p, static_cast<uint16_t>(a.i));
+                    p += 2;
+                    break;
                 case Arg::Out:
                     if (locals >= kMaxLocals) { err = "too many output operands (max 32)"; return 0; }
                     if (!need(3)) return 0;
@@ -484,6 +490,8 @@ namespace gtasa::script
         {
             if (t == "$")
                 return a = Arg::out(), true;
+            if (t.size() > 1 && t[0] == '@') // a script variable by its offset
+                return a = Arg::global(static_cast<int32_t>(std::strtol(t.c_str() + 1, nullptr, 0))), true;
             if (t.size() >= 2 && (t[0] == '\'' || t[0] == '"') && t.back() == t[0])
                 return a = Arg::text(t.substr(1, t.size() - 2)), true;
             if (t.empty())

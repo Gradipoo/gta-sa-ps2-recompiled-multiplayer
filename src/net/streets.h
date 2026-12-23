@@ -1,0 +1,51 @@
+// [sa fork] Whose game fills the streets where (sa_net_crowd.cpp chooseOwner). Players who are near each other share one traffic: the first of them
+// makes it, the others make none. Every game works it out for every player from the same places, and must come to the same answer: when one
+// takes a player for the leader who follows somebody else, nobody fills the streets there. So the part that remembers ("shares until it is
+// farther away") is told by each player of themself (PlayerState::follows): who joins later knows it as well.
+#pragma once
+
+#include "net/protocol.h"
+
+#include <cmath>
+
+namespace sa_net::streets
+{
+    constexpr float kShareWithin = 80.0f, kShareUntil = 110.0f; // metres between players who have one traffic
+    struct Seat
+    {
+        bool here = false, wanted = false, still = false; // still: its game makes nobody now (the pause menu, a race)
+        uint8_t area = 0;
+        float pos[3] = {};
+    };
+    // with[p]: whose traffic player p shares, -1: p's own game makes it (or nobody is there). Going in: what p said last.
+    // Wanted players come first (shared police: the police after a player are made by that player's game), then the lower number.
+    inline void choose(const Seat (&seats)[kMaxPlayers], int (&with)[kMaxPlayers])
+    {
+        int order[kMaxPlayers], count = 0, now[kMaxPlayers];
+        bool leads[kMaxPlayers] = {};
+        for (const bool w : {true, false})
+            for (int p = 0; p < kMaxPlayers; ++p)
+                if (seats[p].here && seats[p].wanted == w)
+                    order[count++] = p;
+        for (int &q : now)
+            q = -1;
+        for (int k = 0; k < count; ++k)
+        {
+            const int p = order[k];
+            if (seats[p].still)
+                continue;
+            leads[p] = true;
+            for (int j = 0; j < k && leads[p]; ++j)
+            {
+                const int q = order[j];
+                if (!leads[q] || seats[p].area != seats[q].area)
+                    continue;
+                const float *x = seats[p].pos, *y = seats[q].pos;
+                if (std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < (with[p] == q ? kShareUntil : kShareWithin))
+                    leads[p] = false, now[p] = q;
+            }
+        }
+        for (int p = 0; p < kMaxPlayers; ++p)
+            with[p] = now[p];
+    }
+}

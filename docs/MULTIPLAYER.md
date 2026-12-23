@@ -11,15 +11,30 @@ Couch co-op (two controllers, one screen) is a different thing: [Two players](CO
 This fork plays on upstream's multiplayer above and keeps its own co-op on top of it. What differs:
 
 - **No meeting point.** The game never contacts a server. Hosting asks your router to open the port (UPnP, NAT-PMP or PCP; `SA_NET_NO_PORTMAP=1` stops it), and the page shows an **Internet join code** such as `ABCDE-FGH23-K7M2-PQRS`: the router's public address plus the game's secret code in one. Friends type it under **Join with a code**.
-- **Story together** (the host's rules, `coop.story_together`, `SA_NET_STORY=1`, off by default): the host's story missions stay open and the group plays them. Joiners are put beside the host when a mission starts, cutscenes hold everyone, and skipping one is a vote (`coopstory`, `coopstory vote`). A joiner's own story stays locked. Without it, upstream's rule stands: no missions while connected.
-- **The co-op card.** Online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card.
+- **Story together** (the host's rules, `coop.story_together`, `SA_NET_STORY=1`, off by default): the host's story missions stay open and the group plays them. Joiners are put beside the host when a mission starts, cutscenes hold everyone, and skipping one is a vote (`coopstory`, `coopstory vote`). A joiner's own story stays locked, but everybody gets the cash of a mission passed. Without it, upstream's rule stands: no missions while connected.
+- **The co-op card.** With a story save online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card. Free roam keeps its own card (`mc0_freeroam`), online and off.
 - **Each player's own CJ.** Every game sends its CJ's clothes, haircut and body (and the **Your CJ** look picker under More, `coop.character`); a ghost of CJ's model wears them (`puppet::dressPed`).
-- **Co-op mods**: Emotes, CJ Trash Talk and Wingman (F5 > Add-ons > Mods; the host's switches count for everyone). Their messages ride in mod events `0x53464300 + type` (`src/game/sa_coop_bridge.h`): 12 Trash Talk, 13 Emotes, 14 Wingman, 15 the host's mod list, 18 the story, 19 the phone, 20 a look, 24 car damage.
-- **Shared police.** A wanted player carries the `Wanted` state flag; the streets near them are made by their game, so everyone sees the same police.
-- **Car damage and phones.** A driver's tyres, doors, lights and panels show on the others' copy of the car; a player's phone out shows on their ghost.
+- **Co-op mods**: Emotes, CJ Trash Talk and Wingman (F5 > Add-ons > Mods; the host's switches count for everyone). Their messages ride in mod events `0x53464300 + type` (`src/game/sa_coop_bridge.h`): 12 Trash Talk, 13 Emotes, 14 Wingman, 15 the host's mod list, 18 the story, 19 the phone, 20 a look, 21 the horn and the siren, 24 car damage, 25 a car's look, 26 who else sits in a car (a player's or one of the streets), 27 a swing.
+- **Shared police.** A wanted player carries the `Wanted` state flag; the streets near them are made by their game, so everyone sees the same police. A second wanted player close by gets police from their own game as well, and nobody else (`policeDue` in `sa_population.cpp`).
+- **Fights with the streets.** What a player does to another game's people counts there: the driver of a street car can be shot, whoever is hurt runs away or (police, gangs) fights back. The people of a game can hurt the other players too, whatever the rule "Players can hurt each other" says (`kEventHarm`, `sa_net_harm.h`); the police of the streets only somebody who is wanted or has hurt people there. The copies are police and gang members for the game, hold their weapon, aim and shoot; those shots are pictures and hit nobody. A copied car that blows up costs only what its owner's game says.
+- **Cars look the same everywhere.** A driver's tyres, doors, lights and panels show on the others' copy of the car, and so do its four colours, paint job and mod shop parts (`sa_net_carlook.h`). All of it stays on the car when the driver gets out and when another player takes it. Its extra pieces (a soft top, a roof rack) are the same as well: they travel with the model number (`packModel`). A tyre shot on a copy is flat for its owner too, also while somebody drives that car, but then only with "Players can hurt each other" on. Bikes have their two tyres. When one of the game's own people drives a player, that car is told of in the same way. Front wheels and brake lights follow the driver; a battered car smokes, a burning one burns, and it blows up when its owner's does (`sa_net_wheels.h`; bikes and boats smoke, but do not show the fire). Who comes later finds the wreck.
+- **Who sits where.** Recruited friends, a mission's passengers and whoever drives when a player only rides along show on the others' copy of that car (`sa_net_riders.h`). When the driver gets out, their passengers stay in; when the driver's game is gone, the car belongs to the first passenger's game and the others get in again. A person of a friend's street who is recruited belongs to the game of whoever recruited them and walks along; everybody sees them once.
+- **Down and burning.** A player thrown off a bike or off their feet lies there for the others until they get up, and one who burns is seen in flames (`PlayerState::How`). Both are pictures: what it costs is the player's own game's business.
+- **Two players at one car:** the owner's game gives it to whoever was first (`kEventRefused` for the other one, who gets out again). It stays with them while they climb in, and a new copy waits until the old car is out of its place. `SA_NET_TAKELOG=1` logs every hand-over. A car its owner has locked is locked for everybody. The trainer's "Nearest vehicle: drive it" takes a car over like a player who gets in.
+- **Fists and melee weapons.** The others see each swing on the ghost, and a hit counts when players can hurt each other.
+- **The host's world.** The host's time of day and weather count for everybody, also over a clock or weather that a guest's trainer holds. When the host forbids the trainer, cheats a guest had switched on before stop, and come back when it is allowed again.
+- **Go to this player**: press a name in the player list. You are put on the next path beside them (`net::goToPlayer`). Not from a vehicle, during a mission, or while they are dead, in a building, in the air or at sea; the game says why.
+- **Name tags and notices.** A name says *Paused*, *Dead* or *Wanted* behind it, with a health bar below when something is missing (within 60 m). Everybody reads when a friend dies or is arrested (`kEventBusted`).
+- **Heavy weapons.** The others also see a sniper rifle, rocket launcher, flamethrower or minigun held up to aim. A copy never fires a rocket or a flame of its own.
+- **Phones.** A player's phone out shows on their ghost.
 - **Street people** are numbered by their script handle (cars: numbers with bit 7 set), the names the co-op mods use.
 - Hidden from upstream until checked: races, fights and Lua modes (`SA_FORK_EXTRAS=1` shows them), the online mod catalogue and mod packs.
-- Not yet back: the horn of another player's car.
+- **Horn and siren** of another player's car sound (and flash) on the others' copy; so do the sirens of street cars.
+- **Story characters and mission cars.** With Story together, joiners see the mission's special characters (Smoke, Sweet, ...) once their own game has loaded them, and cannot take a car the mission made (its doors are locked for them) or hurt people whom the mission protects. Its markers, its clock and its counters show on their screens too (`sa_storyhud.h`). The host's side jobs are its own: nobody is brought along. Who dies or is arrested during the mission comes back to the group after some seconds; who goes away by themselves stays there. A host in the pause menu keeps the shared cutscene going for the others.
+- **The pause menu** does not hold up the others: what they send meanwhile is sorted (`src/net/standing.h`), old shots and hits are dropped. While the host stands there, the time of day goes on for everybody. The streets go on as well: for 4 seconds the people and cars stand still, then the next player's game takes them over; they go when the real ones are told of again. A car that somebody has driven since is theirs. The same when that player goes into a building, loads a save, stops answering or leaves. Every player says whose streets they share (`PlayerState::follows`), so who comes later agrees. A parked car that two players both had when they met is there once.
+- A friend in a building keeps a dot on the map, where they went in.
+- Our own network number (`kProtocol` 110 and up): never mixes with upstream's games.
+- Below this section the text is upstream's. Where the two differ, this section counts.
 
 ## Play
 
@@ -270,14 +285,13 @@ mission for the game, so some things wait until you leave:
 | casinos, clubs, bars | go in; not everything in them works (not tried) |
 | rooms that only appear in missions | closed, as always |
 
-What you do to CJ is yours and stays: hair, clothes, tattoos, muscles and fat are still there after you leave, and in your next save. The others do
-not see it yet: in their game you look like their own CJ. A skin picked with F5 they do see.
+What you do to CJ is yours and stays: hair, clothes, tattoos, muscles and fat are still there after you leave, and in your next save. The others see
+it too, and a skin picked with F5.
 
 ### Not there yet
 
-- Missions together, and the host's progress for everybody.
-- The others' real clothes: whoever plays CJ looks like your own CJ. Pick a skin to look different (F5 > Player > Skin).
-- Swimming and climbing (they glide), steering wheels, opening doors, visible damage, trains.
+- The host's progress for everybody (missions together: *Story together*, above).
+- Swimming and climbing (they glide), punches, steering wheels, opening doors, tuning parts, damage of cars nobody drives, trains.
 - Chat.
 - Tear gas and Molotovs against another player: they see the cloud and the flames, which do nothing to them or to the persons of their game.
 - The others' flamethrower, fire extinguisher and spray can, and the weapons of tanks, helicopters and planes: each player sees only their own.
@@ -480,7 +494,7 @@ ordinary walk and run, and steps only to the side and back.
 (`sa_net_shots.cpp`); whom it hit is for the shooter's game to say. A car or person you drive into moves in your game at once, by the game's own
 physics. Its owner's game gets the push as an event, does the same, and your copy is led back to what the owner says (`sa_net_touch.cpp`).
 
-**The streets.** Two players within 80 m share one traffic. The one with the lower number makes new cars and people, the other's
+**The streets.** Two players within 80 m share one traffic. The one with the lower number (a wanted player first) makes new cars and people, the other's
 generators pause. Each car and person belongs to the game that made it; about 15 times a second that game sends the ones near the other
 player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first. Beyond 110 m both make their own again; what is
 already there stays visible to the other player up to about 180 m.

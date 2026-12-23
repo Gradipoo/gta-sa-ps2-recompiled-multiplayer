@@ -331,6 +331,7 @@ namespace gtasa::addr
     // Several globals are written as kGp +/- an offset (CDraw aspect +0xFC, CStreaming bytes -0x42E8 / +0xD1C).
     constexpr uint32_t kGp = 0x0066B0F0u;
     constexpr uint32_t kCutsceneLoadStatus = kGp + 0xF80u; // 0 none, 2 a cutscene is loaded (CUTSCENE.NM is the overlay). disassembly 0x27DD9C, 0x304838
+    constexpr uint32_t kFnClearCutscene = 0x00304510u; // CLEAR_CUTSCENE (02EA) and the manager's own: calls 0x88EDF0 in CUTSCENE.NM, whatever is loaded there. guestfn: function start; disassembly 2026-12-23
     // The entity pools: CPool* at $gp + off (+0 elements, +4 flag bytes with bit 7 = free, +8 size). The element size of the
     // building and the dummy pool is 0x38 (56) bytes, NOT 64: read live (vtable pattern of the elements at a 56-byte step, ~10100
     // used of 16000 buildings); sa_rwcheck, sa_lodlights, sa_lodcheck and sa_foliage index them with this one constant.
@@ -428,6 +429,10 @@ namespace gtasa::addr
     // (docs/PS2RECOMP_PATCHES.md drive-by row).
     constexpr uint32_t kDriveByCheat = 0x0088D749u, kDriveByVtbl = 0x0065EC20u;
     constexpr uint32_t kUseGunVtbl = 0x0065EE40u; // the task of a person on foot who holds a gun up or fires it (seen live in CPedIntelligence's sixth slot)
+    // [sa fork] thrown off its feet (a crash with a bike, an explosion, a car): the task, and its first part (kTaskChild) until it gets up
+    constexpr uint32_t kFallAndGetUpVtbl = 0x00662430u, kFallVtbl = 0x00662470u, kTaskChild = 0x8u;
+    // [sa fork] an animation as a script asks for it
+    constexpr uint32_t kNamedAnimVtbl = 0x0065E970u, kInAirEventVtbl = 0x0065DCC0u, kInWaterEventVtbl = 0x0065DB80u; // events by their tables: CEventInAir (type 33, priority 61), CEventInWater (66, 62); 0x0065DD10 next to them is a script's command (32), which any animation asked for comes as
     // CTaskSimpleGangDriveBy::MakeAbortable(task, ped, priority, event): vtable +0x20; blends task +0x2C (the arm animation)
     // out and sets +8 (finished). guestfn: function start; read from the vtable and the disassembly, live check 2026-12-08
     constexpr uint32_t kFnDriveByMakeAbortable = 0x00410260u;
@@ -1228,7 +1233,7 @@ namespace gtasa::addr::net
     constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponStride = 0x1Cu, kPedWeaponSlot = 0x758u, kWeaponSlots = 13u;
     // the upper five bits of kEntType's byte: 5 = blown up (written by the cars' own "blow up", 0x155AA0, 0x1560C0, 0x161670 ..)
     constexpr uint8_t kEntStateMask = 0xF8u, kEntWrecked = 0x28u;
-    constexpr uint32_t kVehHealth = 0x4C8u, kVehDriver = 0x468u, kVehPassengers = 0x46Cu, kVehMaxPassengers = 0x490u; // the passengers: 8 pointers after the driver's
+    constexpr uint32_t kVehHealth = 0x4C8u, kVehDriver = 0x468u, kVehPassengers = 0x46Cu, kVehMaxPassengers = 0x490u, kVehSteer = 0x49Cu, kVehBrake = 0x4A8u; // the passengers: 8 pointers after the driver's
     constexpr uint32_t kPedCrouched = 0x4000000u;                               // in kPedFlags (the ped's +0x4A7 bit 2, disassembly 0x406584)
     constexpr uint32_t kWeaponState = 0x4u, kWeaponFiring = 1u;                 // CWeapon::m_nState
     constexpr uint32_t kWeaponAmmo = 0xCu;
@@ -1251,13 +1256,17 @@ namespace gtasa::addr::net
     // The use-gun task (kUseGunVtbl; disassembly 0x404720 ProcessPed, 0x405910, kFnGunSetMoveAnim): "a move command came this frame" (a byte), the
     // command (to the right, backwards; 1 = full steps), the point it aims at, its weapon's entry of the weapon table: flags (2: one hand, the
     // legs stay free), how fast it walks with the gun up
-    constexpr uint32_t kGunMoves = 0xAu, kGunMove = 0x14u, kGunPoint = 0x20u, kGunInfo = 0x30u, kGunInfoFlags = 0x18u, kGunOneHand = 2u, kGunInfoSpeed = 0x3Cu;
+    constexpr uint32_t kGunMoves = 0xAu, kGunMove = 0x14u, kGunTarget = 0x1Cu, kGunPoint = 0x20u, kGunInfo = 0x30u, kGunInfoFlags = 0x18u, kGunOneHand = 2u, kGunInfoSpeed = 0x3Cu;
     // In kPedFlags (the ped's +0x4A6 bit 5): stays where it is. The gun task of persons (disassembly 0x40890C) then does not step back when something is
     // in the way of its shot or the point is nearer than 6 m
     constexpr uint32_t kPedStays = 0x200000u;
     constexpr uint32_t kClumpAnimsOfs = 0xC8u; // $gp + this: where a clump keeps its list of animations (disassembly 0x1024D0)
     // CWeapon::DoBulletImpact (its four calls in FireInstantHit 0x1346E0): a0 weapon, a1 shooter, a2 victim or 0, a3 start, t0 end, t1 point of the hit
     constexpr uint32_t kFnBulletImpact = 0x00136AF0u;
+    // CWeapon::GenerateDamageEvent (disassembly 2026-12-22; its callers are the bullet 0x137174, the fists 0x4010BC, the blast 0x282D6C, a car's
+    // bodywork 0x1A7FDC and the script's 0x0851): a0 the person, a1 who did it, a2 weapon, a3 how much (whole), t0 which part, t1 from which side.
+    // The health is less when it returns (0x3E1990 works it out).
+    constexpr uint32_t kFnDamagePed = 0x00136640u;
     // CWeapon::TargetWeaponRangeMultiplier(target, shooter) (0x13F140): x3 on the range when the target ped's vehicle pointer (+0x5CC) is set, in a car or not
     constexpr uint32_t kFnTargetRangeMult = 0x0013F140u;
     // CWeapon::Fire (its call in 0x411BC0): a0 weapon, a1 shooter, a2 and a3 the muzzle, t0 whom, t1 the point it goes to, t2 where a bullet out of

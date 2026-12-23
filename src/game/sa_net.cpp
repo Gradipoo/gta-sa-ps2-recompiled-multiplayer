@@ -16,13 +16,19 @@
 #include "core/guest/hook.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_riders.h"
+#include "game/sa_net_swing.h"
+#include "game/sa_storyhud.h"
+#include "game/sa_net_lying.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
 #include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_radio.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_watch.h"
+#include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
 #include "platform/platform.h"
 #include "platform/share.h"
@@ -101,8 +107,9 @@ namespace gtasa::net
             bool busy = false; // being made: the game's answers are still to come
             int32_t ped = 0, car = 0; // Ride: the car it sits in, which is not its own
             uint16_t model = 0;                  // the car's
+            uint8_t seat = 0;                    // Car: where the player sits in it, 0: at the wheel
             int skin = 0;                        // the person's model
-            uint8_t colour[2] = {}, weapon = 0;
+            uint8_t colour[2] = {}, extra[2] = {}, weapon = 0;
             int weaponWanted = -1;               // its model is being loaded
             Gait gait;
             double nextTry = 0, nextShot = 0, armAgain = 0, aimNext = 0, aimAgain = 0;
@@ -114,6 +121,9 @@ namespace gtasa::net
             float facing = 9.0f; // the way its picture shows (9: not known)
             double turnAgain = 0;
             bool inAir = false, dead = false, crouched = false;
+            bool lies = false, burns = false; // [sa fork] PlayerState::How
+            int32_t flames = 0; // the effect, 0: none
+            double burnAgain = 0, layAgain = 0;
             bool thin = false; // nothing touches it: the own player stands inside it
             bool wreck = false; // its car has exploded
             bool through = true; // nothing between it and this player touches or hurts: one of them has finished a race, or they were in one another when that ended (or it was made)
@@ -132,10 +142,13 @@ namespace gtasa::net
             int32_t handle = -1;
             bool busy = false;
             uint32_t colour = 0; // as the game has it
+            float door[3] = {};  // [sa fork] where they were last outside: their dot stays there while they are in a building
+            bool doorKnown = false;
         };
 
         std::mutex g_mutex; // the session, the finder and the copies below: the game thread, the main thread and the control command
         std::atomic<bool> g_on{false};
+        sa_net::Standing g_standing; // [sa fork] what came in the pause menu (under g_mutex)
         std::atomic<double> g_lastLoop{0.0};      // when one of the game's two loops last served the session
         std::atomic<double> g_awayUntil{0.0};     // tests (`net away`): until then both loops stand, as on a phone with another app in front
         std::atomic<bool> g_keeping{false};
@@ -240,6 +253,8 @@ namespace gtasa::net
             uint32_t entity = 0; // the person, or the car it sits in
             float at[3] = {}, up = 0, away = 0;
             bool riding = false, foot = false;
+            float health = 1; // [sa fork] of all they can have
+            const char *is = ""; // [sa fork] in English: dead, paused, wanted
         };
         Tag g_tags[sa_net::kMaxPlayers];
         bool g_tagNames = true;
@@ -248,7 +263,7 @@ namespace gtasa::net
         std::vector<sa_net::ModEvent> g_pushes; // to send this frame
         double g_answerMs[sa_net::kMaxPlayers] = {}, g_lateMs[sa_net::kMaxPlayers] = {}; // there and back; how far in the past they are shown
         Ghost g_ghosts[sa_net::kMaxPlayers];
-        sa_net::things::Budget g_shotsOf[sa_net::kMaxPlayers], g_noticesOf[sa_net::kMaxPlayers]; // a changed game sends any number of them
+        sa_net::things::Budget g_shotsOf[sa_net::kMaxPlayers], g_noticesOf[sa_net::kMaxPlayers], g_harmOf[sa_net::kMaxPlayers]; // a changed game sends any number of them
         Blip g_blips[sa_net::kMaxPlayers];
         PlayerView g_views[sa_net::kMaxPlayers];
         uint32_t g_world = 0; // +1 when a game ends or another is loaded: what is asked for before is not ours any more
@@ -256,6 +271,8 @@ namespace gtasa::net
         PlayerState g_lastMe;                  // what the others were told last, for the time in the pause menu (under g_mutex)
         bool g_lastMeGood = false;
         bool g_triangle = false;
+        int32_t g_myLast = 0;                  // the car this player drove last
+        int32_t g_left[sa_net::kMaxPlayers] = {}; // the car that player got out of while somebody rides along (leaveCar)
         int32_t g_rideCar = 0;                 // this player sits in this ghost's car
         int g_seatTries = 0, g_seatWanted = -1; // -1: any
         double g_seatAgain = 0, g_outAt = 0, g_letBeAgain = 0;
@@ -308,7 +325,8 @@ namespace gtasa::net
             if (!ped)
                 return false;
             s = {};
-            s.area = static_cast<uint8_t>(rd32(a::kCurrArea));
+            s.id = static_cast<uint8_t>(std::max(0, g_session->id()));
+            s.area = static_cast<uint8_t>(rd32(a::kCurrArea)), s.follows = crowd::follows();
             const float health = rdf(ped + n::kPedHealth), armour = rdf(ped + n::kPedArmour);
             if (const int skin = static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex)); knownPerson(skin))
                 s.skin = static_cast<uint16_t>(skin); // a mod's new person: the others may not have it, they see CJ
@@ -329,7 +347,7 @@ namespace gtasa::net
                 lastAmmo = ammo;
                 if (s.weapon && now < until)
                     s.flags |= PlayerState::Firing;
-                if (controls::driveByRunning() || (!vehicleOf(ped) && s.weapon >= kFirstGun && s.weapon <= kLastGun && taskOf(ped, a::kUseGunVtbl)))
+                if (controls::driveByRunning() || (!vehicleOf(ped) && shots::canAim(s.weapon) && (taskOf(ped, a::kUseGunVtbl) || (s.weapon > kLastGun && sa_guest::rd16(a::kPad0 + n::kPadR1))))) // [sa fork] through a scope the game runs no such task
                     s.flags |= PlayerState::Aiming;
             }
             // the way up takes a moment, and the game says "crouched" until it is done: the others' copy of this player begins with the button
@@ -373,22 +391,36 @@ namespace gtasa::net
                 s.carHealth = static_cast<uint16_t>(std::fmax(0.0f, std::fmin(2000.0f, rdf(car + n::kVehHealth))));
                 s.colour[0] = static_cast<uint8_t>(sa_guest::rd8(car + a::kVehColours));
                 s.colour[1] = static_cast<uint8_t>(sa_guest::rd8(car + a::kVehColours + 1));
+                extrasOf(car, s.extra);
                 if (rd32(car + n::kVehDriver) == ped)
+                {
                     s.radio = radio::station(), s.taken = takenSeats(car);
+                    g_myLast = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+                    s.steer(rdf(car + n::kVehSteer));
+                    if (rdf(car + n::kVehBrake) > kBrakes)
+                        s.flags |= PlayerState::Braking;
+                }
                 float pos[3];
                 readPose(car, pos, s.quat);
                 if (g_rideCar && carOf(g_rideCar) == car)
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                        if (g_ghosts[p].body == Body::Car && g_ghosts[p].car == g_rideCar)
-                        {
+                        if ((g_ghosts[p].body == Body::Car && g_ghosts[p].car == g_rideCar) || g_left[p] == g_rideCar)
                             s.seat = 1, s.ride = static_cast<uint8_t>(p);
-                            for (uint32_t k = 0; k < 8; ++k)
-                                if (rd32(car + n::kVehPassengers + 4 * k) == ped)
-                                    s.seat = static_cast<uint8_t>(k + 1);
-                        }
+                if (!s.seat && rd32(car + n::kVehDriver) != ped) // beside somebody of this game's, or nobody drives any more
+                    s.seat = 1, s.ride = s.id, s.taken = takenSeats(car);
+                for (uint32_t k = 0; k < 8 && s.seat; ++k)
+                    if (rd32(car + n::kVehPassengers + 4 * k) == ped)
+                        s.seat = static_cast<uint8_t>(k + 1);
             }
-            else if (!(flags & n::kPedOnGround))
-                s.flags |= PlayerState::InAir;
+            else
+            {
+                if (!(flags & n::kPedOnGround))
+                    s.flags |= PlayerState::InAir;
+                if (const uint32_t fall = taskOf(ped, a::kFallAndGetUpVtbl), part = fall ? rd32(fall + a::kTaskChild) : 0; sa_guest::inRam(part, 4) && rd32(part) == a::kFallVtbl)
+                    s.how |= PlayerState::Lying, s.flags &= ~PlayerState::InAir;
+                if (rd32(ped + a::byfile::cleoext::kPedFire) && s.health)
+                    s.how |= PlayerState::OnFire;
+            }
             entityPosition(of, s.pos);
             readVec(of + n::kMoveSpeed, s.vel);
             for (float &v : s.vel)
@@ -485,12 +517,16 @@ namespace gtasa::net
         {
             if (g.body == Body::Car && g.car)
             {
+                riders::carGoes(g.car);
                 if (const uint32_t ped = ownPed(), in = ped ? vehicleOf(ped) : 0; g.car == g_rideCar || (in && in == carOf(g.car)))
                     g_rideCar = g.car, getOut();
                 for (Ghost &o : g_ghosts) // whoever rides in it goes first
                     if (o.body == Body::Ride && o.car == g.car)
                         removeGhost(o);
             }
+            lying::g_peds[&g - g_ghosts] = 0;
+            if (g.flames)
+                run(kKillFx, {i(g.flames)});
             if (pedOf(g.ped))
                 run(kDeleteChar, {i(g.ped)});
             if (g.body != Body::Ride && carOf(g.car))
@@ -542,27 +578,84 @@ namespace gtasa::net
                 if (!car)
                     return makeStep(p, kCreateChar, {i(kPedTypeCivilian), i(body), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()},
                                     [body](Ghost &g2, const script::Result &r2) { made(g2, r2.out[0].asInt(), Body::Foot, body); });
-                makeStep(p, kModelLoaded, {i(s.model)}, [p, s, body](Ghost &, const script::Result &r2) {
+                makeStep(p, kModelLoaded, {i(s.model)}, [p, s, body](Ghost &g1, const script::Result &r2) {
                     if (r2.cond != 1)
                         return;
-                    makeStep(p, kCreateCar, {i(s.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [p, s, body](Ghost &g3, const script::Result &r3) {
-                        g3.car = r3.out[0].asInt();
+                    const auto fill = [p, s, body](Ghost &g3, int32_t made_) {
+                        g3.car = made_;
                         g3.model = s.model;
                         g3.colour[0] = s.colour[0], g3.colour[1] = s.colour[1];
+                        g3.extra[0] = s.extra[0], g3.extra[1] = s.extra[1];
                         run(kCarProofs, {i(g3.car), i(1), i(1), i(1), i(1), i(1)});
                         run(kLockDoors, {i(g3.car), i(2)});
                         run(kCarColour, {i(g3.car), i(s.colour[0]), i(s.colour[1])});
                         modelUsed(s.model);
-                        makeStep(p, kCreateCharInCar, {i(g3.car), i(kPedTypeCivilian), i(body), Arg::out()},
-                             [body](Ghost &g4, const script::Result &r4) { made(g4, r4.out[0].asInt(), Body::Car, body); });
-                    });
+                        const auto done = [body, s](Ghost &g4, const script::Result &r4) { made(g4, r4.out[0].asInt(), Body::Car, body), g4.seat = s.seat; };
+                        const uint32_t to = carOf(g3.car);
+                        if (s.seat && to && s.seat <= sa_guest::rd8(to + n::kVehMaxPassengers)) // [sa fork] somebody of that player's game drives (sa_net_riders.h)
+                            return makeStep(p, kCreatePassenger, {i(g3.car), i(kPedTypeCivilian), i(body), i(s.seat - 1), Arg::out()}, done);
+                        makeStep(p, kCreateCharInCar, {i(g3.car), i(kPedTypeCivilian), i(body), Arg::out()}, done);
+                    };
+                    if (const int32_t kept = s.seat ? 0 : crowd::takeBack(p, s.model, s.pos, sa_clock::nowMsF())) // [sa fork] the car they left with somebody in it
+                        return fill(g1, kept);
+                    nextExtras(s.model, s.extra);
+                    makeStep(p, kCreateCar, {i(s.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [fill](Ghost &g3, const script::Result &r3) { fill(g3, r3.out[0].asInt()); });
                 });
             });
         }
 
         // the walk, run, sprint, stand or jump that fits how the player moves: only for the looks, the position is written anyway
-        void animateGhost(Ghost &g, const PlayerState &s, double now)
+        // [sa fork] the player's own game threw it off its feet: down, and up again when it gets up there
+        bool layDown(Ghost &g, const PlayerState &s, double now)
         {
+            const auto play = [&g](const char *name, bool stay) {
+                run(kPlayAnim, {i(g.ped), Arg::text(name), Arg::text("PED"), f(8.0f), i(0), i(0), i(0), i(stay), i(-1)});
+            };
+            lying::g_peds[&g - g_ghosts] = s.how & PlayerState::Lying ? pedOf(g.ped) : 0;
+            if (const bool lies = s.how & PlayerState::Lying; lies != g.lies)
+            {
+                g.lies = lies;
+                g.gait.now = -1, g.gait.until = now + 1100.0; // whatever comes after it is a new task
+                g.layAgain = now + 250.0;
+                play(lies ? "KO_skid_front" : "getup", lies);
+            }
+            if (const uint32_t ped = pedOf(g.ped); g.lies && ped)
+            {
+                // it flies there with the player (sa_net_lying.h)
+                sa_guest::wr32(ped + n::kPedFlags, (rd32(ped + n::kPedFlags) | n::kPedOnGround) & ~0x600u);
+                if (now >= g.layAgain && !taskOf(ped, a::kNamedAnimVtbl))
+                    g.layAgain = now + 250.0, play("KO_skid_front", true);
+            }
+            return g.lies;
+        }
+        // It burns: the flames alone, on the picture. A fire would spread and hurt here; what it does to the player is its own game's business
+        void burnGhost(int p, Ghost &g, bool burns, double now)
+        {
+            if (burns == g.burns || g.busy || now < g.burnAgain)
+                return;
+            g.burns = burns, g.burnAgain = now + 300.0;
+            if (!burns)
+            {
+                if (g.flames)
+                    run(kKillFx, {i(g.flames)});
+                g.flames = 0;
+                return;
+            }
+            makeStep(p, kFxOnChar, {Arg::text("fire"), i(g.ped), f(0.0f), f(0.0f), f(0.1f), i(1), Arg::out()}, [](Ghost &g2, const script::Result &r) {
+                g2.flames = r.out[0].asInt();
+                run(kPlayFx, {i(g2.flames)});
+            });
+        }
+        void animateGhost(int p, Ghost &g, const PlayerState &s, double now)
+        {
+            if (layDown(g, s, now))
+                return;
+            if (const swing::Move m = g.aims ? swing::Move{} : swing::take(p, now); m.name) // [sa fork]
+            {
+                run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
+                run(swing::kAnimsDone, {Arg::text(m.block)});
+                g.gait.now = -1, g.gait.until = now + 700.0;
+            }
             const bool air = s.flags & PlayerState::InAir;
             if (air && !g.inAir && s.vel[2] > 1.0f)
             {
@@ -632,7 +725,7 @@ namespace gtasa::net
         // The shots are seen and heard here, whom they hit is for the shooter's own game to say (sa_net_shots.h).
         void shootGhost(Ghost &g, const PlayerState &s, Body body, double now)
         {
-            const bool gun = g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && s.flags & PlayerState::Firing;
+            const bool gun = body == Body::Foot ? shots::canAim(g.weapon) : g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && shots::isGun(g.weapon) && s.flags & PlayerState::Firing; // [sa fork] a rocket or a flame is never made by a copy
             const uint32_t ped = pedOf(g.ped);
             float point[3];
             aimPoint(ped, s, point);
@@ -747,10 +840,12 @@ namespace gtasa::net
                 }))
                 g.asking[part] = false;
         }
+        // whether what this player does hurts player p
+        bool mayHurt(int p) { return (fight::fighting() ? fight::against(p) && !fight::shielded(p) : (g_rules & sa_net::PlayersHurt) != 0) && !g_ghosts[p].through; }
         // before its health is written again; false: it lies dead here although its player lives, nothing is written meanwhile
         bool hurtGhost(int p, Ghost &g, Body body, uint32_t ped, uint32_t car, double now)
         {
-            const bool open = (fight::fighting() ? fight::against(p) && !fight::shielded(p) : (g_rules & sa_net::PlayersHurt) != 0) && !g.through;
+            const bool open = mayHurt(p);
             if (g.open != open)
             {
                 const int safe = open ? 0 : 1;
@@ -811,21 +906,88 @@ namespace gtasa::net
             if (body && !fights)
                 run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(body)), i(1)}); // 1: the armour first
             const uint32_t car = metal ? vehicleOf(ped) : 0;
-            if (!car || me.seat) // a passenger's car is the driver's business
+            if (!car || me.rides()) // a passenger's car is the driver's business
                 return;
             if (metal >= crowd::kCarGone)
                 run(kExplodeCar, {i(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car))});
             else // below 250 the game sets it on fire by itself
                 wrf(car + n::kVehHealth, std::fmax(1.0f, rdf(car + n::kVehHealth) - static_cast<float>(metal)));
         }
+        // [sa fork] people of another player's game (its police, a gang) hit this player's copy there: it is this player who is hurt
+        void takeHarm(const sa_net::ModEvent &e, const PlayerState &me, const PlayerState &from, double now)
+        {
+            const uint32_t ped = ownPed();
+            if (fight::fighting() || !ped || e.count != 1 || e.whole != 1 || from.area != me.area || !(rdf(ped + n::kPedHealth) > 0.0f) || !g_harmOf[e.from].take(now, 10, 12) ||
+                std::hypot(from.pos[0] - me.pos[0], from.pos[1] - me.pos[1], from.pos[2] - me.pos[2]) > 300.0f || (sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll)
+                return;
+            run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}); // 1: the armour first
+        }
         // another player drove into this one's car
         void takePush(const sa_net::ModEvent &e, const PlayerState &me, double now)
         {
-            const uint32_t ped = ownPed(), car = ped && !me.seat ? vehicleOf(ped) : 0;
+            const uint32_t ped = ownPed(), car = ped && !me.rides() ? vehicleOf(ped) : 0;
             Ghost &g = g_ghosts[e.from];
             touch::Push push;
             if (car && g.body != Body::None && !g.through && std::hypot(g.drawn[0] - me.pos[0], g.drawn[1] - me.pos[1]) < 60.0f && touch::readPush(e, push) && touch::give(car, push, true, now))
                 g.passing.until = now + crowd::kPassMs;
+        }
+        // [sa fork] ---- a friend dies or is arrested ----
+        double g_diedAt[sa_net::kMaxPlayers] = {}; // to be said a moment later, unless their game says who it was; 0: nothing to say
+        double g_killSaid[sa_net::kMaxPlayers] = {}; // when their game said who it was
+        bool g_deadThen[sa_net::kMaxPlayers] = {};
+        void noticeDeaths(const bool seen[], const PlayerState others[], double now)
+        {
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const bool dead = seen[p] && others[p].flags & PlayerState::Dead;
+                if (dead && !g_deadThen[p] && !(g_killSaid[p] && now - g_killSaid[p] < 3000.0)) // either may come first
+                    g_diedAt[p] = now;
+                g_deadThen[p] = dead;
+                if (!g_diedAt[p] || now - g_diedAt[p] < 1000.0)
+                    continue;
+                g_diedAt[p] = 0;
+                if (!fight::fighting()) // that counts its kills by itself
+                    trainer::showToast(ui::gametext::trf("{0} died", {playerName(p)}));
+            }
+        }
+        bool arrested()
+        {
+            const uint32_t ped = ownPed();
+            return ped && rd32(ped + a::byfile::cleoext::kPedState) == 63; // ePedState
+        }
+        void tellArrest()
+        {
+            static bool was = false;
+            const bool is = arrested();
+            if (is && !was)
+            {
+                sa_net::ModEvent e;
+                e.id = crowd::kEventBusted, e.count = 1, e.whole = 1;
+                g_pushes.push_back(e);
+            }
+            was = is;
+        }
+
+        // [sa fork] ---- "Go to this player" ----
+        std::atomic<int> g_goTo{-1}; // asked for on the page, done in the game's next frame
+        void visit(int p, bool free, const PlayerState &me, const PlayerState *s)
+        {
+            constexpr float kThere = 15.0f;
+            const std::string who = playerName(p);
+            if (!s)
+                return;
+            if (me.flags & PlayerState::InVehicle)
+                return trainer::showToast(ui::gametext::trs("Get out of the vehicle first."));
+            if (!free || fight::fighting() || s->flags & (PlayerState::Dead | PlayerState::Through | PlayerState::NoStreets))
+                return trainer::showToast(ui::gametext::trf("You can't go to {0} right now", {who}));
+            if (s->area)
+                return trainer::showToast(ui::gametext::trf("{0} is in a building", {who}));
+            if (std::hypot(s->pos[0] - me.pos[0], s->pos[1] - me.pos[1], s->pos[2] - me.pos[2]) < kThere)
+                return trainer::showToast(ui::gametext::trf("{0} is right here", {who}));
+            freeroam::placeBeside(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ownPed()), s->pos, [who](const std::string &why) {
+                if (!why.empty())
+                    trainer::showToast(ui::gametext::trf("There is no way to {0}: in the air, at sea or too far off", {who})), netLog("go to " + who + ": " + why);
+            });
         }
         // tells everybody when a hit was the last one
         void tellDeath(bool dead, double now)
@@ -847,9 +1009,9 @@ namespace gtasa::net
         int32_t carOfPlayer(int p, int own)
         {
             if (p != own)
-                return g_ghosts[p].body == Body::Car && carOf(g_ghosts[p].car) ? g_ghosts[p].car : 0;
+                return g_ghosts[p].body == Body::Car && carOf(g_ghosts[p].car) ? g_ghosts[p].car : carOf(g_left[p]) ? g_left[p] : 0;
             const uint32_t ped = ownPed(), car = ped && !g_rideCar ? vehicleOf(ped) : 0;
-            return scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+            return car ? scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car) : carOf(g_myLast) ? g_myLast : 0; // out of it: whoever rode along still sits in it
         }
 
         // what a satchel sticks to: a player's car or body, or a car or person of the streets
@@ -884,6 +1046,72 @@ namespace gtasa::net
             return names;
         }
 
+        // The driver gets out and somebody rides along: the car stays, with them (sa_net_crowd.h leaveBehind). The driver's game is gone: it is the
+        // first passenger's from now on, the others look for a seat in it again. False: nobody sits in it
+        double g_seatSoon = 0, g_seatNext = 0;
+        std::string getIn(int seat);
+        bool ownIt(int driver, int32_t car, double now)
+        {
+            bool mine = true;
+            for (int q = 0; q < g_session->id(); ++q)
+                mine = mine && !(q != driver && g_toldGood[q] && g_told[q].flags & PlayerState::InVehicle && g_told[q].seat && g_told[q].ride == driver);
+            if (mine)
+                return g_rideCar = 0, crowd::claim(car, now), true;
+            return getOut(), g_seatSoon = now + 6000.0, g_seatNext = now + 1500.0, false;
+        }
+        bool leaveCar(int p, Ghost &g, const PlayerState *s, double now)
+        {
+            const uint32_t ped = ownPed();
+            if (g.body != Body::Car || g.wreck || !carOf(g.car) || (s && s->flags & PlayerState::InVehicle))
+                return false;
+            const bool me = ped && g_rideCar == g.car && vehicleOf(ped) == carOf(g.car);
+            if (!me && (!s || std::none_of(std::begin(g_ghosts), std::end(g_ghosts), [&](const Ghost &o) { return o.body == Body::Ride && o.car == g.car; })))
+                return false;
+            const int32_t car = g.car;
+            riders::carGoes(car);
+            if (pedOf(g.ped))
+                run(kDeleteChar, {i(g.ped)});
+            if (s)
+                crowd::leaveBehind(p, car, now), g_left[p] = car;
+            else
+            {
+                for (Ghost &o : g_ghosts)
+                    if (o.body == Body::Ride && o.car == car)
+                        removeGhost(o);
+                if (!ownIt(p, car, now)) // somebody else's
+                    run(kDeleteCar, {i(car)});
+            }
+            g = {};
+            return true;
+        }
+        // the cars left behind: until their driver is back in, drives another one or is gone
+        void watchLeft(const bool seen[], double now)
+        {
+            const uint32_t ped = ownPed();
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                int32_t &left = g_left[p];
+                if (!left || g_ghosts[p].busy)
+                    continue;
+                const bool me = ped && g_rideCar == left && vehicleOf(ped) && vehicleOf(ped) == carOf(left);
+                if (!carOf(left) || (g_ghosts[p].body == Body::Car && g_ghosts[p].car == left))
+                    left = 0;
+                else if (!crowd::keeps(left)) // this game's own by now
+                    g_rideCar = me ? 0 : g_rideCar, left = 0;
+                else if (!seen[p] || g_ghosts[p].body == Body::Car || g_ghosts[p].body == Body::Ride)
+                {
+                    if (me)
+                        ownIt(p, left, now);
+                    left = 0;
+                }
+            }
+            if (g_seatSoon && now > g_seatNext)
+            {
+                g_seatNext = now + 700.0;
+                if (now > g_seatSoon || !ped || vehicleOf(ped) || getIn(-1).empty())
+                    g_seatSoon = 0;
+            }
+        }
         // its own seat was not free when it was put into this car, and is now
         bool wrongSeat(uint32_t car, uint32_t ped, int seat)
         {
@@ -897,7 +1125,7 @@ namespace gtasa::net
             if (g.busy) // being made: it is looked at again when the game has answered
                 return;
             const float away = s ? std::hypot(s->pos[0] - me.pos[0], s->pos[1] - me.pos[1], s->pos[2] - me.pos[2]) : 0.0f;
-            const bool rides = s && s->flags & PlayerState::InVehicle && s->seat > 0;
+            const bool rides = s && s->flags & PlayerState::InVehicle && s->rides();
             const int32_t rideIn = rides ? carOfPlayer(s->ride, own) : 0;
             const Body want = !s || s->flags & PlayerState::Through || s->area != me.area || away > (g.body == Body::None ? kShowWithin : kHideBeyond) || (rides && !rideIn) ? Body::None
                               : rides                                                                                                    ? Body::Ride
@@ -915,10 +1143,11 @@ namespace gtasa::net
             }
             if (g.wreck && burnt && car && g.model == s->model)
                 return; // it lies where it blew up until its driver is somewhere else
-            const bool right = g.body == want && (want == Body::None || ped) && (want != Body::Car || (car && g.model == s->model)) && (want != Body::Ride || g.car == rideIn) && (want == Body::None || g.skin == skinOf(*s)) &&
+            const bool right = g.body == want && (want == Body::None || ped) && (want != Body::Car || (car && g.model == s->model && g.extra[0] == s->extra[0] && g.extra[1] == s->extra[1] && g.seat == s->seat)) && (want != Body::Ride || g.car == rideIn) && (want == Body::None || g.skin == skinOf(*s)) &&
                                (want != Body::Ride || now - g.satAt < 2000.0 || !wrongSeat(car, ped, s->seat));
             if (!right || g.wreck || (g.dead && s && !(s->flags & PlayerState::Dead)))
-                removeGhost(g);
+                if (!leaveCar(p, g, s, now))
+                    removeGhost(g);
             if (want == Body::None)
                 return;
             if (g.body == Body::None)
@@ -964,8 +1193,9 @@ namespace gtasa::net
                 if (told && !g.through)
                     g_pushes.push_back(touch::message(static_cast<uint8_t>(p), crowd::kPlayersCar, push));
                 touch::pass(g.passing, car, now, g.through);
-                g.wrote[1] = std::fmax(kCarHealthFloor, s->carHealth);
+                g.wrote[1] = wheels::healthFor(car, s->carHealth);
                 wrf(car + n::kVehHealth, g.wrote[1]);
+                wheels::show(car, s->steered(), s->flags & PlayerState::Braking);
                 if (g.colour[0] != s->colour[0] || g.colour[1] != s->colour[1])
                 {
                     g.colour[0] = s->colour[0], g.colour[1] = s->colour[1];
@@ -988,9 +1218,12 @@ namespace gtasa::net
                 g.facing = s->heading, g.turnAgain = now + 80.0;
                 run(kSetHeading, {i(g.ped), f(s->heading * 180.0f / sa_net::kPi)});
             }
+            burnGhost(p, g, s->how & PlayerState::OnFire, now);
+            if (g.busy)
+                return;
             if (const bool low = s->flags & PlayerState::Crouched; low != g.crouched)
                 g.crouched = low, run(kCrouch, {i(g.ped), i(low)});
-            animateGhost(g, *s, now);
+            animateGhost(p, g, *s, now);
             if (g.aims && !(s->flags & (PlayerState::Crouched | PlayerState::InAir)))
             {
                 float point[3];
@@ -1011,7 +1244,7 @@ namespace gtasa::net
             return -1;
         }
         // into the nearest other player's car as a passenger; "" or why not
-        std::string getIn(int seat = -1)
+        std::string getIn(int seat)
         {
             const uint32_t ped = ownPed();
             if (!ped || vehicleOf(ped))
@@ -1076,7 +1309,7 @@ namespace gtasa::net
                 saidTaken(driver, others);
             bool me = ped && car && driver >= 0 && vehicleOf(ped) == car && others >= std::min(8, sa_guest::rd8(car + n::kVehMaxPassengers));
             for (int p = g_session->id() + 1; me && p < sa_net::kMaxPlayers; ++p)
-                me = !(g_toldGood[p] && g_told[p].flags & PlayerState::InVehicle && g_told[p].seat && g_told[p].ride == driver);
+                me = !(p != driver && g_toldGood[p] && g_told[p].flags & PlayerState::InVehicle && g_told[p].seat && g_told[p].ride == driver);
             if (!me)
                 g_overfullSince = 0;
             else if (!g_overfullSince)
@@ -1186,7 +1419,7 @@ namespace gtasa::net
                 return false;
             if (g_rideCar && vehicleOf(ped)) // the game's own way out; a car that does not stop for it is left all the same
                 return g_outAt = now + 2500.0, false;
-            if (vehicleOf(ped) || getIn().empty())
+            if (vehicleOf(ped) || getIn(-1).empty())
                 return false;
             return !nextToFullCar();
         }
@@ -1197,6 +1430,8 @@ namespace gtasa::net
         void updateBlip(int p, const PlayerState *s, const PlayerState &me)
         {
             Blip &b = g_blips[p];
+            if (s && s->area == 0)
+                std::copy(s->pos, s->pos + 3, b.door), b.doorKnown = true;
             if (b.busy)
                 return;
             const uint32_t trace = traceOf(b);
@@ -1231,8 +1466,9 @@ namespace gtasa::net
             }
             if (b.colour != playerColour(p))
                 b.colour = playerColour(p), run(kBlipColour, {i(b.handle), i(static_cast<int32_t>(b.colour << 8 | 0xFFu))});
-            writeVec(trace + n::kTracePos, s->pos);
-            showBlip(trace, s->area == me.area);
+            const bool inside = s->area != 0 && me.area == 0 && b.doorKnown;
+            writeVec(trace + n::kTracePos, inside ? b.door : s->pos);
+            showBlip(trace, inside || s->area == me.area);
         }
 
         // ---- no missions while connected ----
@@ -1253,10 +1489,36 @@ namespace gtasa::net
                 sa_guest::wr32(var, 0), g_missionLock = false;
         }
         // ---- the host's time and weather ----
+        int g_stoodMinutes = 0;    // the host: how far the others' clock went on while this game stood in the pause menu
+        double g_stoodFrom = 0;    // since when it stands, 0: it does not
+        // g_mutex is held. Told the same minute all the time, the guests' games would jump back to it again and again.
+        void clockGoesOn(double now)
+        {
+            sa_net::Clock c = g_session->clock();
+            if (g_session->phase() != sa_net::Phase::Hosting || !c.set || (sa_guest::onMission() && !g_missionLock)) // a mission may hold the time
+                return;
+            if (!(g_stoodFrom > 0))
+                g_stoodFrom = now;
+            const int minutes = static_cast<int>((now - g_stoodFrom) / 1000.0) - g_stoodMinutes; // the game's minute is a second
+            if (minutes < 1)
+                return;
+            g_stoodMinutes += minutes;
+            const int then = (c.hour * 60 + c.minute + minutes) % 1440;
+            c.hour = static_cast<uint8_t>(then / 60), c.minute = static_cast<uint8_t>(then % 60);
+            g_session->setClock(c);
+        }
         void shareClock(bool host, double now)
         {
             static double next = 0;
             static sa_net::Clock c;
+            if (!host && c.set)
+                trainer::hostsWorld();
+            if (host && g_stoodMinutes > 0) // [sa fork] back from the pause menu: the others' time went on meanwhile (clockGoesOn)
+            {
+                const int at = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes), then = (at + g_stoodMinutes) % 1440;
+                g_stoodMinutes = 0, next = now + 500.0;
+                return run(kSetTime, {i(then / 60), i(then % 60)});
+            }
             if (now < next)
             {
                 if (!host && c.set) // the game picks new weather by itself now and then
@@ -1298,7 +1560,9 @@ namespace gtasa::net
                 g = {}; // they went with the world they stood in
             for (Blip &b : g_blips)
                 b = {};
-            g_rideCar = 0;
+            g_rideCar = g_myLast = 0, g_seatSoon = 0;
+            std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
+            std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{});
             g_missionLock = false;
             crowd::worldGone(), boom::forgetThings();
@@ -1325,7 +1589,7 @@ namespace gtasa::net
         {
             std::string t = fmt<256>(" t=%.1f", now);
             if (me)
-                t += fmt<256>(" me=%s,%.3f,%.3f,%.3f,%.3f,%.2f seat=%d", me->seat ? "ride" : me->flags & PlayerState::InVehicle ? "car" : "foot", me->pos[0], me->pos[1], me->pos[2], me->heading,
+                t += fmt<256>(" me=%s,%.3f,%.3f,%.3f,%.3f,%.2f seat=%d", me->rides() ? "ride" : me->flags & PlayerState::InVehicle ? "car" : "foot", me->pos[0], me->pos[1], me->pos[2], me->heading,
                               std::hypot(me->vel[0], me->vel[1], me->vel[2]), me->seat);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             {
@@ -1337,6 +1601,7 @@ namespace gtasa::net
                 t += fmt<256>(" p%d=%s,%.3f,%.3f,%.3f,%d,%d,%d", p, !e ? "away" : g.body == Body::Car ? "car" : g.body == Body::Ride ? "ride" : "foot", at[0], at[1], at[2], g.gait.now,
                               others[p].weapon, others[p].health);
                 t += fmt<128>(" g%d=%d,%d,%d,%d", p, g.ped, g.car, g.weapon, (others[p].flags & PlayerState::Firing ? 1 : 0) + (others[p].flags & PlayerState::Aiming ? 2 : 0));
+                t += fmt<64>(" a%d=%d", p, g.aims ? 1 : 0); // [sa fork] the copy holds its weapon up
                 // how the copy is led: being made, let go after a touch, gliding back; where the owner's news have it
                 t += fmt<128>(" s%d=%d,%d,%d,%.3f,%.3f,%.3f,%.4f", p, g.busy ? 1 : 0, g.soft.loose ? 1 : 0, g.soft.blendFor > 0 ? 1 : 0, others[p].pos[0], others[p].pos[1], others[p].pos[2], others[p].heading);
             }
@@ -1542,7 +1807,7 @@ namespace gtasa::net
             fight::frame(ownPed(), g_world);
 
             const double now = sa_clock::nowMsF();
-            g_lastFrame = g_lastLoop = now;
+            g_lastFrame = g_lastLoop = now, g_stoodFrom = 0;
             PlayerState me, others[sa_net::kMaxPlayers];
             bool seen[sa_net::kMaxPlayers] = {}, busy = false, enter = false;
             const bool sendable = localPlayer(me);
@@ -1551,6 +1816,7 @@ namespace gtasa::net
             int own = -1;
             bool in = false;
             uint8_t players = 0;
+            double stateAge[sa_net::kMaxPlayers] = {}; // [sa fork]
             std::vector<sa_net::CrowdPart> parts;
             std::vector<sa_net::ModEvent> events, hits, shown, thrown, coopIn, coopOut; // coop: [sa fork] sa_coop_bridge.h
             {
@@ -1586,6 +1852,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     seen[p] = g_session->remote(p, now, others[p]);
+                    stateAge[p] = g_session->stateAgeMs(p);
                     g_answerMs[p] = g_session->answerMs(p), g_lateMs[p] = g_session->shownLateMs(p);
                     PlayerView &v = g_views[p];
                     v.here = in && (players >> p & 1), v.self = p == own;
@@ -1593,7 +1860,9 @@ namespace gtasa::net
                 }
                 for (sa_net::CrowdPart c; g_session->takeCrowd(c);)
                     parts.push_back(std::move(c));
-                for (sa_net::ModEvent e; g_session->takeEvent(e);)
+                if (!in)
+                    g_standing.clear(), g_stoodMinutes = 0;
+                for (sa_net::ModEvent e; g_standing.take(e) || g_session->takeEvent(e);) // first what came while this game stood still
                     if (coop::isCoopEvent(e.id))
                         coopIn.push_back(e);
                     else if (e.id == crowd::kEventMap)
@@ -1601,7 +1870,7 @@ namespace gtasa::net
                         if (g_noticesOf[e.from].take(now, 4, 0.5))
                             compareMods(e);
                     }
-                    else if (e.id == crowd::kEventHit)
+                    else if (e.id == crowd::kEventHit || e.id == crowd::kEventHarm)
                         hits.push_back(e);
                     else if (e.id == crowd::kEventShot)
                         shown.push_back(e);
@@ -1609,12 +1878,18 @@ namespace gtasa::net
                         thrown.push_back(e);
                     else if (e.id == crowd::kEventKilled)
                     {
+                        g_diedAt[e.from] = 0, g_killSaid[e.from] = now;
                         if (e.count == 1 && e.value[0] < static_cast<uint32_t>(sa_net::kMaxPlayers) && g_noticesOf[e.from].take(now, 4, 0.5))
                         {
                             const int by = static_cast<int>(e.value[0]);
                             trainer::showToast(by == own ? ui::gametext::trf("You got {0}", {playerName(e.from)})
                                                          : ui::gametext::trf("{0} got {1}", {playerName(by), playerName(e.from)}));
                         }
+                    }
+                    else if (e.id == crowd::kEventBusted)
+                    {
+                        if (g_noticesOf[e.from].take(now, 4, 0.5))
+                            trainer::showToast(ui::gametext::trf("{0} was arrested", {playerName(e.from)}));
                     }
                     else if (e.id == crowd::kEventPush && e.value[0] == crowd::kPlayersCar)
                         hits.push_back(e);
@@ -1632,7 +1907,7 @@ namespace gtasa::net
                     if (e.id == crowd::kEventPush)
                         takePush(e, me, now);
                     else if (sendable && seen[e.from])
-                        takeHit(e, me, others[e.from], now);
+                        e.id == crowd::kEventHarm ? takeHarm(e, me, others[e.from], now) : takeHit(e, me, others[e.from], now);
                 tellDeath(sendable && me.flags & PlayerState::Dead, now);
                 if (!sendable) // in a train: the others are still shown around this player
                     entityPosition(rd32(a::kPlayersPed), me.pos), me.area = static_cast<uint8_t>(rd32(a::kCurrArea));
@@ -1649,6 +1924,7 @@ namespace gtasa::net
                     updateBlip(p, s && !(s->flags & PlayerState::Through) ? s : nullptr, me); // who has finished a race is not there for the others
                     busy = busy || g_ghosts[p].busy || g_blips[p].busy;
                 }
+                watchLeft(seen, now);
                 for (const sa_net::ModEvent &e : shown)
                 {
                     const Ghost &g = g_ghosts[e.from];
@@ -1661,6 +1937,17 @@ namespace gtasa::net
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         peds[p] = p == own ? ownPed() : pedOf(g_ghosts[p].ped);
                     shots::watch(peds, own);
+                    bool fair[sa_net::kMaxPlayers] = {}; // [sa fork]
+                    for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                        fair[p] = seen[p] && ((others[p].flags & PlayerState::Wanted) || crowd::provoked(p, now));
+                    harm::watch(peds, own, fair);
+                    for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                        if (const uint32_t lost = p != own && seen[p] ? harm::take(p, now) : 0)
+                        {
+                            sa_net::ModEvent e;
+                            e.to = static_cast<uint8_t>(p), e.id = crowd::kEventHarm, e.count = 1, e.whole = 1, e.value[0] = lost;
+                            g_pushes.push_back(e);
+                        }
                     boom::Thrower from[sa_net::kMaxPlayers];
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         if (p != own && seen[p] && !(others[p].flags & PlayerState::Through) && others[p].area == me.area)
@@ -1676,6 +1963,9 @@ namespace gtasa::net
                             shown[p] = g.body == Body::Foot ? pedOf(g.ped) : carOf(g.car);
                     const bool free = sendable && me.area == 0 && me.health > 0 && !g_rideCar && (g_missionLock || !sa_guest::onMission() || freeroam::noStory());
                     watch::frame({in, free, seen, others, shown, g_world, now});
+                    if (const int p = g_goTo.exchange(-1); in && p >= 0 && p != own)
+                        visit(p, free, me, seen[p] ? &others[p] : nullptr);
+                    noticeDeaths(seen, others, now), tellArrest();
                 }
                 lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open // a fight: the save disks of free roam are away as well
                 if (in)
@@ -1706,7 +1996,7 @@ namespace gtasa::net
                 touch::Passing passing[sa_net::kMaxPlayers];
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                     passing[p] = g_ghosts[p].passing;
-                crowd::Around around{own, in, me, seen, others, taken, sizeof taken / sizeof *taken, passing, g_answerMs, enter, now};
+                crowd::Around around{own, in, me, seen, others, taken, sizeof taken / sizeof *taken, passing, g_answerMs, stateAge, enter, now};
                 events = crowd::update(around, parts, events, mine);
                 g_modelsWanted.frame([](int model) { return tryRun(kModelDone, {i(model)}); });
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
@@ -1724,7 +2014,9 @@ namespace gtasa::net
                     const Ghost &g = g_ghosts[p];
                     seats[p] = {true, (s.flags & PlayerState::InVehicle) != 0, s.pos[0], s.pos[1], s.pos[2], static_cast<float>(s.health), (s.flags & PlayerState::Firing) != 0,
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
-                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area};
+                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area,
+                                p != own && (s.flags & PlayerState::Paused || stateAge[p] > 1500.0), (s.flags & PlayerState::Dead) != 0 || (p == own && arrested()), p != own && mayHurt(p),
+                                p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);
             }
@@ -1750,6 +2042,8 @@ namespace gtasa::net
                 t.entity = g.body == Body::Foot ? pedOf(g.ped) : carOf(g.car);
                 t.on = t.entity != 0 && !(g.body == Body::Ride && t.riding);
                 t.foot = g.body == Body::Foot;
+                t.health = std::clamp(static_cast<float>(others[p].health) / static_cast<float>(others[p].fullHealth ? others[p].fullHealth : 100), 0.0f, 1.0f);
+                t.is = others[p].flags & PlayerState::Dead ? TR_NOOP("Dead") : others[p].flags & PlayerState::Paused ? TR_NOOP("Paused") : others[p].flags & PlayerState::Wanted ? TR_NOOP("Wanted") : "";
                 t.up = t.foot ? 1.1f : roofOf(t.entity) + (g.body == Body::Ride ? 0.95f : 0.45f);
                 for (int k = 0; k < 3; ++k)
                     t.at[k] = g.drawn[k];
@@ -1760,7 +2054,7 @@ namespace gtasa::net
             const sa_net::Phase phase = g_session->phase();
             if (!busy && !watch::away() && !fight::fighting() && !crowd::copiesLeft() && !g_modelsWanted.size() && !boom::anyCopies() && (phase == sa_net::Phase::Off || phase == sa_net::Phase::Ended))
             {
-                boom::forgetThings();
+                boom::forgetThings(), wheels::forget();
                 g_on = false; // the ghosts are gone: back to one atomic read a frame
                 for (PlayerView &v : g_views)
                     v = {};
@@ -2190,6 +2484,8 @@ namespace gtasa::net
                 return reply(wholemap::report());
             if (verb == "away") // tests: what a phone does when another app comes to the front
                 return g_awayUntil = sa_clock::nowMsF() + 1000.0 * std::atof(rest.c_str()), serveInBackground(), reply("ok");
+            if (verb == "goto") // [sa fork] as "Go to this player" on the page
+                return g_goTo = std::atoi(rest.c_str()), reply("ok");
             if (verb == "ride" || verb == "out")
             {
                 const bool in = verb == "ride";
@@ -2243,8 +2539,9 @@ namespace gtasa::net
     void install(PS2Runtime &runtime, const std::string &version)
     {
         wholemap::install(runtime);
-        shots::install(runtime);
+        shots::install(runtime), harm::install(runtime);
         boom::install(runtime);
+        wheels::install(runtime);
         radio::install(runtime);
         legs::install(runtime);
         core::hook::replace(runtime, n::kFnMarkTarget, &markTargetHook, g_markTarget, "net");
@@ -2301,7 +2598,19 @@ namespace gtasa::net
             PlayerState still = g_lastMe;
             std::fill(std::begin(still.vel), std::end(still.vel), 0.0f);
             still.flags = static_cast<uint16_t>((still.flags & ~(PlayerState::Firing | PlayerState::Aiming)) | PlayerState::Paused);
+            if (here)
+                clockGoesOn(now);
             g_session->poll(now, here && g_lastMeGood ? &still : nullptr);
+            if (here)
+                if (const std::vector<sa_net::CrowdOne> crowd = crowd::stillCrowd(now); !crowd.empty()) // [sa fork]
+                    g_session->sendCrowd(crowd, now);
+            for (sa_net::ModEvent e; g_session->takeEvent(e);) // [sa fork] net/standing.h
+            {
+                bool first = true;
+                const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventHarm || e.id == crowd::kEventPush;
+                const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
+                g_standing.add(e, kind, first);
+            }
             serveMeeting(now);
             tellVotes(), serveCode(now), tellAsking(), tellWaiting();
         }
@@ -2347,7 +2656,7 @@ namespace gtasa::net
         if (here)
             for (int p = 0; p < sa_net::kMaxPlayers; ++p) // the dots on the pause menu's map go on
                 if (PlayerState s; const uint32_t t = g_session->remote(p, now, s) ? traceOf(g_blips[p]) : 0)
-                    writeVec(t + n::kTracePos, s.pos);
+                    writeVec(t + n::kTracePos, s.area != 0 && g_lastMe.area == 0 && g_blips[p].doorKnown ? g_blips[p].door : s.pos);
         logChanges();
     }
 
@@ -2586,6 +2895,12 @@ namespace gtasa::net
         if (g_session)
             g_session->decide(who, yes);
     }
+    void goToPlayer(int player, const std::string &name)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session && player >= 0 && player < sa_net::kMaxPlayers && g_session->players() >> player & 1 && playerName(player) == name)
+            g_goTo = player;
+    }
     void startVote(int player, const std::string &name)
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -2803,6 +3118,7 @@ namespace gtasa::net
 
     void drawNames()
     {
+        constexpr float kBarWithin = 60.0f; // metres
         g_nameLetters.clear();
         if (!g_on.load(std::memory_order_relaxed))
             return;
@@ -2816,7 +3132,7 @@ namespace gtasa::net
             std::lock_guard<std::mutex> lock(g_mutex);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if ((tags[p] = g_tags[p]).on)
-                    names[p] = playerName(p);
+                    names[p] = *tags[p].is ? playerName(p) + " (" + ui::gametext::trs(tags[p].is) + ")" : playerName(p);
         }
         const camview::View view = overlaysync::shownView();
         const ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -2897,6 +3213,12 @@ namespace gtasa::net
                     const ImVec2 edge[] = {{s.x - o, s.y + high * 0.12f - o}, {s.x + wide2 * 0.5f, s.y - o}, {s.x + wide2 + o, s.y + high * 0.12f - o}, {s.x + wide2 + o, s.y + high * 0.55f}, {s.x + wide2 * 0.5f, s.y + high + o}, {s.x - o, s.y + high * 0.55f}};
                     dl->AddConvexPolyFilled(edge, static_cast<int>(std::size(edge)), ui::theme::withAlpha(back ? IM_COL32(0, 0, 0, 170) : IM_COL32(235, 235, 240, 255), fade));
                 }
+            }
+            if (t.health < 0.99f && t.health > 0.0f && t.away < kBarWithin) // [sa fork] under the name, when something is missing
+            {
+                const float high = std::max(2.0f * m.px, size * 0.13f), full = std::max(nameWide, size * 2.0f), y = to.y + size * 1.02f, edge = m.px;
+                dl->AddRectFilled(ImVec2(to.x - edge, y - edge), ImVec2(to.x + full + edge, y + high + edge), ui::theme::withAlpha(IM_COL32(0, 0, 0, 170), fade));
+                dl->AddRectFilled(ImVec2(to.x, y), ImVec2(to.x + full * t.health, y + high), ui::theme::withAlpha(t.health < 0.3f ? IM_COL32(225, 60, 50, 255) : IM_COL32(110, 200, 90, 255), fade));
             }
             if (shows > 0.0f)
                 write(far, to.x + nameWide, fade * shows);

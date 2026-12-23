@@ -25,7 +25,7 @@ namespace gtasa::net::world
     using script::Arg;
 
     constexpr float kSpeedUnit = 50.0f;        // the game's speeds are metres per 1/50 s
-    constexpr float kCarHealthFloor = 400.0f;  // below 250 the game sets a car on fire; only the game it belongs to may decide that
+    constexpr float kCarHealthFloor = 260.0f;  // [sa fork] was 400: it smokes black from 390 on; below 250 the game sets a car on fire; only the game it belongs to may decide that
     constexpr float kBodiesMeet = 0.45f, kBodiesApart = 0.85f; // two people who stand next to each other are about 0.7 m apart
     constexpr int kPedTypeCivilian = 4;
     constexpr int kReactsToNothing = 65542;    // the decision maker the disc's missions give to people who must not mind what happens
@@ -39,7 +39,9 @@ namespace gtasa::net::world
         kRequestModel = 0x0247, kModelLoaded = 0x0248, kModelDone = 0x0249,
         kWarpPassenger = 0x0430, kWarpOut = 0x0362, kSetTime = 0x00C0, kBlipForCoord = 0x018A, kRemoveBlip = 0x0164, kBlipColour = 0x0165,
         kBlipDisplay = 0x018B, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kAimAt = 0x0667, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
-        kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E,
+        kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E, kSiren = 0x0397,
+        kAttack = 0x05E2, kFleePoint = 0x05DC, kWalkOn = 0x05DE, kDriveOn = 0x05D2, // [sa fork] TASK_KILL_CHAR_ON_FOOT; from a place: how far, how long; TASK_WANDER_STANDARD, TASK_CAR_DRIVE_WANDER
+        kPlayAnim = 0x0605, kFxOnChar = 0x0669, kPlayFx = 0x064C, kKillFx = 0x0650, // [sa fork]
     };
 
     // the address of a live person's / vehicle's data; 0 when the handle is gone
@@ -162,6 +164,18 @@ namespace gtasa::net::world
     inline void killPerson(int32_t ped) { run(kDamageChar, {i(ped), i(5000), i(0)}); }
 
     // a person's or car's rotation and place, read and written
+    // [sa fork] the two extra pieces a vehicle was made with (net/protocol.h, packModel), and the same ones for the next of that model: right before
+    // the command that makes it
+    inline void extrasOf(uint32_t car, uint8_t extra[2])
+    {
+        constexpr uint32_t kVehExtras = 0x440u;
+        for (uint32_t k = 0; k < 2; ++k)
+        {
+            const uint32_t v = sa_guest::rd8(car + kVehExtras + k);
+            extra[k] = static_cast<uint8_t>(v < sa_net::kLastExtra ? v + 1 : 0);
+        }
+    }
+    inline void nextExtras(int model, const uint8_t extra[2]) { run(0x0506, {i(model), i(extra[0] - 1), i(extra[1] - 1)}); } // SET_CAR_MODEL_COMPONENTS
     inline void readPose(uint32_t entity, float pos[3], float quat[4])
     {
         const uint32_t m = rd32(entity + n::kEntMatrix);
@@ -194,12 +208,15 @@ namespace gtasa::net::world
         wrf(ped + n::kPedHeading, heading);
         wrf(ped + n::kPedTargetHeading, heading);
     }
+    // siren and flashing lights (sa_vehfeat.cpp; SWITCH_CAR_SIREN 0397 sets it)
+    inline bool sirenOn(uint32_t car) { return (sa_guest::rd8(car + 0x435u) & 0x80u) != 0; }
     // the car this person sits in, 0: none
     inline uint32_t vehicleOf(uint32_t ped)
     {
         const uint32_t car = rd32(ped + n::kPedFlags) & n::kPedInVehicle ? rd32(ped + n::kPedVehicle) : 0;
         return sa_guest::inRam(car, a::kVehPoolStride) && sa_guest::inRam(rd32(car + n::kEntMatrix), 0x40u) ? car : 0;
     }
+    constexpr float kBrakes = 0.05f; // [sa fork] from here on it counts as braking (sa_net_wheels.h)
     inline void placeCar(uint32_t car, const float pos[3], const float vel[3], const float quat[4])
     {
         float r[3][3];
