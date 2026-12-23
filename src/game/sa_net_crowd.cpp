@@ -5,6 +5,7 @@
 #include "game/sa_net_boom.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_shots.h"
+#include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
 #include "game/sa_newids.h"
 #include "game/sa_trainer.h"
@@ -101,6 +102,7 @@ namespace gtasa::net::crowd
         };
         std::unordered_map<uint32_t, Mine> g_mine; // this game's, by script handle (a car's with the top bit)
         constexpr uint32_t kCarBit = 0x80000000u;
+        constexpr float kTurns = 0.3f; // radians: how far a street car's front wheels turn on its copies
         // Cars and people here that stand for another game's. A deleted one stays in the game for a moment after its copy or ghost is
         // forgotten; told to the others as this game's own in that moment, each of them would copy the copy, and so on.
         std::unordered_set<int32_t> g_foreignPeds, g_foreignCars;
@@ -336,6 +338,11 @@ namespace gtasa::net::crowd
                     describeState(e, w.entity, rdf(w.entity + n::kVehHealth));
                     if (sirenOn(w.entity))
                         e.flags |= CrowdOne::Siren;
+                    if (e.driver) // [sa fork]
+                    {
+                        const float steer = rdf(w.entity + n::kVehSteer);
+                        e.flags |= static_cast<uint8_t>((rdf(w.entity + n::kVehBrake) > kBrakes ? CrowdOne::Braking : 0) | (steer > kTurns / 2 ? CrowdOne::Left : steer < -kTurns / 2 ? CrowdOne::Right : 0));
+                    }
                     if (job && carOfJob(w.entity))
                         e.flags |= CrowdOne::Mission;
                 }
@@ -759,7 +766,7 @@ namespace gtasa::net::crowd
                     takeOut(c); // its owner says it lives
                 return;         // the game's own fall
             }
-            c.written = isCar ? std::fmax(kCarHealthFloor, c.is.health) : std::fmax(1.0f, c.is.health);
+            c.written = isCar ? wheels::healthFor(entity, c.is.health) : std::fmax(1.0f, c.is.health);
             wrf(healthAt, c.written);
             touch::Push push;
             bool told = false;
@@ -771,6 +778,8 @@ namespace gtasa::net::crowd
             {
                 if (!loose)
                     placeCar(entity, s.pos, s.vel, s.quat), touch::wasPlaced(c.soft, entity);
+                if (c.is.driver)
+                    wheels::show(entity, c.is.flags & CrowdOne::Left ? kTurns : c.is.flags & CrowdOne::Right ? -kTurns : 0.0f, c.is.flags & CrowdOne::Braking);
                 if (const bool lock = c.is.flags & CrowdOne::Mission; lock != c.locked && tryRun(kLockDoors, {i(c.car), i(lock ? 2 : 1)}))
                     c.locked = lock;
                 if (c.locked == ((sa_guest::rd8(entity + kVehConsidered) & kConsidered) != 0)) // a bike has no doors to lock: "enter" does not see it

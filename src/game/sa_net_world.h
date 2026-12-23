@@ -203,6 +203,7 @@ namespace gtasa::net::world
         const uint32_t car = rd32(ped + n::kPedFlags) & n::kPedInVehicle ? rd32(ped + n::kPedVehicle) : 0;
         return sa_guest::inRam(car, a::kVehPoolStride) && sa_guest::inRam(rd32(car + n::kEntMatrix), 0x40u) ? car : 0;
     }
+    constexpr float kBrakes = 0.05f; // [sa fork] from here on it counts as braking (sa_net_wheels.h)
     inline void placeCar(uint32_t car, const float pos[3], const float vel[3], const float quat[4])
     {
         float r[3][3];

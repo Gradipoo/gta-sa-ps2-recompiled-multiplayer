@@ -121,7 +121,7 @@ static void packets()
             x[at + byte] = v;
             return decodeMessage(x.data(), x.size(), b) == Decoded::Ok;
         };
-        check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20), "a target, weapon, type or flag there is none of: refused");
+        check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20) && !with(2, 0x40) && !with(2, 0x80) && !with(kCrowdOneBytes + 2, 0xC1) && with(kCrowdOneBytes + 2, 0x61), "a target, weapon, type or flag there is none of: refused");
     }
     bool named = true;
     for (uint32_t pick = 0; pick < 100000; ++pick)
@@ -153,7 +153,11 @@ static void packets()
         x.radio = static_cast<uint8_t>(radio), ok = ok && refused(x);
     x = driver(), x.model = 399, ok = ok && refused(x);
     x = driver(), x.model = 612, ok = ok && refused(x);
-    x = driver(), x.flags = 0x4000 | PlayerState::InVehicle, ok = ok && refused(x);
+    x = driver(), x.steer(0.42f), x.flags |= PlayerState::Braking, ok = ok && !refused(x) && std::fabs(x.steered() - 0.4f) < 0.001f;
+    x.steer(-9.0f), ok = ok && !refused(x) && std::fabs(x.steered() + 0.7f) < 0.001f && x.flags & PlayerState::Braking && x.flags & PlayerState::InVehicle;
+    x = driver(), x.flags = 0x8000 | PlayerState::InVehicle, ok = ok && refused(x); // no such step
+    x = driver(), x.flags = 0x4000, ok = ok && refused(x);                          // on foot
+    x = driver(), x.flags = PlayerState::Braking, ok = ok && refused(x);
     for (float &q : x.quat)
         q = 0;
     x.flags = PlayerState::InVehicle, ok = ok && refused(x);

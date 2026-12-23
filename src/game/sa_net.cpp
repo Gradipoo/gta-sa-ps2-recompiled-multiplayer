@@ -24,6 +24,7 @@
 #include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_watch.h"
+#include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
 #include "platform/platform.h"
 #include "platform/share.h"
@@ -378,7 +379,12 @@ namespace gtasa::net
                 s.colour[0] = static_cast<uint8_t>(sa_guest::rd8(car + a::kVehColours));
                 s.colour[1] = static_cast<uint8_t>(sa_guest::rd8(car + a::kVehColours + 1));
                 if (rd32(car + n::kVehDriver) == ped)
+                {
                     s.radio = radio::station(), s.taken = takenSeats(car);
+                    s.steer(rdf(car + n::kVehSteer));
+                    if (rdf(car + n::kVehBrake) > kBrakes)
+                        s.flags |= PlayerState::Braking;
+                }
                 float pos[3];
                 readPose(car, pos, s.quat);
                 if (g_rideCar && carOf(g_rideCar) == car)
@@ -977,8 +983,9 @@ namespace gtasa::net
                 if (told && !g.through)
                     g_pushes.push_back(touch::message(static_cast<uint8_t>(p), crowd::kPlayersCar, push));
                 touch::pass(g.passing, car, now, g.through);
-                g.wrote[1] = std::fmax(kCarHealthFloor, s->carHealth);
+                g.wrote[1] = wheels::healthFor(car, s->carHealth);
                 wrf(car + n::kVehHealth, g.wrote[1]);
+                wheels::show(car, s->steered(), s->flags & PlayerState::Braking);
                 if (g.colour[0] != s->colour[0] || g.colour[1] != s->colour[1])
                 {
                     g.colour[0] = s->colour[0], g.colour[1] = s->colour[1];
@@ -1814,7 +1821,7 @@ namespace gtasa::net
             const sa_net::Phase phase = g_session->phase();
             if (!busy && !watch::away() && !fight::fighting() && !crowd::copiesLeft() && !g_modelsWanted.size() && !boom::anyCopies() && (phase == sa_net::Phase::Off || phase == sa_net::Phase::Ended))
             {
-                boom::forgetThings();
+                boom::forgetThings(), wheels::forget();
                 g_on = false; // the ghosts are gone: back to one atomic read a frame
                 for (PlayerView &v : g_views)
                     v = {};
@@ -2299,6 +2306,7 @@ namespace gtasa::net
         wholemap::install(runtime);
         shots::install(runtime), harm::install(runtime);
         boom::install(runtime);
+        wheels::install(runtime);
         radio::install(runtime);
         legs::install(runtime);
         core::hook::replace(runtime, n::kFnMarkTarget, &markTargetHook, g_markTarget, "net");

@@ -1228,7 +1228,7 @@ namespace gtasa::addr::net
     constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponStride = 0x1Cu, kPedWeaponSlot = 0x758u, kWeaponSlots = 13u;
     // the upper five bits of kEntType's byte: 5 = blown up (written by the cars' own "blow up", 0x155AA0, 0x1560C0, 0x161670 ..)
     constexpr uint8_t kEntStateMask = 0xF8u, kEntWrecked = 0x28u;
-    constexpr uint32_t kVehHealth = 0x4C8u, kVehDriver = 0x468u, kVehPassengers = 0x46Cu, kVehMaxPassengers = 0x490u; // the passengers: 8 pointers after the driver's
+    constexpr uint32_t kVehHealth = 0x4C8u, kVehDriver = 0x468u, kVehPassengers = 0x46Cu, kVehMaxPassengers = 0x490u, kVehSteer = 0x49Cu, kVehBrake = 0x4A8u; // the passengers: 8 pointers after the driver's
     constexpr uint32_t kPedCrouched = 0x4000000u;                               // in kPedFlags (the ped's +0x4A7 bit 2, disassembly 0x406584)
     constexpr uint32_t kWeaponState = 0x4u, kWeaponFiring = 1u;                 // CWeapon::m_nState
     constexpr uint32_t kWeaponAmmo = 0xCu;

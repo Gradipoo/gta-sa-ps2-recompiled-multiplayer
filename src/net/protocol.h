@@ -77,9 +77,22 @@ namespace sa_net
     // what a player does; all of it is the sender's own business: nobody else simulates this player
     struct PlayerState
     {
-        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, Wanted = 1024, AllFlags = 2047 }; // Paused: their game stands still; [sa fork] Wanted: the police are after them (their game leads the streets near them);
+        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, Wanted = 1024, Braking = 2048, AllFlags = 65535 }; // Paused: their game stands still; [sa fork] Wanted: the police are after them (their game leads the streets near them);
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
+        // [sa fork] of who drives: Braking, and in the four highest bits how far the front wheels are turned (-7..7, left is above 0)
+        static constexpr int kSteerSteps = 7;
+        static constexpr float kSteerStep = 0.1f; // radians
+        void steer(float angle)
+        {
+            const int k = static_cast<int>(std::lround(std::fmax(-1.0f * kSteerSteps, std::fmin(1.0f * kSteerSteps, angle / kSteerStep))));
+            flags = static_cast<uint16_t>((flags & 0x0FFF) | (k & 15) << 12);
+        }
+        float steered() const
+        {
+            const int k = flags >> 12;
+            return static_cast<float>(k > kSteerSteps ? k - 16 : k) * kSteerStep;
+        }
         uint8_t id = 0;         // which player
         uint32_t seq = 0;       // +1 per State of this player; an older one than the last is dropped
         uint32_t time = 0;      // ms on the sender's clock: only differences mean something
@@ -131,7 +144,7 @@ namespace sa_net
     // A car or person of the game's own around the player who looks after it (src/game/sa_net_crowd.h)
     struct CrowdOne
     {
-        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, Mission = 8, DriverDead = 16, AllFlags = 31 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it
+        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, Mission = 8, DriverDead = 16, Braking = 32, Left = 64, Right = 128, AllFlags = 255 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it
         uint16_t id = 0;    // the sender's number for it
         uint8_t flags = 0;
         uint16_t model = 0; // a person's, or a car's 400..611
@@ -269,6 +282,9 @@ namespace sa_net
         for (float v : s.vel)
             if (!inRange(v, -kMaxSpeed, kMaxSpeed))
                 return false;
+        // [sa fork] only who drives steers and brakes, and there is no step -8
+        if (s.flags >> 12 == 8 || (s.flags & (0xF000 | PlayerState::Braking) && (!(s.flags & PlayerState::InVehicle) || s.seat)))
+            return false;
         if (s.flags & PlayerState::Watching && (!(s.flags & PlayerState::Through) || s.flags & (PlayerState::InVehicle | PlayerState::Firing | PlayerState::Aiming)))
             return false;
         if (!inRange(s.aim[0], -3.2f, 3.2f) || !inRange(s.aim[1], -1.6f, 1.6f))
@@ -403,7 +419,8 @@ namespace sa_net
                 float len = 0;
                 for (float v : e.quat)
                     len += v * v;
-                if ((e.flags & ~CrowdOne::AllFlags) || !inRange(e.pos[0], -kMaxXY, kMaxXY) || !inRange(e.pos[1], -kMaxXY, kMaxXY) ||
+                constexpr uint8_t kBothWays = CrowdOne::Left | CrowdOne::Right, kDriven = kBothWays | CrowdOne::Braking; // [sa fork]
+                if ((e.flags & kBothWays) == kBothWays || (!car && e.flags & kDriven) || !inRange(e.pos[0], -kMaxXY, kMaxXY) || !inRange(e.pos[1], -kMaxXY, kMaxXY) ||
                     !inRange(e.pos[2], kMinZ, kMaxZ) || !inRange(len, 0.9f, 1.1f) || e.health > 2000 || e.driver >= kFirstVehicle || e.type > 31 || e.weapon > kLastWeapon || (e.target > kMaxPlayers && e.target != CrowdOne::kAhead) ||
                     (car ? e.model < kFirstVehicle || e.model > kLastVehicle : e.model == 0 || e.model >= kFirstVehicle))
                     return false;
