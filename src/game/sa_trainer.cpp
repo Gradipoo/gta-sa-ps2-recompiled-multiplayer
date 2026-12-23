@@ -23,6 +23,7 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
+#include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
 #include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
 #include "core/input/prompt_device.h"
 #include "game/sa_fork.h" // [sa fork] SA_FORK_COOP: our co-op modules (parked while they move onto upstream's network)
@@ -687,6 +688,8 @@ namespace gtasa::trainer
                     return skipCall(ctx); // the caller's event (and the die task it holds) is destroyed right after
                 }
             }
+            if (rdu(getRegU32(ctx, 5)) == addr::kInAirEventVtbl && net::lying::is(rdu(getRegU32(ctx, 4) + 4u)))
+                return skipCall(ctx); // [sa fork] the copy of a player who was thrown off their feet: it lies, it does not fall
             g_origEventAdd(rdram, ctx, runtime);
         }
 

@@ -17,6 +17,7 @@
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
+#include "game/sa_net_lying.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
 #include "game/sa_net_fight.h"
@@ -120,7 +121,7 @@ namespace gtasa::net
             bool inAir = false, dead = false, crouched = false;
             bool lies = false, burns = false; // [sa fork] PlayerState::How
             int32_t flames = 0; // the effect, 0: none
-            double burnAgain = 0;
+            double burnAgain = 0, layAgain = 0;
             bool thin = false; // nothing touches it: the own player stands inside it
             bool wreck = false; // its car has exploded
             bool through = true; // nothing between it and this player touches or hurts: one of them has finished a race, or they were in one another when that ended (or it was made)
@@ -520,6 +521,7 @@ namespace gtasa::net
                     if (o.body == Body::Ride && o.car == g.car)
                         removeGhost(o);
             }
+            lying::g_peds[&g - g_ghosts] = 0;
             if (g.flames)
                 run(kKillFx, {i(g.flames)});
             if (pedOf(g.ped))
@@ -604,11 +606,20 @@ namespace gtasa::net
             const auto play = [&g](const char *name, bool stay) {
                 run(kPlayAnim, {i(g.ped), Arg::text(name), Arg::text("PED"), f(8.0f), i(0), i(0), i(0), i(stay), i(-1)});
             };
+            lying::g_peds[&g - g_ghosts] = s.how & PlayerState::Lying ? pedOf(g.ped) : 0;
             if (const bool lies = s.how & PlayerState::Lying; lies != g.lies)
             {
                 g.lies = lies;
                 g.gait.now = -1, g.gait.until = now + 1100.0; // whatever comes after it is a new task
+                g.layAgain = now + 250.0;
                 play(lies ? "KO_skid_front" : "getup", lies);
+            }
+            if (const uint32_t ped = pedOf(g.ped); g.lies && ped)
+            {
+                // it flies there with the player (sa_net_lying.h)
+                sa_guest::wr32(ped + n::kPedFlags, (rd32(ped + n::kPedFlags) | n::kPedOnGround) & ~0x600u);
+                if (now >= g.layAgain && !taskOf(ped, a::kNamedAnimVtbl))
+                    g.layAgain = now + 250.0, play("KO_skid_front", true);
             }
             return g.lies;
         }
@@ -1535,6 +1546,7 @@ namespace gtasa::net
             for (Blip &b : g_blips)
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
+            std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
             std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{});
             g_missionLock = false;

@@ -1,0 +1,15 @@
+// [sa fork] The copies of players who were thrown off their feet in their own game (sa_net.cpp layDown): they fly through the air as that player does,
+// and the game would answer that with a fall of its own, on their feet. sa_trainer.cpp's event hook leaves that event out for them. Game thread.
+#pragma once
+
+#include "net/protocol.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <iterator>
+
+namespace gtasa::net::lying
+{
+    inline uint32_t g_peds[sa_net::kMaxPlayers] = {}; // addresses, by player; 0: none
+    inline bool is(uint32_t ped) { return ped && std::find(std::begin(g_peds), std::end(g_peds), ped) != std::end(g_peds); }
+}
