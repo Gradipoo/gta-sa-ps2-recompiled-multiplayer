@@ -174,6 +174,15 @@ int main()
         put(0x03E5, "12345678");
         check(!std::strncmp(textsSince(t, t.textSeq - 1)[0].label, "12345678", 8), "a label of eight characters");
     }
+    {
+        StateMsg c{};
+        c.cutSeq = 4;
+        check(sceneOf(c) == 0, "no scene");
+        c.flags = kOnMission | kLoadsCutscene;
+        const uint32_t loads = sceneOf(c);
+        c.flags = kOnMission | kInCutscene, ++c.cutSeq;
+        check(loads == 5 && sceneOf(c) == loads, "a cutscene has one number from its loading on");
+    }
     // [sa fork] a label in a script variable
     {
         const auto word = [](bool global, uint32_t at) { return global && at == 0x40 ? 2u : !global && at == 5 ? 1u : 99u; };

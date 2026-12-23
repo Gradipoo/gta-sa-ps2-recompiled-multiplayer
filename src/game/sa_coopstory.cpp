@@ -103,6 +103,7 @@ namespace gtasa::coopstory
             int16_t mission = -1;
             uint32_t missionSeq = 0, cutSeq = 0;
             bool inCut = false, sawThread = false;
+            bool cutLoads = false, cutHeld = false; // [sa fork] LOAD_CUTSCENE ran, its start is to come; the host cannot move meanwhile: it is told
             bool shared = false; // the mission was started while this game hosted: its cutscenes are everyone's
             uint8_t ended = 0;
             char cutName[9] = {};
@@ -163,6 +164,9 @@ namespace gtasa::coopstory
             // the host's cutscene played on this game: none, loading (02E4 .. 02E5), playing (02E7 .. 02EA)
             enum Cut { kNone, kLoading, kPlaying } cut = kNone;
             uint32_t cutFor = 0; // the host's cutSeq it is for
+            uint32_t cutTold = 0;  // "is playing" was said for this one
+            uint8_t cutArea = 0;   // as it was loaded with
+            float cutOffset[3] = {};
             uint8_t jumpSeq = 0;    // the host's jumps this game knows of
             uint8_t areaBefore = 0; // the interior this player was in when the host's cutscene took the screen
             Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
@@ -236,7 +240,7 @@ namespace gtasa::coopstory
             using State = sa_net::PlayerState;
             if (!h.known)
                 return true;
-            if (!(h.state.flags & State::InAir) || (H.flags & kInCutscene))
+            if (!(h.state.flags & State::InAir) || sceneOf(H))
                 g_hostStoodAt = Clock::now();
             return !(h.state.flags & State::InVehicle) && h.state.pose() == State::NoPose &&
                    (!(h.state.flags & State::InAir) || (std::fabs(h.state.vel[2]) < 4.0f && Clock::now() - g_hostStoodAt < std::chrono::seconds(1)));
@@ -325,8 +329,10 @@ namespace gtasa::coopstory
             if (H.cutOffset[0] != 0.0f || H.cutOffset[1] != 0.0f || H.cutOffset[2] != 0.0f)
                 script::call(kOpCutsceneOffset, {script::Arg::real(H.cutOffset[0]), script::Arg::real(H.cutOffset[1]), script::Arg::real(H.cutOffset[2])},
                              [](const script::Result &) {});
-            A.cut = Applied::kLoading, A.cutFor = H.cutSeq, A.cutAt = Clock::now(), A.poll = 0;
-            std::fprintf(stderr, "[coopstory] loading the host's cutscene %s (#%u)\n", name, H.cutSeq);
+            std::memcpy(A.cutOffset, H.cutOffset, sizeof A.cutOffset);
+            A.cutArea = H.cutArea;
+            A.cut = Applied::kLoading, A.cutFor = sceneOf(H), A.cutAt = Clock::now(), A.poll = 0;
+            std::fprintf(stderr, "[coopstory] loading the host's cutscene %s (#%u)\n", name, A.cutFor);
         }
         void cutClearLocked(const char *why)
         {
@@ -340,24 +346,30 @@ namespace gtasa::coopstory
             A.cut = Applied::kNone, A.cutFor = 0;
         }
         // every frame while this joiner follows a host cutscene
-        void cutStepLocked(bool hostInCut)
+        void cutStepLocked()
         {
+            const uint32_t scene = sceneOf(H);
+            const bool plays = (H.flags & kInCutscene) != 0;
             if (A.cut == Applied::kLoading)
             {
-                if (!hostInCut || H.cutSeq != A.cutFor)
+                if (scene != A.cutFor)
                     cutClearLocked("the host's ended before it loaded here"); // not left dark until the 20 s give-up
                 else if (g_cutLoaded.load())
                 {
-                    if (hostInCut && H.cutSeq == A.cutFor)
+                    if (plays) // else it is ready before the host's: it waits
                     {
+                        // the host's script may have named its place after the loading had begun
+                        if (H.cutArea != A.cutArea)
+                            script::call(kOpSelectInterior, {script::Arg::integer(H.cutArea)}, [](const script::Result &) {});
+                        if (std::memcmp(H.cutOffset, A.cutOffset, sizeof A.cutOffset) != 0)
+                            script::call(kOpCutsceneOffset, {script::Arg::real(H.cutOffset[0]), script::Arg::real(H.cutOffset[1]), script::Arg::real(H.cutOffset[2])},
+                                         [](const script::Result &) {});
                         script::call(kOpStartCutscene, {}, [](const script::Result &) {});
                         script::call(kOpFade, {script::Arg::integer(500), script::Arg::integer(1)}, [](const script::Result &) {});
                         A.cut = Applied::kPlaying;
                         g_cutsPlayed.fetch_add(1);
                         std::fprintf(stderr, "[coopstory] playing the host's cutscene (#%u)\n", A.cutFor);
                     }
-                    else
-                        cutClearLocked("loaded after the host's had ended");
                 }
                 else if (Clock::now() - A.cutAt > std::chrono::milliseconds(kCutLoadMs))
                     cutClearLocked("did not load in 20 s");
@@ -368,8 +380,8 @@ namespace gtasa::coopstory
                     });
                 return;
             }
-            if (A.cut == Applied::kPlaying && (!hostInCut || H.cutSeq != A.cutFor))
-                cutClearLocked(hostInCut ? "the host is on its next cutscene" : "the host's ended");
+            if (A.cut == Applied::kPlaying && scene != A.cutFor)
+                cutClearLocked(scene ? "the host is on its next cutscene" : "the host's ended");
         }
 
         // once per game frame (game thread)
@@ -391,8 +403,7 @@ namespace gtasa::coopstory
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
                     L.mission = -1, L.sawThread = false, L.quiet = 0, L.ended = (uint8_t)(L.ended + (L.shared ? 1 : 0)), g_dirty = true, L.shared = false;
                     hud::forgetMine(), props::forgetMine();
-                    if (L.inCut)
-                        L.inCut = false;
+                    L.inCut = L.cutLoads = L.cutHeld = false;
                 }
             }
             if (g_online && g_host)
@@ -525,15 +536,17 @@ namespace gtasa::coopstory
                     trainer::showToast("The host's mission is over", 4.0f);
                 A.passedShown = false;
             }
-            if ((H.flags & kInCutscene) && H.cutSeq != A.frozenCut)
+            // [sa fork] from the host's loading on: this game loads at the same time, so a slow one does not miss the end of the scene
+            const uint32_t scene = sceneOf(H);
+            const bool ownStory = L.mission >= 0 || L.inCut; // this game's own mission or cutscene: never a second one on top
+            if (scene && scene != A.frozenCut && ((H.flags & kInCutscene) || (g_playCuts && H.cutName[0] && !ownStory)))
             {
                 char name[9] = {};
                 std::memcpy(name, H.cutName, 8);
-                std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, H.cutSeq);
+                std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, scene);
                 if (!A.frozenCut)
                     control(false), A.areaBefore = myArea();
-                A.frozenCut = H.cutSeq, A.votes = 0xFF;
-                const bool ownStory = L.mission >= 0 || L.inCut; // this game's own mission or cutscene: never a second one on top
+                A.frozenCut = scene, A.votes = 0xFF;
                 if (ownStory)
                     std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
                 if (g_playCuts && name[0] && !ownStory)
@@ -542,6 +555,10 @@ namespace gtasa::coopstory
                         cutClearLocked("the host is on its next cutscene");
                     cutLoadLocked();
                 }
+            }
+            if ((H.flags & kInCutscene) && A.cutTold != H.cutSeq)
+            {
+                A.cutTold = H.cutSeq;
                 trainer::showToast("The host's cutscene is playing. Cross: vote to skip", 5.0f);
             }
             // the mission moved the host's CJ: bring this player along again, so the group stays together (live: the host was put 70 m on
@@ -551,7 +568,7 @@ namespace gtasa::coopstory
             if (H.jumpSeq != A.jumpSeq)
             {
                 A.jumpSeq = H.jumpSeq;
-                if ((H.flags & kOnMission) && !(H.flags & kInCutscene) && !A.frozenCut && H.area == 0)
+                if ((H.flags & kOnMission) && !scene && !A.frozenCut && H.area == 0)
                 {
                     std::fprintf(stderr, "[coopstory] the mission moved the host: beside the host\n");
                     besideHostLocked();
@@ -561,7 +578,7 @@ namespace gtasa::coopstory
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
             // after about 17-20 s)
             static const int kRegroupS[] = {8, 21, 27};
-            if ((H.flags & kOnMission) && !(H.flags & kInCutscene) && A.regroups < 3 && A.cutEndedAt != Clock::time_point{} &&
+            if ((H.flags & kOnMission) && !scene && A.regroups < 3 && A.cutEndedAt != Clock::time_point{} &&
                 Clock::now() - A.cutEndedAt > std::chrono::seconds(kRegroupS[A.regroups]))
             {
                 ++A.regroups;
@@ -581,8 +598,8 @@ namespace gtasa::coopstory
                 }
             }
             if (A.cut != Applied::kNone)
-                cutStepLocked((H.flags & kInCutscene) != 0);
-            if (!(H.flags & kInCutscene) && A.frozenCut)
+                cutStepLocked();
+            if (!scene && A.frozenCut)
             {
                 std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, beside the host\n");
                 control(true);
@@ -590,7 +607,7 @@ namespace gtasa::coopstory
                 besideHostLocked(true);
                 A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false;
             }
-            if (A.frozenCut && H.votes != A.votes)
+            if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)
             {
                 A.votes = H.votes;
                 if (H.votes > 0)
@@ -668,7 +685,7 @@ namespace gtasa::coopstory
             size_t len = 0;
             if (!intOperand(p, 20, idx, len))
                 return;
-            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true;
+            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true, L.cutLoads = L.cutHeld = false;
             L.shared = g_online && g_host && storyMission(idx);
             L.missionSeq += L.shared ? 1u : 0u;
             hud::forgetMine(), props::forgetMine();
@@ -678,6 +695,7 @@ namespace gtasa::coopstory
         case kOpLoadCutscene:
             cutsceneName(p, 20, L.cutName);
             L.cutOffset[0] = L.cutOffset[1] = L.cutOffset[2] = 0.0f;
+            L.cutLoads = L.mission >= 0 && L.shared && !L.inCut, L.cutHeld = false;
             break;
         case kOpCutsceneOffset:
         {
@@ -763,7 +781,7 @@ namespace gtasa::coopstory
             break;
         }
         case kOpStartCutscene:
-            L.inCut = true, ++L.cutSeq, g_dirty = true, L.cutArea = L.area;
+            L.inCut = true, ++L.cutSeq, g_dirty = true, L.cutArea = L.area, L.cutLoads = L.cutHeld = false;
             g_vote.begin(L.cutSeq);
             std::fprintf(stderr, "[coopstory] cutscene %s starts (#%u)%s\n", L.cutName[0] ? L.cutName : "?", L.cutSeq,
                          g_online && g_host && L.shared && playersLocked() > 1 ? ": skipping is a vote" : "");
@@ -771,7 +789,7 @@ namespace gtasa::coopstory
         case kOpClearCutscene:
             if (L.inCut)
                 std::fprintf(stderr, "[coopstory] cutscene %s ends (#%u)\n", L.cutName[0] ? L.cutName : "?", L.cutSeq);
-            L.inCut = false, g_dirty = true;
+            L.inCut = L.cutLoads = L.cutHeld = false, g_dirty = true;
             break;
         default:
             break;
@@ -868,6 +886,10 @@ namespace gtasa::coopstory
         {
             hud::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out);
             props::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out);
+            // the script holds the host's controls or has made the screen dark, as before nearly every scene: the friends can be held as well.
+            // While the host still walks about they are not; then they begin with its start
+            if (L.cutLoads && !L.cutHeld && (r16(addr::kPad0DisableControls) || (span(addr::kFadeValue, 1) && ram()[addr::kFadeValue])))
+                L.cutHeld = true, g_dirty = true;
             if (!due && !g_dirty)
                 return;
             StateMsg s{};
@@ -875,13 +897,13 @@ namespace gtasa::coopstory
             // only a mission started while hosting is the group's (not the host's own opening PROLOG1 still playing when a friend
             // joins: a joiner loading that copy on top of its own crashed in CWorld::Remove, seen live)
             const bool shared = L.mission >= 0 && L.shared;
-            s.flags = (uint8_t)((shared ? kOnMission : 0) | (shared && L.inCut ? kInCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));
+            s.flags = (uint8_t)((shared ? kOnMission : 0) | (shared && L.inCut ? kInCutscene : 0) | (shared && L.cutHeld && !L.inCut ? kLoadsCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));
             s.mission = shared ? L.mission : (int16_t)-1, s.missionSeq = L.missionSeq, s.cutSeq = L.cutSeq;
             s.votes = (uint8_t)g_vote.votes(), s.needed = (uint8_t)votesNeeded((int)players.size()), s.ended = L.ended;
             s.x = x, s.y = y, s.z = z;
             std::memcpy(s.cutName, L.cutName, 8);
             std::memcpy(s.cutOffset, L.cutOffset, sizeof s.cutOffset);
-            s.cutArea = L.cutArea;
+            s.cutArea = L.cutHeld ? L.area : L.cutArea;
             std::memcpy(s.missionText, L.missionText, 8);
             s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime;
             std::memcpy(s.textLabel, L.textLabel, 8);

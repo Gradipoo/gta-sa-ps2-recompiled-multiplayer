@@ -25,7 +25,7 @@ namespace gtasa::coopstory
     struct StateMsg // host -> joiners
     {
         uint8_t sub;        // kSubState
-        uint8_t flags;      // kOnMission | kInCutscene | kSkipping
+        uint8_t flags;      // kOnMission | kInCutscene | kSkipping | kLoadsCutscene
         int16_t mission;    // the mission table index (the operand of 0417), -1: none
         uint32_t missionSeq; // +1 for each mission the host starts
         uint32_t cutSeq;    // +1 for each cutscene the host starts
@@ -92,7 +92,9 @@ namespace gtasa::coopstory
     }
     constexpr int kSpecialModel0 = 289; // slot k (1..10) is model 289 + k
     constexpr uint8_t kSubState = 1, kSubVote = 2;
-    constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4;
+    constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4, kLoadsCutscene = 8; // [sa fork] kLoadsCutscene: the next one (cutSeq + 1), with its name, its start is still to come
+    // [sa fork] the number of the cutscene the host plays or loads, 0: none
+    inline uint32_t sceneOf(const StateMsg &s) { return (s.flags & kInCutscene) ? s.cutSeq : (s.flags & kLoadsCutscene) ? s.cutSeq + 1 : 0u; }
 
     // more than half of the players in the game (the host counts)
     inline int votesNeeded(int players) { return std::max(1, players) / 2 + 1; }
