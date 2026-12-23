@@ -7,11 +7,13 @@
 #include "game/sa_net_swing.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
+#include "util/clock.h"
 #include "util/strfmt.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 #include <utility>
 
 namespace gtasa::net::boom
@@ -57,6 +59,42 @@ namespace gtasa::net::boom
         std::vector<Late> g_late;
         std::vector<std::pair<float, float>> g_pictureBooms; // the same for the explosions: what they do after their first frame
         std::vector<std::pair<float, float>> g_pictureFires; // where; a real one never starts at exactly the same place
+        // [sa fork] the fires on the ground: this game's own by address, and what the others told of theirs. Theirs are lit by a Molotov's explosion
+        // that is neither seen nor heard, so they are pictures as any other fire of a thrown thing.
+        struct Burning
+        {
+            Fire at{};
+            double since = 0, seen = 0; // since: it has not moved
+        };
+        std::unordered_map<uint32_t, Burning> g_burning;
+        struct Flame
+        {
+            uint32_t id = 0;
+            int from = 0;
+            Fire at{};
+            double heard = 0, next = 0;
+            int tries = 0;
+            std::vector<std::pair<float, float>> fires; // as in g_pictureFires: what was lit for it
+        };
+        constexpr size_t kMostFlames = 24; // the game has room for 60 fires
+        std::vector<Flame> g_flames;
+        std::vector<std::pair<float, float>> g_putOut;
+        uint32_t g_lighting = 0, g_nextFlame = 1; // for which one an explosion is being made
+        double g_nextLight = 0, g_putOutAt = 0;
+        bool heldAlight(const std::pair<float, float> &fire)
+        {
+            return std::any_of(g_flames.begin(), g_flames.end(), [&](const Flame &w) { return std::find(w.fires.begin(), w.fires.end(), fire) != w.fires.end(); });
+        }
+        void noteFire(uint32_t fire)
+        {
+            Fire at;
+            readVec(fire + n::kFirePos, at.data());
+            const double now = sa_clock::nowMsF();
+            Burning &b = g_burning[fire];
+            if (now - b.seen > 500.0 || metresApart(at.data(), b.at.data()) > 0.05f)
+                b.since = now;
+            b.at = at, b.seen = now;
+        }
         PS2Runtime::RecompiledFunction g_add = nullptr, g_explode = nullptr, g_blast = nullptr, g_gas = nullptr, g_startFire = nullptr, g_fireFrame = nullptr, g_burnPeople = nullptr, g_burnCars = nullptr,
                                         g_burnThings = nullptr;
 
@@ -151,8 +189,8 @@ namespace gtasa::net::boom
                 if (g_pictureBooms.size() > 2 * n::kExplosionCount)
                     g_pictureBooms.erase(g_pictureBooms.begin());
                 SET_GPR_U32(ctx, 8, 0);
-                SET_GPR_U32(ctx, 9, 1);
-                SET_GPR_U32(ctx, 10, 0);
+                SET_GPR_U32(ctx, 9, g_lighting ? 0 : 1);
+                SET_GPR_U32(ctx, 10, g_lighting ? 1 : 0);
                 ctx->f[12] = -1.0f;
             }
             else if (from > n::kFnBlowSatchels && from < n::kFnProjectiles) // a thrown thing blows up: which one its caller keeps in a register
@@ -210,8 +248,12 @@ namespace gtasa::net::boom
                 readVec(getRegU32(ctx, 5), at);
                 SET_GPR_U32(ctx, 9, 0); // it does not spread
                 g_pictureFires.emplace_back(at[0], at[1]);
+                for (Flame &w : g_flames)
+                    if (w.id == g_lighting)
+                        w.fires.push_back(g_pictureFires.back());
                 if (g_pictureFires.size() > 120) // the game has room for 60 fires
-                    g_pictureFires.erase(g_pictureFires.begin());
+                    if (const auto old = std::find_if(g_pictureFires.begin(), g_pictureFires.end(), [](const auto &x) { return !heldAlight(x); }); old != g_pictureFires.end())
+                        g_pictureFires.erase(old);
             }
             g_startFire(rdram, ctx, runtime);
         }
@@ -223,12 +265,18 @@ namespace gtasa::net::boom
                 const std::pair<float, float> at{rdf(fire + n::kFirePos), rdf(fire + n::kFirePos + 4)};
                 if (const auto it = std::find(g_pictureFires.begin(), g_pictureFires.end(), at); it != g_pictureFires.end())
                 {
-                    if (rd32(a::kTimerMs) < rd32(fire + n::kFireUntil))
+                    const auto out = std::find(g_putOut.begin(), g_putOut.end(), at); // [sa fork] it is out where it was real
+                    if (out == g_putOut.end() ? heldAlight(at) || rd32(a::kTimerMs) < rd32(fire + n::kFireUntil) : false)
                         return leaveOut(ctx); // it burns, and burns nobody
+                    if (out != g_putOut.end())
+                        g_putOut.erase(out), sa_guest::wr32(fire + n::kFireUntil, 1);
                     g_pictureFires.erase(it);
                     wrf(fire + n::kFirePos + 8, -900.0f); // the game puts it out in this frame
+                    return g_fireFrame(rdram, ctx, runtime);
                 }
             }
+            if (ctx->pc == n::kFnFireFrame)
+                noteFire(getRegU32(ctx, 4));
             g_fireFrame(rdram, ctx, runtime);
         }
 
@@ -396,13 +444,21 @@ namespace gtasa::net::boom
             c.stuck = true, c.on = on, c.next = now + kAgainMs;
             announce(Say::Stuck, on);
         }
-        void showBoom(uint32_t kind, const float at[3])
+        void showBoom(uint32_t kind, const float at[3], uint32_t flame = 0) // flame: [sa fork] only its fire, for that one
         {
             const float place[3] = {at[0], at[1], at[2]};
-            trainer::postGuest([kind, x = place[0], y = place[1], z = place[2]](uint32_t scratch, uint32_t, int stage) {
+            trainer::postGuest([kind, flame, x = place[0], y = place[1], z = place[2]](uint32_t scratch, uint32_t, int stage) {
                 trainer::GuestStep s;
+                if (stage && flame)
+                {
+                    g_lighting = 0;
+                    for (uint32_t k = 0; k < n::kExplosionCount; ++k) // there are 16 at a time: this one has done all it is for
+                        if (const uint32_t e = n::kExplosions + k * n::kExplosionSize; sa_guest::rd8(e + n::kExpInUse) && rd32(e) == kind && !rd32(e + n::kExpOwner) && rdf(e + n::kExpPos) == x && rdf(e + n::kExpPos + 4) == y)
+                            sa_guest::wr8(e + n::kExpInUse, 0);
+                }
                 if (stage)
                     return s;
+                g_lighting = flame;
                 const float p[3] = {x, y, z};
                 g_picture = (scratch + 0x1Fu) & ~0xFu;
                 writeVec(g_picture, p);
@@ -410,6 +466,95 @@ namespace gtasa::net::boom
                 return s;
             });
         }
+    }
+
+    // [sa fork] ---- the fires on the ground ----
+    namespace
+    {
+        constexpr double kFiresAgainMs = 2000.0, kFiresForgetMs = 5000.0;
+        // nobody's flames: not a burning person's, who carries their own, nor a car's that burns before it blows up
+        bool onGround(uint32_t fire, const Fire &at)
+        {
+            bool is = true;
+            eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t) { is = is && !(rd32(ped + a::byfile::cleoext::kPedFire) == fire && rdf(ped + n::kPedHealth) > 0.0f); });
+            eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t) {
+                const float health = rdf(car + n::kVehHealth);
+                float pos[3];
+                if (is && health > 0.0f && health < 250.0f)
+                    entityPosition(car, pos), is = metresApart(pos, at.data()) > 4.0f;
+            });
+            return is;
+        }
+        void putOut(const Flame &w)
+        {
+            if (g_putOut.size() < 200)
+                g_putOut.insert(g_putOut.end(), w.fires.begin(), w.fires.end()), g_putOutAt = sa_clock::nowMsF();
+        }
+        void showFlames(const Thrower from[sa_net::kMaxPlayers], const float me[3], double now)
+        {
+            constexpr float kLightWithin = 120.0f, kSame = 1.5f;
+            constexpr double kLightEveryMs = 100.0, kStillMs = 1000.0;
+            if (now - g_putOutAt > 1000.0) // somebody had put it out here before
+                g_putOut.clear();
+            std::erase_if(g_flames, [&](const Flame &w) {
+                const bool over = !from[w.from].here || now - w.heard > kFiresForgetMs || metresApart(w.at.data(), me) > kHearWithin;
+                if (over)
+                    putOut(w);
+                return over;
+            });
+            for (Flame &w : g_flames)
+            {
+                if (now < g_nextLight && g_nextLight - now < 1000.0)
+                    return;
+                if (!w.fires.empty() || w.tries >= 3 || now < w.next || metresApart(w.at.data(), me) > kLightWithin)
+                    continue;
+                w.next = now + kStillMs;
+                if (std::any_of(g_pictureFires.begin(), g_pictureFires.end(), [&](const auto &x) { return std::hypot(x.first - w.at[0], x.second - w.at[1]) < kSame; }))
+                    continue; // the fire of an explosion that was shown burns there still
+                ++w.tries, g_nextLight = now + kLightEveryMs;
+                showBoom(1, w.at.data(), w.id); // 1: a Molotov's
+            }
+        }
+    }
+    std::vector<uint8_t> tellFires(const std::vector<Fire> &others, double now)
+    {
+        constexpr double kFastestMs = 300.0, kLiesMs = 150.0;
+        constexpr float kTellWithin = 200.0f;
+        static std::vector<uint8_t> last{0};
+        static double at = 0;
+        std::erase_if(g_burning, [now](const auto &x) { return now - x.second.seen > 300.0 || now < x.second.seen - 1000.0; });
+        if (now - at < kFastestMs && now >= at)
+            return {};
+        std::vector<std::pair<uint32_t, Fire>> all;
+        for (const auto &[fire, b] : g_burning)
+            if (now - b.since > kLiesMs && std::any_of(others.begin(), others.end(), [&b](const Fire &o) { return metresApart(o.data(), b.at.data()) < kTellWithin; }) && onGround(fire, b.at))
+                all.emplace_back(fire, b.at);
+        std::sort(all.begin(), all.end()); // the same ones in the same order: nothing new to say
+        std::vector<Fire> places;
+        for (const auto &x : all)
+            places.push_back(x.second);
+        std::vector<uint8_t> b = packFires(places);
+        if (b == last && (b.size() == 1 || now - at < kFiresAgainMs))
+            return {};
+        last = b, at = now;
+        return b;
+    }
+    void firesHeard(int from, const std::vector<uint8_t> &body, double now)
+    {
+        std::vector<Fire> all;
+        if (!unpackFires(body, all))
+            return;
+        for (const Fire &at : all)
+            if (const auto it = std::find_if(g_flames.begin(), g_flames.end(), [&](const Flame &w) { return w.from == from && metresApart(w.at.data(), at.data()) < 0.3f; }); it != g_flames.end())
+                it->heard = now;
+            else if (g_flames.size() < kMostFlames)
+                g_flames.push_back({g_nextFlame++, from, at, now, 0, 0, {}});
+        std::erase_if(g_flames, [&](const Flame &w) {
+            const bool over = w.from == from && w.heard != now;
+            if (over)
+                putOut(w);
+            return over;
+        });
     }
 
     void install(PS2Runtime &runtime)
@@ -505,6 +650,7 @@ namespace gtasa::net::boom
             else
                 lead(g_slots[k].thing, l.thing.at, l.thing.speed);
         }
+        showFlames(from, me, now); // [sa fork]
         // the end of a thing is remembered: what was said of it before may come after it
         std::erase_if(g_late, [&](const Late &l) { return now > l.until || ((l.say == Say::Stuck || l.say == Say::Path) && copyOf(l.from, l.thing.number) != n::kProjectileCount); });
         for (uint32_t k = 0; k < n::kProjectileCount; ++k)
@@ -518,11 +664,12 @@ namespace gtasa::net::boom
         for (uint32_t k = 0; k < n::kProjectileCount; ++k)
             if (isCopy(k))
                 return true;
-        return false;
+        return !g_flames.empty() || !g_putOut.empty(); // [sa fork]
     }
     void forgetThings()
     {
         std::fill(std::begin(g_slots), std::end(g_slots), Slot{});
+        g_burning.clear(), g_flames.clear(), g_putOut.clear(), g_lighting = 0;
         g_out.clear(), g_late.clear(), g_pictureFires.clear(), g_pictureBooms.clear();
         g_own = g_launch = g_picture = g_silent = 0, g_harmless = false;
     }

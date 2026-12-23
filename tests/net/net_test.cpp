@@ -1396,6 +1396,17 @@ static void thrownThings()
     const ModEvent thrown = packThing(Say::Thrown, t);
     check(validEvent([&] { ModEvent e = thrown; e.from = 1; return e; }()) && unpackThing(Say::Thrown, thrown, u) && u.number == t.number && u.what == kRocket && u.at[1] == t.at[1] && u.speed[1] == 60,
           "a rocket arrives as it left");
+    { // [sa fork]
+        std::vector<Fire> burn{{-2490.25f, 1668.5f, 13.0f}, {5000.0f, 0, 0}, {1, 2, -3.1f}}, got;
+        std::vector<uint8_t> b = packFires(burn);
+        bool ok = b.size() == 13 && unpackFires(b, got) && got.size() == 2 && std::fabs(got[0][0] + 2490.25f) < 0.06f && std::fabs(got[0][1] - 1668.5f) < 0.01f && std::fabs(got[1][2] + 3.1f) < 0.01f;
+        b.pop_back(), ok = ok && !unpackFires(b, got);
+        ok = ok && unpackFires(packFires({}), got) && got.empty() && !unpackFires({}, got) && !unpackFires({1}, got);
+        burn.assign(40, {1, 1, 1});
+        ok = ok && unpackFires(packFires(burn), got) && got.size() == kMostFires;
+        b.assign(1 + 6 * (kMostFires + 1), kMostFires + 1), ok = ok && !unpackFires(b, got);
+        check(ok, "the fires on the ground: places survive to a decimetre, none off the map, no more than there may be, nothing cut off");
+    }
     Thing on = t;
     on.what = static_cast<uint32_t>(Stuck::Crowd), on.which = 2u << 16 | 77, on.at[0] = 1, on.at[1] = -2, on.at[2] = 0.5f;
     on.turn[0] = on.turn[3] = 0, on.turn[1] = 0.6f, on.turn[2] = 0.8f;

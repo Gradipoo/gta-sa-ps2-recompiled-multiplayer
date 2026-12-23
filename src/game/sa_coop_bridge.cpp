@@ -8,6 +8,7 @@
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
+#include "game/sa_net_boom.h"
 #include "game/sa_net_carlook.h"
 #include "game/sa_net_marks.h"
 #include "game/sa_net_modnames.h"
@@ -49,7 +50,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -254,6 +255,7 @@ namespace gtasa::net::coop
             case kRiders: riders::heard(from, body); break;
             case kSwing: swing::heard(from, body, sa_clock::nowMsF()); break;
             case kMark: marks::heard(from, body); break;
+            case kFires: boom::firesHeard(from, body, sa_clock::nowMsF()); break;
             case kDensity: densityHeard(from, body); break;
             case kModNames: modnames::heard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
@@ -504,6 +506,13 @@ namespace gtasa::net::coop
                 put(kRiders, b, toAll, send);
         }
         put(kSwing, swing::tell(), toAll, send);
+        {
+            std::vector<sa_net::things::Fire> others;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own && seats[p].here && seats[p].area == g_lastOwn.area)
+                    others.push_back({seats[p].x, seats[p].y, seats[p].z});
+            put(kFires, boom::tellFires(others, sa_clock::nowMsF()), toAll, send);
+        }
         {
             std::vector<uint8_t> tell;
             const Seat &me = g_lastOwn, &him = seats[0];
