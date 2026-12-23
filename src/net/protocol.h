@@ -91,7 +91,7 @@ namespace sa_net
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
         // [sa fork] of who drives: Braking, and in the four highest bits how far the front wheels are turned (-7..7, left is above 0)
-        enum How : uint8_t { Lying = 1, OnFire = 2, Posed = 28, AllHow = 31 }; // knocked off the feet; burning; the three bits of a Pose
+        enum How : uint8_t { Lying = 1, OnFire = 2, Posed = 28, Upon = 32, AllHow = 63 }; // knocked off the feet; burning; the three bits of a Pose; Upon: see `on`
         enum Pose : uint8_t { NoPose, Swimming, Diving, Climbing, Skydiving, Parachute, Jetpack, LastPose = Jetpack }; // game/sa_net_pose.h
         uint8_t pose() const { return static_cast<uint8_t>((how & Posed) >> 2); }
         static constexpr int kSteerSteps = 7;
@@ -129,6 +129,24 @@ namespace sa_net
         uint8_t taken = 0;      // a driver's: bit n = the game's own people sit in passenger seat n + 1
         uint8_t follows = 0;    // [sa fork] whose streets this player shares, that player + 1; 0: their own game makes them (net/streets.h)
         uint8_t how = 0;        // [sa fork] see How
+        // [sa fork] Upon, on foot only: they stand on the vehicle of player `ride`, here from its middle (right, forward, up; metres), and `vel` is
+        // against it. It travels in place of model, extra and carHealth: 11, 11 and 10 bits of 2 cm
+        float on[3] = {};
+        static constexpr float kOnStep = 0.02f;
+        static constexpr int kOnMost[3] = {1023, 1023, 511};
+        static bool fits(const float v[3]) { return std::fabs(v[0]) < 20.4f && std::fabs(v[1]) < 20.4f && std::fabs(v[2]) < 10.2f; }
+        uint32_t packOn() const
+        {
+            uint32_t v = 0;
+            for (int k = 0, at = 0; k < 3; at += 11, ++k)
+                v |= static_cast<uint32_t>(std::lround(std::fmax(-1.0f * kOnMost[k], std::fmin(1.0f * kOnMost[k], on[k] / kOnStep))) + kOnMost[k]) << at;
+            return v;
+        }
+        void unpackOn(uint32_t v)
+        {
+            for (int k = 0, at = 0; k < 3; at += 11, ++k)
+                on[k] = static_cast<float>(static_cast<int>(v >> at & (k < 2 ? 0x7FFu : 0x3FFu)) - kOnMost[k]) * kOnStep;
+        }
         float aim[2] = {};      // where it points a weapon: radians, 0 = north, and up
         float quat[4] = {0, 0, 0, 1}; // x, y, z, w; length 1
     };
@@ -309,6 +327,8 @@ namespace sa_net
             return false;
         if (s.follows > kMaxPlayers || s.follows == s.id + 1 || s.how & ~PlayerState::AllHow || s.pose() > PlayerState::LastPose)
             return false;
+        if (s.how & PlayerState::Upon && (s.flags & PlayerState::InVehicle || s.ride >= kMaxPlayers || s.ride == s.id))
+            return false;
         if (!(s.flags & PlayerState::InVehicle))
             return true;
         if (s.seat && s.ride >= kMaxPlayers)
@@ -365,8 +385,10 @@ namespace sa_net
             for (float v : s.vel)
                 sa_util::putLeF32(o, v);
             sa_util::putLeF32(o, s.heading);
-            sa_util::putLe16(o, packModel(s.model, s.extra));
-            sa_util::putLe16(o, s.carHealth);
+            if (s.how & PlayerState::Upon)
+                sa_util::putLe32(o, s.packOn());
+            else
+                sa_util::putLe16(o, packModel(s.model, s.extra)), sa_util::putLe16(o, s.carHealth);
             o.push_back(s.colour[0]), o.push_back(s.colour[1]);
             o.push_back(s.ride), o.push_back(s.radio);
             putQuat(o, s.quat); // 16 bits each: 32767 = 1.0
@@ -384,7 +406,10 @@ namespace sa_net
             for (int i = 0; i < 3; ++i)
                 s.pos[i] = leF32(p + 16 + 4 * i), s.vel[i] = leF32(p + 28 + 4 * i);
             s.heading = leF32(p + 40);
-            s.model = unpackModel(sa_util::le16(p + 44), s.extra), s.carHealth = sa_util::le16(p + 46);
+            if (p[69] & PlayerState::Upon)
+                s.unpackOn(sa_util::le32(p + 44));
+            else
+                s.model = unpackModel(sa_util::le16(p + 44), s.extra), s.carHealth = sa_util::le16(p + 46);
             s.colour[0] = p[48], s.colour[1] = p[49], s.ride = p[50], s.radio = p[51];
             for (int i = 0; i < 2; ++i)
                 s.aim[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 60 + 2 * i))) / 10000.0f;

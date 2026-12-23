@@ -21,6 +21,7 @@
 #include "game/sa_storyhud.h"
 #include "game/sa_net_lying.h"
 #include "game/sa_net_pose.h"
+#include "game/sa_net_upon.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
 #include "game/sa_net_fight.h"
@@ -429,6 +430,13 @@ namespace gtasa::net
             readVec(of + n::kMoveSpeed, s.vel);
             for (float &v : s.vel)
                 v *= kSpeedUnit;
+            if (of == ped && !(s.flags & PlayerState::Dead))
+                upon::tell(ped, s, sa_clock::nowMsF(), [](uint32_t under) {
+                    for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                        if (const int32_t car = g_ghosts[p].body == Body::Car ? g_ghosts[p].car : g_left[p]; car && carOf(car) == under)
+                            return p;
+                    return -1;
+                });
             return true;
         }
 
@@ -1219,7 +1227,9 @@ namespace gtasa::net
             PlayerState to = *s;
             touch::Push push;
             bool told = false;
-            if (touch::guide(g.soft, ped, to, now, 0.0, true, push, told)) // run over here: the game's own fall first
+            if (const uint32_t under = s->how & PlayerState::Upon ? carOf(carOfPlayer(s->ride, own)) : 0) // [sa fork]
+                upon::place(under, *s, to.pos, to.vel);
+            else if (touch::guide(g.soft, ped, to, now, 0.0, true, push, told)) // run over here: the game's own fall first
                 return;
             turnPerson(ped, s->heading);
             placeEntity(ped, to.pos, to.vel), touch::wasPlaced(g.soft, ped);
@@ -1236,7 +1246,8 @@ namespace gtasa::net
                 return;
             if (const bool low = s->flags & PlayerState::Crouched; low != g.crouched)
                 g.crouched = low, run(kCrouch, {i(g.ped), i(low)});
-            animateGhost(p, g, *s, now);
+            std::copy(s->vel, s->vel + 3, to.vel); // against what it stands on
+            animateGhost(p, g, to, now);
             if (g.aims && !(s->flags & (PlayerState::Crouched | PlayerState::InAir)))
             {
                 float point[3];
@@ -1937,6 +1948,13 @@ namespace gtasa::net
                     updateBlip(p, s && !(s->flags & PlayerState::Through) ? s : nullptr, me); // who has finished a race is not there for the others
                     busy = busy || g_ghosts[p].busy || g_blips[p].busy;
                 }
+                for (int p = 0; p < sa_net::kMaxPlayers; ++p) // [sa fork] now that every vehicle is where it belongs
+                    if (const Ghost &g = g_ghosts[p]; seen[p] && others[p].how & PlayerState::Upon && g.body == Body::Foot && !g.busy && !g.dead)
+                        if (const uint32_t ped = pedOf(g.ped), under = carOf(carOfPlayer(others[p].ride, own)); ped && under)
+                        {
+                            float pos[3], vel[3];
+                            upon::place(under, others[p], pos, vel), placeEntity(ped, pos, vel);
+                        }
                 watchLeft(seen, now);
                 for (const sa_net::ModEvent &e : shown)
                 {

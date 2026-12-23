@@ -101,6 +101,15 @@ static void packets()
     check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.follows == 8 && r.state.how == PlayerState::OnFire && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
+    { // [sa fork] on foot on another player's vehicle: the place on it instead of the car's fields
+        PlayerState on = s;
+        on.flags = PlayerState::Aiming, on.how = PlayerState::Upon | PlayerState::Jetpack << 2, on.ride = 5, on.on[0] = -1.5f, on.on[1] = -9.25f, on.on[2] = 2.75f;
+        const std::vector<uint8_t> packet = encodeMessage(stateMessage(on));
+        Message got;
+        check(decodeMessage(packet.data(), packet.size(), got) == Decoded::Ok && got.state.pose() == PlayerState::Jetpack && got.state.ride == 5 && std::fabs(got.state.on[0] + 1.5f) < 0.011f && std::fabs(got.state.on[1] + 9.25f) < 0.011f && std::fabs(got.state.on[2] - 2.75f) < 0.011f, "a place on another player's vehicle arrives");
+        on.ride = on.id;
+        check(!validState(on), "nobody stands on their own by this");
+    }
     { // [sa fork] what a person of the streets holds, whom it aims at, what it fired; a car has its colours there
         Message m = stateMessage(driver());
         m.type = Type::Crowd, m.crowd.from = 1;
