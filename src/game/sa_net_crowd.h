@@ -46,6 +46,19 @@ namespace gtasa::net::crowd
     // One frame: takes what arrived, shows it; `send`: this game's cars and people when it is time for them. Returns the events to send.
     std::vector<sa_net::ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<sa_net::ModEvent> &events,
                                          std::vector<sa_net::CrowdOne> &send);
+    // [sa fork] who a copy can be made of (also in a player's car, sa_net_riders.h)
+    bool tellablePerson(int model);
+    bool showablePerson(int model, uint8_t from);
+    bool askForPerson(int model); // true: may be there, ask the game (kModelLoaded)
+    void doneWithPerson(int model);
+    int typeOfCopy(int type);
+    bool isForeignCar(int32_t handle); // it stands for another game's, or a player's
+    // [sa fork] player `p` got out of the car (the copy of it here) and somebody still sits in it: it stays, as the street's copy of that car as soon as
+    // the player's game tells of it. Nobody tells of it: this game's own.
+    void leaveBehind(int p, int32_t car, double now);
+    int32_t takeBack(int p, int model, const float pos[3], double now); // the player gets in again: that car, no longer the street's; 0: none
+    bool keeps(int32_t car); // it was left behind and is another game's still
+    void claim(int32_t car, double now); // this game's own from now on; its owner, if it has one, hears so
     void emptyStreets(bool on); // no traffic and nobody on foot here, ours or copies, until it is switched off (a race): what is there goes, nothing new comes
     bool emptied();
     uint8_t follows();    // [sa fork] PlayerState::follows of this player
