@@ -16,13 +16,14 @@ namespace gtasa::script
 {
     struct Arg
     {
-        enum Kind { Int, Float, Text, Out } kind = Int;
+        enum Kind { Int, Float, Text, Out, Global } kind = Int; // Global: a variable of the game's scripts, `i` its offset
         int32_t i = 0;
         float f = 0;
         std::string s; // Text: a label of at most 8 characters, or a text of 9 to 15 (written as the 16-byte kind)
         static Arg integer(int32_t v) { Arg a; a.kind = Int; a.i = v; return a; }
         static Arg real(float v) { Arg a; a.kind = Float; a.f = v; return a; }
         static Arg text(std::string v) { Arg a; a.kind = Text; a.s = std::move(v); return a; }
+        static Arg global(int32_t at) { Arg a; a.kind = Global; a.i = at; return a; }
         static Arg out() { Arg a; a.kind = Out; return a; } // an output operand (a local variable of the scratch script)
     };
 

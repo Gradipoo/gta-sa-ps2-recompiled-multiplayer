@@ -5,9 +5,11 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "game/sa_script.h"
+#include "game/sa_storyhud.h"
 #include "game/sa_trainer.h"
 
 #include "runtime/ps2_control.h"
+#include "util/clock.h"
 #include "util/env.h"
 
 #include <atomic>
@@ -286,6 +288,8 @@ namespace gtasa::coopstory
         void frame()
         {
             std::lock_guard<std::mutex> lock(g_mu);
+            if (!g_online || g_host)
+                hud::frame(false);
             if (!g_online && !A.frozenCut && L.mission < 0)
                 return;
             // this game's own mission: over once its thread is gone and ONMISSION is clear for a moment
@@ -298,6 +302,7 @@ namespace gtasa::coopstory
                 {
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
                     L.mission = -1, L.sawThread = false, L.quiet = 0, L.ended = (uint8_t)(L.ended + (L.shared ? 1 : 0)), g_dirty = true, L.shared = false;
+                    hud::forgetMine();
                     if (L.inCut)
                         L.inCut = false;
                 }
@@ -326,6 +331,7 @@ namespace gtasa::coopstory
             // a joiner: follow the host's story
             restLocked();
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
             if (!hostThere)
             {
                 if (A.cut != Applied::kNone)
@@ -504,7 +510,7 @@ namespace gtasa::coopstory
                           g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, L.passSeq, L.here, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
                           H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_passesShown.load(), H.area, H.passSeq, g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
                           g_votesIn);
-            return b;
+            return b + hud::report();
         }
     }
 
@@ -537,6 +543,11 @@ namespace gtasa::coopstory
         if (!span(ip, 24))
             return;
         const uint16_t op = r16(ip) & 0x7FFFu;
+        if (hud::watches(op))
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            hud::observe(ip, op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
+        }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
             op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
             op != kOpPrintNumberBig)
@@ -554,6 +565,7 @@ namespace gtasa::coopstory
             L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true;
             L.shared = g_online && g_host && storyMission(idx);
             L.missionSeq += L.shared ? 1u : 0u;
+            hud::forgetMine();
             std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (!g_host ? "joined: own story" : L.shared ? "host: shared" : "host: a side job, not shared") : "offline");
             break;
         }
@@ -745,6 +757,7 @@ namespace gtasa::coopstory
         const bool due = now - g_sentAt >= std::chrono::milliseconds(kEveryMs);
         if (host)
         {
+            hud::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out);
             if (!due && !g_dirty)
                 return;
             StateMsg s{};
@@ -804,6 +817,8 @@ namespace gtasa::coopstory
             }
             return;
         }
+        if (!g_host && from == 0 && body[0] == hud::kSubHud)
+            hud::heard(body, n);
         if (!g_host && from == 0 && body[0] == kSubState && readState(body, n, H)) // an older host's is shorter (no area, no pass)
             g_heard = true, g_heardAt = Clock::now();
     }
