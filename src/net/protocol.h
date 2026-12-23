@@ -91,7 +91,9 @@ namespace sa_net
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
         // [sa fork] of who drives: Braking, and in the four highest bits how far the front wheels are turned (-7..7, left is above 0)
-        enum How : uint8_t { Lying = 1, OnFire = 2, AllHow = 3 }; // knocked off the feet; burning
+        enum How : uint8_t { Lying = 1, OnFire = 2, Posed = 28, AllHow = 31 }; // knocked off the feet; burning; the three bits of a Pose
+        enum Pose : uint8_t { NoPose, Swimming, Diving, Climbing, Skydiving, Parachute, Jetpack, LastPose = Jetpack }; // game/sa_net_pose.h
+        uint8_t pose() const { return static_cast<uint8_t>((how & Posed) >> 2); }
         static constexpr int kSteerSteps = 7;
         static constexpr float kSteerStep = 0.1f; // radians
         void steer(float angle)
@@ -305,7 +307,7 @@ namespace sa_net
             return false;
         if (!inRange(s.aim[0], -3.2f, 3.2f) || !inRange(s.aim[1], -1.6f, 1.6f))
             return false;
-        if (s.follows > kMaxPlayers || s.follows == s.id + 1 || s.how & ~PlayerState::AllHow)
+        if (s.follows > kMaxPlayers || s.follows == s.id + 1 || s.how & ~PlayerState::AllHow || s.pose() > PlayerState::LastPose)
             return false;
         if (!(s.flags & PlayerState::InVehicle))
             return true;

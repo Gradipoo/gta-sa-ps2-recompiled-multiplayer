@@ -20,6 +20,7 @@
 #include "game/sa_net_swing.h"
 #include "game/sa_storyhud.h"
 #include "game/sa_net_lying.h"
+#include "game/sa_net_pose.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
 #include "game/sa_net_fight.h"
@@ -124,6 +125,7 @@ namespace gtasa::net
             bool lies = false, burns = false; // [sa fork] PlayerState::How
             int32_t flames = 0; // the effect, 0: none
             double burnAgain = 0, layAgain = 0;
+            pose::Shown posed; // [sa fork]
             bool thin = false; // nothing touches it: the own player stands inside it
             bool wreck = false; // its car has exploded
             bool through = true; // nothing between it and this player touches or hurts: one of them has finished a race, or they were in one another when that ended (or it was made)
@@ -418,6 +420,8 @@ namespace gtasa::net
                     s.flags |= PlayerState::InAir;
                 if (const uint32_t fall = taskOf(ped, a::kFallAndGetUpVtbl), part = fall ? rd32(fall + a::kTaskChild) : 0; sa_guest::inRam(part, 4) && rd32(part) == a::kFallVtbl)
                     s.how |= PlayerState::Lying, s.flags &= ~PlayerState::InAir;
+                if (const uint8_t is = s.health ? pose::own(ped) : 0)
+                    s.how = static_cast<uint8_t>((s.how & ~PlayerState::Lying) | is << 2), s.flags &= ~PlayerState::InAir;
                 if (rd32(ped + a::byfile::cleoext::kPedFire) && s.health)
                     s.how |= PlayerState::OnFire;
             }
@@ -525,6 +529,7 @@ namespace gtasa::net
                         removeGhost(o);
             }
             lying::g_peds[&g - g_ghosts] = 0;
+            pose::drop(g.posed);
             if (g.flames)
                 run(kKillFx, {i(g.flames)});
             if (pedOf(g.ped))
@@ -542,6 +547,7 @@ namespace gtasa::net
             g.skin = skin;
             // nothing here may hurt or move it: its health, its car and its ways are its own game's business
             run(kCharProofs, {i(ped), i(1), i(1), i(1), i(1), i(1)});
+            run(pose::kDrowns, {i(ped), i(0)}); // [sa fork] a player swims
             run(kBehaviour, {i(ped), i(kReactsToNothing)}); // else it runs on the spot, away from shots and fire
             run(kAccuracy, {i(ped), i(100)}); // its bullets end where the player's did
             // What a hit costs is measured on this copy (hurtGhost), so every skin has CJ's line of pedstats.dat: with its own one a bullet cost 2.5
@@ -611,7 +617,7 @@ namespace gtasa::net
             const auto play = [&g](const char *name, bool stay) {
                 run(kPlayAnim, {i(g.ped), Arg::text(name), Arg::text("PED"), f(8.0f), i(0), i(0), i(0), i(stay), i(-1)});
             };
-            lying::g_peds[&g - g_ghosts] = s.how & PlayerState::Lying ? pedOf(g.ped) : 0;
+            lying::g_peds[&g - g_ghosts] = s.how & (PlayerState::Lying | PlayerState::Posed) ? pedOf(g.ped) : 0;
             if (const bool lies = s.how & PlayerState::Lying; lies != g.lies)
             {
                 g.lies = lies;
@@ -650,6 +656,13 @@ namespace gtasa::net
         {
             if (layDown(g, s, now))
                 return;
+            const uint8_t was = g.posed.is;
+            const int32_t ped = g.ped;
+            const uint32_t world = g_world;
+            if (pose::show(g.posed, ped, s.pose(), s.vel, now, [p, ped, world]() -> pose::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].posed : nullptr; }))
+                return;
+            if (was)
+                g.gait.now = -1, g.gait.until = 0, g.inAir = false;
             if (const swing::Move m = g.aims ? swing::Move{} : swing::take(p, now); m.name) // [sa fork]
             {
                 run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
