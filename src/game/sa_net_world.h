@@ -41,6 +41,7 @@ namespace gtasa::net::world
         kBlipDisplay = 0x018B, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kAimAt = 0x0667, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
         kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E, kSiren = 0x0397,
         kAttack = 0x05E2, kFleePoint = 0x05DC, kWalkOn = 0x05DE, kDriveOn = 0x05D2, // [sa fork] TASK_KILL_CHAR_ON_FOOT; from a place: how far, how long; TASK_WANDER_STANDARD, TASK_CAR_DRIVE_WANDER
+        kPlayAnim = 0x0605, kFxOnChar = 0x0669, kPlayFx = 0x064C, kKillFx = 0x0650, // [sa fork]
     };
 
     // the address of a live person's / vehicle's data; 0 when the handle is gone

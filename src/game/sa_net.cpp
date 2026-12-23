@@ -118,6 +118,9 @@ namespace gtasa::net
             float facing = 9.0f; // the way its picture shows (9: not known)
             double turnAgain = 0;
             bool inAir = false, dead = false, crouched = false;
+            bool lies = false, burns = false; // [sa fork] PlayerState::How
+            int32_t flames = 0; // the effect, 0: none
+            double burnAgain = 0;
             bool thin = false; // nothing touches it: the own player stands inside it
             bool wreck = false; // its car has exploded
             bool through = true; // nothing between it and this player touches or hurts: one of them has finished a race, or they were in one another when that ended (or it was made)
@@ -405,8 +408,15 @@ namespace gtasa::net
                     if (rd32(car + n::kVehPassengers + 4 * k) == ped)
                         s.seat = static_cast<uint8_t>(k + 1);
             }
-            else if (!(flags & n::kPedOnGround))
-                s.flags |= PlayerState::InAir;
+            else
+            {
+                if (!(flags & n::kPedOnGround))
+                    s.flags |= PlayerState::InAir;
+                if (const uint32_t fall = taskOf(ped, a::kFallAndGetUpVtbl), part = fall ? rd32(fall + a::kTaskChild) : 0; sa_guest::inRam(part, 4) && rd32(part) == a::kFallVtbl)
+                    s.how |= PlayerState::Lying, s.flags &= ~PlayerState::InAir;
+                if (rd32(ped + a::byfile::cleoext::kPedFire) && s.health)
+                    s.how |= PlayerState::OnFire;
+            }
             entityPosition(of, s.pos);
             readVec(of + n::kMoveSpeed, s.vel);
             for (float &v : s.vel)
@@ -510,6 +520,8 @@ namespace gtasa::net
                     if (o.body == Body::Ride && o.car == g.car)
                         removeGhost(o);
             }
+            if (g.flames)
+                run(kKillFx, {i(g.flames)});
             if (pedOf(g.ped))
                 run(kDeleteChar, {i(g.ped)});
             if (g.body != Body::Ride && carOf(g.car))
@@ -586,8 +598,42 @@ namespace gtasa::net
         }
 
         // the walk, run, sprint, stand or jump that fits how the player moves: only for the looks, the position is written anyway
+        // [sa fork] the player's own game threw it off its feet: down, and up again when it gets up there
+        bool layDown(Ghost &g, const PlayerState &s, double now)
+        {
+            const auto play = [&g](const char *name, bool stay) {
+                run(kPlayAnim, {i(g.ped), Arg::text(name), Arg::text("PED"), f(8.0f), i(0), i(0), i(0), i(stay), i(-1)});
+            };
+            if (const bool lies = s.how & PlayerState::Lying; lies != g.lies)
+            {
+                g.lies = lies;
+                g.gait.now = -1, g.gait.until = now + 1100.0; // whatever comes after it is a new task
+                play(lies ? "KO_skid_front" : "getup", lies);
+            }
+            return g.lies;
+        }
+        // It burns: the flames alone, on the picture. A fire would spread and hurt here; what it does to the player is its own game's business
+        void burnGhost(int p, Ghost &g, bool burns, double now)
+        {
+            if (burns == g.burns || g.busy || now < g.burnAgain)
+                return;
+            g.burns = burns, g.burnAgain = now + 300.0;
+            if (!burns)
+            {
+                if (g.flames)
+                    run(kKillFx, {i(g.flames)});
+                g.flames = 0;
+                return;
+            }
+            makeStep(p, kFxOnChar, {Arg::text("fire"), i(g.ped), f(0.0f), f(0.0f), f(0.1f), i(1), Arg::out()}, [](Ghost &g2, const script::Result &r) {
+                g2.flames = r.out[0].asInt();
+                run(kPlayFx, {i(g2.flames)});
+            });
+        }
         void animateGhost(Ghost &g, const PlayerState &s, double now)
         {
+            if (layDown(g, s, now))
+                return;
             const bool air = s.flags & PlayerState::InAir;
             if (air && !g.inAir && s.vel[2] > 1.0f)
             {
@@ -1148,6 +1194,9 @@ namespace gtasa::net
                 g.facing = s->heading, g.turnAgain = now + 80.0;
                 run(kSetHeading, {i(g.ped), f(s->heading * 180.0f / sa_net::kPi)});
             }
+            burnGhost(p, g, s->how & PlayerState::OnFire, now);
+            if (g.busy)
+                return;
             if (const bool low = s->flags & PlayerState::Crouched; low != g.crouched)
                 g.crouched = low, run(kCrouch, {i(g.ped), i(low)});
             animateGhost(g, *s, now);
