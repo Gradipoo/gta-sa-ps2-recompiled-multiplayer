@@ -507,6 +507,13 @@ namespace sa_net
         return m_remotes[player].motion.sample(nowMs, out);
     }
 
+    double Session::stateAgeMs(int player) const
+    {
+        if (player < 0 || player >= kMaxPlayers || !(players() >> player & 1) || !(m_remotes[player].heard > 0))
+            return -1;
+        return std::max(0.0, m_now - m_remotes[player].heard);
+    }
+
     double Session::quietMs(int player) const
     {
         if (player < 0 || player >= kMaxPlayers)

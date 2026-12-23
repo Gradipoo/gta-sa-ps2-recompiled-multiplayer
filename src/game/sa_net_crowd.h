@@ -39,6 +39,7 @@ namespace gtasa::net::crowd
         size_t ghostCount;
         touch::Passing *passing;           // per player: their copy here
         const double *answerMs;            // per player
+        const double *stateAge;            // [sa fork] per player: how long ago their last State came, below 0: none
         bool enterPressed;                 // the "enter a car" button went down
         double now;
     };

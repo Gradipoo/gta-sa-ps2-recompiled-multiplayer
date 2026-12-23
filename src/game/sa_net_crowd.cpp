@@ -54,6 +54,7 @@ namespace gtasa::net::crowd
         {
             sa_net::Interpolator way;
             CrowdOne is; // the newest
+            uint8_t area = 0; // [sa fork] where this player was when it was last told of: the owner tells only of what is there
             double heard = 0, nextTry = 0, nextHurt = 0, deadAt = 0;
             uint32_t seq = 0;
             int32_t ped = 0, car = 0; // the person, or the one at the wheel
@@ -117,10 +118,17 @@ namespace gtasa::net::crowd
 
         // [sa fork] The leader opens the pause menu: its game tells of the same people a little longer, standing. Then the next one leads, and what
         // it shows of them becomes its own: the street does not empty (inherit). Back from the menu the real ones are told of again, and these go.
-        constexpr double kFrozenMs = 4000.0;
+        // The same when its player goes into a building, loads a save (their game says nothing then) or leaves.
+        constexpr double kFrozenMs = 4000.0, kSilentMs = 1500.0;
         constexpr float kInheritWithin = 110.0f;
         double g_pausedAt[sa_net::kMaxPlayers] = {}; // 0: does not pause
         bool longPaused(int p, double now) { return g_pausedAt[p] > 0 && now - g_pausedAt[p] > kFrozenMs; }
+        bool silent(const Around &at, int p) { return !at.seen[p] || at.stateAge[p] < 0 || at.stateAge[p] > kSilentMs; }
+        // the owner does not look after what is here any more
+        bool ownerGone(const Around &at, int p, uint8_t area)
+        {
+            return longPaused(p, at.now) || silent(at, p) || (at.me.area == area && at.others[p].area != area);
+        }
         std::vector<CrowdOne> g_lastSent;
         // by the number they had, owner << 16 | the owner's number: told of under it again, the one here goes. A car a player has driven since stays:
         // its first owner hears that it is taken.
@@ -153,7 +161,7 @@ namespace gtasa::net::crowd
                 {
                     const PlayerState &s = p == at.own ? at.me : at.others[p];
                     // a game that stands still makes nobody, nor does one in a race. [sa fork] For a moment it still tells of its people (stillCrowd)
-                    seats[p] = {true, (s.flags & PlayerState::Wanted) != 0, p != at.own && ((s.flags & PlayerState::NoStreets) != 0 || longPaused(p, at.now)), s.area, {s.pos[0], s.pos[1], s.pos[2]}};
+                    seats[p] = {true, (s.flags & PlayerState::Wanted) != 0, p != at.own && ((s.flags & PlayerState::NoStreets) != 0 || longPaused(p, at.now) || silent(at, p)), s.area, {s.pos[0], s.pos[1], s.pos[2]}};
                 }
             sa_net::streets::choose(seats, g_with);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
@@ -860,12 +868,12 @@ namespace gtasa::net::crowd
             g_gone[best->first] = at.now + 5000.0;
             g_copies.erase(best);
         }
-        // [sa fork] its owner stands in the pause menu and this game leads now: the copy is let go into this game's own streets. True: done
+        // [sa fork] its owner stands in the pause menu (or see ownerGone) and this game leads now: the copy is let go into this game's own streets. True: done
         bool inherit(uint32_t key, Copy &c, const Around &at)
         {
             const int from = static_cast<int>(key >> 16);
             const uint32_t ped = pedOf(c.ped), car = carOf(c.car);
-            if (from >= sa_net::kMaxPlayers || !longPaused(from, at.now) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || g_held.count(key) || !(ped || car) ||
+            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || g_held.count(key) || !(ped || car) ||
                 metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !(rdf(ped + n::kPedHealth) > 0.0f)))
                 return false;
             if (ped)
@@ -963,7 +971,7 @@ namespace gtasa::net::crowd
                 s.seq = ++c.seq, s.time = part.time;
                 std::copy(e.pos, e.pos + 3, s.pos), std::copy(e.vel, e.vel + 3, s.vel), std::copy(e.quat, e.quat + 4, s.quat);
                 c.way.push(s, at.now);
-                c.is = e, c.heard = at.now;
+                c.is = e, c.heard = at.now, c.area = at.me.area;
             }
         if (at.connected)
             takeOver(at, out);
@@ -988,7 +996,7 @@ namespace gtasa::net::crowd
                 it = g_copies.erase(it);
                 continue;
             }
-            if (!c.busy && (g_empty || !at.connected || at.now - c.heard > kForgetMs))
+            if (!c.busy && (g_empty || !at.connected || at.now - c.heard > (at.stateAge[(it->first >> 16) % sa_net::kMaxPlayers] > 300.0 ? kSilentMs + kForgetMs : kForgetMs))) // a silent owner: until somebody else has taken it over
             {
                 it = takeOut(c) ? g_copies.erase(it) : std::next(it);
                 continue;

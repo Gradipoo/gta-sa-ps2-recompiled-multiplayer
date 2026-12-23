@@ -1656,6 +1656,7 @@ namespace gtasa::net
             int own = -1;
             bool in = false;
             uint8_t players = 0;
+            double stateAge[sa_net::kMaxPlayers] = {}; // [sa fork]
             std::vector<sa_net::CrowdPart> parts;
             std::vector<sa_net::ModEvent> events, hits, shown, thrown, coopIn, coopOut; // coop: [sa fork] sa_coop_bridge.h
             {
@@ -1691,6 +1692,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     seen[p] = g_session->remote(p, now, others[p]);
+                    stateAge[p] = g_session->stateAgeMs(p);
                     g_answerMs[p] = g_session->answerMs(p), g_lateMs[p] = g_session->shownLateMs(p);
                     PlayerView &v = g_views[p];
                     v.here = in && (players >> p & 1), v.self = p == own;
@@ -1833,7 +1835,7 @@ namespace gtasa::net
                 touch::Passing passing[sa_net::kMaxPlayers];
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                     passing[p] = g_ghosts[p].passing;
-                crowd::Around around{own, in, me, seen, others, taken, sizeof taken / sizeof *taken, passing, g_answerMs, enter, now};
+                crowd::Around around{own, in, me, seen, others, taken, sizeof taken / sizeof *taken, passing, g_answerMs, stateAge, enter, now};
                 events = crowd::update(around, parts, events, mine);
                 g_modelsWanted.frame([](int model) { return tryRun(kModelDone, {i(model)}); });
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
