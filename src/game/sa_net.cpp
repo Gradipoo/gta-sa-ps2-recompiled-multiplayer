@@ -17,6 +17,7 @@
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
+#include "game/sa_net_swing.h"
 #include "game/sa_net_lying.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
@@ -641,10 +642,16 @@ namespace gtasa::net
                 run(kPlayFx, {i(g2.flames)});
             });
         }
-        void animateGhost(Ghost &g, const PlayerState &s, double now)
+        void animateGhost(int p, Ghost &g, const PlayerState &s, double now)
         {
             if (layDown(g, s, now))
                 return;
+            if (const swing::Move m = g.aims ? swing::Move{} : swing::take(p, now); m.name) // [sa fork]
+            {
+                run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
+                run(swing::kAnimsDone, {Arg::text(m.block)});
+                g.gait.now = -1, g.gait.until = now + 700.0;
+            }
             const bool air = s.flags & PlayerState::InAir;
             if (air && !g.inAir && s.vel[2] > 1.0f)
             {
@@ -1212,7 +1219,7 @@ namespace gtasa::net
                 return;
             if (const bool low = s->flags & PlayerState::Crouched; low != g.crouched)
                 g.crouched = low, run(kCrouch, {i(g.ped), i(low)});
-            animateGhost(g, *s, now);
+            animateGhost(p, g, *s, now);
             if (g.aims && !(s->flags & (PlayerState::Crouched | PlayerState::InAir)))
             {
                 float point[3];
