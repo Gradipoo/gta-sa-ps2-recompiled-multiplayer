@@ -2274,7 +2274,6 @@ On: who comes for the first time waits until you say yes on this page. Who has b
 One moment...	Un momento...
 Only this network	Solo esta red
 Please read this once.	Lee esto una vez.
-Press to kick or block. The four signs behind the name tell two players with the same name apart.	Pulsa para expulsar o bloquear. Los cuatro signos tras el nombre distinguen a dos jugadores con el mismo nombre.
 Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	Alguien de fuera de tu red ha preguntado y no ha recibido respuesta. Si es un amigo, elige Amigos con mi código.
 Somebody wants to join	Alguien quiere unirse
 That code is too short. A code for the internet has twelve letters.	Ese código es demasiado corto. Un código para internet tiene doce letras.
@@ -2327,7 +2326,6 @@ good connection	buena conexión
 slow connection	conexión lenta
 no answer	sin respuesta
 No answer	Sin respuesta
-Kick, block	Expulsar, bloquear
 Out now. Can come back after a minute.	Fuera ahora. Puede volver al cabo de un minuto.
 Out for good. You can undo it under Blocked players.	Fuera para siempre. Puedes deshacerlo en Jugadores bloqueados.
 Vote to kick	Votar para expulsar
@@ -2350,7 +2348,6 @@ You have voted	Has votado
 Yes, kick {0}	Sí, expulsar a {0}
 No, {0} stays	No, {0} se queda
 Who is kicked by a vote can come back after five minutes.	Quien sale por votación puede volver a los cinco minutos.
-Press to ask the others whether this player should leave. The host cannot be voted out.	Pulsa para preguntar a los demás si este jugador debe irse. No se puede expulsar al anfitrión.
 {0} seconds	{0} segundos
 A new code is made each hour.	Cada hora se crea un código nuevo.
 No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	No hay ninguna partida abierta con este código. Un código caduca en una hora: pídele el nuevo a tu amigo.
@@ -2497,3 +2494,18 @@ changes show later	se verá más tarde
 empty	vacío
 not found	no encontrado
 wearing	puesto
+Go to this player	Ir a este jugador
+Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Te pone en el camino más cercano a su lado. No durante una misión ni mientras esté en un edificio, en el aire o en el mar.
+Go there, kick, block	Ir allí, expulsar, bloquear
+Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Pulsa para ir allí, expulsar o bloquear. Los cuatro signos tras el nombre distinguen a dos jugadores con el mismo nombre.
+Go there, vote to kick	Ir allí, votar para expulsar
+Press to go there, or to ask the others whether this player should leave.	Pulsa para ir allí o para preguntar a los demás si este jugador debe irse.
+The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	El anfitrión. El radar y el mapa muestran a los demás. Junto al coche de un amigo, el botón de subir a los coches te lleva con él.
+Dead	Muerto
+Paused	En pausa
+{0} died	{0} ha muerto
+{0} was arrested	Han detenido a {0}
+You can't go to {0} right now	Ahora no puedes ir a {0}
+{0} is in a building	{0} está en un edificio
+{0} is right here	{0} está aquí mismo
+There is no way to {0}: in the air, at sea or too far off	No hay camino hasta {0}: en el aire, en el mar o demasiado lejos

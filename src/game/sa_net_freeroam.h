@@ -9,6 +9,10 @@
 // Nothing is shipped and no file is made: four bytes of the script are changed in memory. Control command: `freeroam`.
 #pragma once
 
+#include <cstdint>
+#include <functional>
+#include <string>
+
 class PS2Runtime;
 
 namespace gtasa::net::freeroam
@@ -20,4 +24,6 @@ namespace gtasa::net::freeroam
     // Game thread: the story has not begun in this world, so side jobs, minigames and save houses may stay open while connected: there is
     // no story mission to hold back (sa_net.cpp, lockMissions). Never true without freeroamChosen().
     bool noStory();
+    // [sa fork] puts this player (script handle) on the path next to `at`; `done` hears "", or why not: indoors, in the air or at sea there is none near
+    void placeBeside(int32_t ped, const float at[3], std::function<void(const std::string &why)> done);
 }

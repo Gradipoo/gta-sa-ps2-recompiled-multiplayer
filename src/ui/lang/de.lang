@@ -2274,7 +2274,6 @@ On: who comes for the first time waits until you say yes on this page. Who has b
 One moment...	Einen Moment...
 Only this network	Nur dieses Netzwerk
 Please read this once.	Bitte lies das einmal.
-Press to kick or block. The four signs behind the name tell two players with the same name apart.	Drücken, um hinauszuwerfen oder zu sperren. Die vier Zeichen hinter dem Namen unterscheiden zwei Spieler mit gleichem Namen.
 Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	Jemand außerhalb deines Netzwerks hat gefragt und keine Antwort bekommen. Ist es ein Freund, wähle Freunde mit meinem Code.
 Somebody wants to join	Jemand möchte beitreten
 That code is too short. A code for the internet has twelve letters.	Der Code ist zu kurz. Ein Code für das Internet hat zwölf Zeichen.
@@ -2327,7 +2326,6 @@ good connection	gute Verbindung
 slow connection	langsame Verbindung
 no answer	keine Antwort
 No answer	Keine Antwort
-Kick, block	Hinauswerfen, sperren
 Out now. Can come back after a minute.	Jetzt raus. Kann nach einer Minute zurückkommen.
 Out for good. You can undo it under Blocked players.	Für immer raus. Unter Gesperrte Spieler kannst du es aufheben.
 Vote to kick	Abstimmen: rauswerfen
@@ -2350,7 +2348,6 @@ You have voted	Du hast abgestimmt
 Yes, kick {0}	Ja, {0} rauswerfen
 No, {0} stays	Nein, {0} bleibt
 Who is kicked by a vote can come back after five minutes.	Wer durch eine Abstimmung rausfliegt, kann nach fünf Minuten zurückkommen.
-Press to ask the others whether this player should leave. The host cannot be voted out.	Drücken, um die anderen zu fragen, ob dieser Spieler gehen soll. Der Host kann nicht rausgewählt werden.
 {0} seconds	{0} Sekunden
 A new code is made each hour.	Jede Stunde gibt es einen neuen Code.
 No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	Mit diesem Code ist gerade kein Spiel offen. Ein Code gilt eine Stunde: Frag deinen Freund nach dem neuen.
@@ -2497,3 +2494,18 @@ changes show later	Änderungen zeigen sich später
 empty	leer
 not found	nicht gefunden
 wearing	an
+Go to this player	Zu diesem Spieler
+Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Setzt dich auf den nächsten Weg neben ihm. Nicht während einer Mission und nicht, solange er in einem Gebäude, in der Luft oder auf See ist.
+Go there, kick, block	Hingehen, hinauswerfen, sperren
+Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Drücken, um hinzugehen, hinauszuwerfen oder zu sperren. Die vier Zeichen hinter dem Namen unterscheiden zwei Spieler mit gleichem Namen.
+Go there, vote to kick	Hingehen, abstimmen: rauswerfen
+Press to go there, or to ask the others whether this player should leave.	Drücken, um hinzugehen oder die anderen zu fragen, ob dieser Spieler gehen soll.
+The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	Der Host. Das Radar und die Karte zeigen die anderen. Neben dem Auto eines Freundes nimmt dich die Einsteigen-Taste mit.
+Dead	Tot
+Paused	Pausiert
+{0} died	{0} ist gestorben
+{0} was arrested	{0} wurde verhaftet
+You can't go to {0} right now	Du kannst gerade nicht zu {0}
+{0} is in a building	{0} ist in einem Gebäude
+{0} is right here	{0} ist gleich hier
+There is no way to {0}: in the air, at sea or too far off	Kein Weg zu {0}: in der Luft, auf See oder zu weit weg

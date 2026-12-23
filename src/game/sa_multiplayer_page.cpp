@@ -314,9 +314,12 @@ namespace ui::mppage
                 r.push_back({Row::Action, TR_NOOP("Vote to kick"), "", TR_NOOP("Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes."),
                              [p, name = g_playerName] { net::startVote(p, name), g_view = View::Usual; }, {}});
             };
+            r.push_back({Row::Action, TR_NOOP("Go to this player"), "", TR_NOOP("Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea."),
+                         [p, name = g_playerName] { g_page.leaveToGame(), net::goToPlayer(p, name), g_view = View::Usual; }, {}}); // [sa fork]
             if (!host)
             {
-                voteRow();
+                if (p != 0) // the host cannot be voted out
+                    voteRow();
                 r.push_back({Row::Action, TR_NOOP("Back"), "", "", [] { g_view = View::Usual; }, {}});
                 return r;
             }
@@ -614,13 +617,19 @@ namespace ui::mppage
                 }
                 if (mine)
                 {
-                    lined({Row::Action, w.name + " " + sa_net::visitorTag(w.who), TR_NOOP("Kick, block"), TR_NOOP("Press to kick or block. The four signs behind the name tell two players with the same name apart."),
+                    lined({Row::Action, w.name + " " + sa_net::visitorTag(w.who), TR_NOOP("Go there, kick, block"), TR_NOOP("Press to go there, kick or block. The four signs behind the name tell two players with the same name apart."),
                            [p, who = w.who, name = w.name] { g_player = p, g_playerWho = who, g_playerName = name, g_view = View::Player; }, {}});
                     continue;
                 }
                 if (p != 0 && s.phase == sa_net::Phase::Joined) // the host cannot be voted out
                 {
-                    lined({Row::Action, w.name, TR_NOOP("Vote to kick"), TR_NOOP("Press to ask the others whether this player should leave. The host cannot be voted out."),
+                    lined({Row::Action, w.name, TR_NOOP("Go there, vote to kick"), TR_NOOP("Press to go there, or to ask the others whether this player should leave."),
+                           [p, name = w.name] { g_player = p, g_playerWho = 0, g_playerName = name, g_view = View::Player; }, {}});
+                    continue;
+                }
+                if (s.phase == sa_net::Phase::Joined) // [sa fork] the host
+                {
+                    lined({Row::Action, w.name, TR_NOOP("Go there"), TR_NOOP("The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along."),
                            [p, name = w.name] { g_player = p, g_playerWho = 0, g_playerName = name, g_view = View::Player; }, {}});
                     continue;
                 }

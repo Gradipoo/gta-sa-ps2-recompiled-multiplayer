@@ -126,7 +126,7 @@ namespace gtasa::net::freeroam
         void goToHost(double now)
         {
             constexpr double kTryMs = 30000.0;
-            constexpr float kNear = 60.0f, kPathAway = 60.0f;
+            constexpr float kNear = 60.0f;
             if (!connected() || ownId() <= 0 || now < g_toHostAgain)
                 return;
             if (!g_toHostUntil)
@@ -157,18 +157,9 @@ namespace gtasa::net::freeroam
                 return;
             }
             g_toHostAgain = now + 5000.0;
-            const float x = h[0], y = h[1], z = h[2];
-            const int32_t ped = me.ped;
-            run(0x04E4, {f(x), f(y)});       // REQUEST_COLLISION
-            run(0x03CB, {f(x), f(y), f(z)}); // LOAD_SCENE
-            script::call(0x02C0, {f(x + 3.0f), f(y + 3.0f), f(z), Arg::out(), Arg::out(), Arg::out()}, [=](const script::Result &r) { // GET_CLOSEST_CHAR_NODE
-                if (!r.ok)
-                    return freeroamLog("no path to the host: " + r.error);
-                const float to[3] = {r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()};
-                if (std::hypot(to[0] - x, to[1] - y) > kPathAway || std::fabs(to[2] - z) > 25.0f)
-                    return freeroamLog(fmt<128>("the next path is %.0f m from the host", std::hypot(to[0] - x, to[1] - y)));
-                run(a::freeroam::kOpSetCharCoordinates, {i(ped), f(to[0]), f(to[1]), f(to[2])});
-                run(0x0373, {});
+            placeBeside(me.ped, h, [](const std::string &why) {
+                if (!why.empty())
+                    return freeroamLog(why);
                 g_toHost = false, g_went = "yes";
                 freeroamLog("the guest goes to the host");
             });
@@ -196,6 +187,24 @@ namespace gtasa::net::freeroam
             if (g_toHost)
                 goToHost(now);
         }
+    }
+
+    void placeBeside(int32_t ped, const float at[3], std::function<void(const std::string &)> done)
+    {
+        constexpr float kPathAway = 60.0f;
+        const float x = at[0], y = at[1], z = at[2];
+        run(0x04E4, {f(x), f(y)});       // REQUEST_COLLISION
+        run(0x03CB, {f(x), f(y), f(z)}); // LOAD_SCENE
+        script::call(0x02C0, {f(x + 3.0f), f(y + 3.0f), f(z), Arg::out(), Arg::out(), Arg::out()}, [=](const script::Result &r) { // GET_CLOSEST_CHAR_NODE
+            if (!r.ok)
+                return done("no path there: " + r.error);
+            const float to[3] = {r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()};
+            if (std::hypot(to[0] - x, to[1] - y) > kPathAway || std::fabs(to[2] - z) > 25.0f)
+                return done(fmt<128>("the next path is %.0f m away", std::hypot(to[0] - x, to[1] - y)));
+            run(a::freeroam::kOpSetCharCoordinates, {i(ped), f(to[0]), f(to[1]), f(to[2])});
+            run(0x0373, {});
+            done("");
+        });
     }
 
     bool freeroamChosen()
