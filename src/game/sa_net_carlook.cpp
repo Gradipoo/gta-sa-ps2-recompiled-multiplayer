@@ -48,6 +48,7 @@ namespace gtasa::net::carlook
         std::unordered_map<uint32_t, uint8_t> g_shotTyres; // copies: the tyres this player's game has told of, a bit each
         std::vector<Body> g_answers;
         double g_next = 0, g_now = 0;
+        int g_own = -1; // this player
 
         Look lookOf(uint32_t car, bool withDamage)
         {
@@ -236,7 +237,7 @@ namespace gtasa::net::carlook
 
     void frame(int own, const Theirs (&theirs)[sa_net::kMaxPlayers], double now, std::vector<Body> &out)
     {
-        g_now = now;
+        g_now = now, g_own = own;
         out.insert(out.end(), g_answers.begin(), g_answers.end()), g_answers.clear();
         if (own < 0 || (now < g_next && g_next - now < 1000.0))
             return;
@@ -295,7 +296,8 @@ namespace gtasa::net::carlook
             return;
         if (b[0] == kTyre && b.size() == 6 && b[5] < 4)
         {
-            const uint32_t car = crowd::ownCar(get32(&b[1]));
+            const uint32_t which = get32(&b[1]); // everybody hears of it, and every game counts its cars from the same number
+            const uint32_t car = static_cast<int>(which >> 16) == g_own ? crowd::ownCar(which) : 0;
             if (car && hasDamage(car) && !sa_guest::rd8(car + kDmgWheels + b[5]))
                 if (const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car))
                     run(0x04FE, {i(h), i(b[5])});
