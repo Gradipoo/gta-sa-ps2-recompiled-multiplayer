@@ -1009,7 +1009,7 @@ namespace sa_net
                     m_remotes[i] = {};
             m_present = m.players;
             std::memcpy(m_names, m.names, sizeof m_names);
-            m_clock = m.clock, m_rules = m.rules;
+            m_clock = m.clock, m_clockAt = now, m_rules = m.rules;
             std::memcpy(m_ways, m.way, sizeof m_ways);
             answerPing(0, m, now);
         }

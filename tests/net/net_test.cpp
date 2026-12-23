@@ -974,6 +974,47 @@ static void fullLine()
     check(good > 58 && full < 40 && again > 58 && longer > 58 && off < 1.5, "half the States while the line is full, all of them after it");
 }
 
+// [sa fork] a guest's clock against the host's: put right once, then both run on, the guest's a little faster
+static void hostsClock()
+{
+    std::printf("the host's clock\n");
+    std::string why;
+    World w;
+    Session &h = w.add();
+    h.host({0x7F000001u, 0}, 2, "", why);
+    w.host = {0x7F000001u, h.port()};
+    Session &a = w.add();
+    a.join(w.host, "", why);
+    h.setTestLink(120, 30, 3), a.setTestLink(120, 30, 3);
+    const double from = w.now;
+    const auto hosts = [&] { return 23 * 60 + 30.3 + (w.now - from) / 1000.0; }; // over midnight
+    double ahead = 0; // the guest's game against the host's, minutes
+    int set = 0;
+    double worst = 0, saidAt = -1e9, lookedAt = -1e9;
+    ahead = 300;
+    while (w.now < from + 180000)
+    {
+        if (w.now >= saidAt + 500)
+        {
+            const int m = static_cast<int>(hosts()) % 1440;
+            saidAt = w.now, h.setClock({1, static_cast<uint8_t>(m / 60), static_cast<uint8_t>(m % 60), 0, 0});
+        }
+        if (w.now >= lookedAt + 510 && a.clock().set)
+        {
+            lookedAt = w.now;
+            if (const int goal = Session::clockGoal(a.clock(), a.clockAgeMs(), static_cast<int>(hosts() + ahead) % 1440); goal >= 0)
+                ++set, ahead = std::remainder(goal - hosts(), 1440.0);
+        }
+        if (w.now > from + 5000)
+            worst = std::max(worst, std::fabs(ahead));
+        w.run(1000.0 / 60.0, true);
+        ahead += 0.01 / 60; // its game runs a hundredth faster
+    }
+    std::printf("       three minutes at 120-150 ms each way: put right %d times, %.1f minutes off at most\n", set, worst);
+    check(set >= 1 && set <= 3 && worst < 4, "a guest's clock is put right now and then and not back and forth");
+    check(Session::clockGoal({1, 0, 1, 0, 0}, 0, 1439) == -1 && Session::clockGoal({1, 0, 1, 0, 0}, 0, 1436) == 1 && Session::clockGoal({1, 12, 0, 0, 0}, 4000, 720) == 724, "also over midnight, and an old word counts from when it was said");
+}
+
 // what the host passes on to a guest who is far away
 static void farAway()
 {
@@ -1719,6 +1760,7 @@ int main(int argc, char **argv)
     eight();
     overTheInternet();
     fullLine();
+    hostsClock();
     farAway();
     lostHost();
     reachRules();

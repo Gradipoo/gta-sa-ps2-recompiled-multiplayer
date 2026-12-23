@@ -1606,6 +1606,7 @@ namespace gtasa::net
                 return;
             }
             next = now + 500.0;
+            double age = 0; // [sa fork] of what the host said
             c = {};
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
@@ -1621,14 +1622,13 @@ namespace gtasa::net
                     c.nextWeather = static_cast<uint8_t>(std::clamp(forced >= 0 ? forced : sa_guest::rd16s(a::kNewWeather), 0, int{sa_net::kLastWeather}));
                     return g_session->setClock(c);
                 }
-                c = g_session->clock();
+                c = g_session->clock(), age = g_session->clockAgeMs();
             }
             if (!c.set)
                 return;
-            const int here = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes), there = c.hour * 60 + c.minute;
-            const int apart = std::abs(here - there);
-            if (std::min(apart, 1440 - apart) > 1)
-                run(kSetTime, {i(c.hour), i(c.minute)});
+            const int here = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes);
+            if (const int goal = sa_net::Session::clockGoal(c, age, here); goal >= 0)
+                run(kSetTime, {i(goal / 60), i(goal % 60)});
             sa_guest::wr16(a::kOldWeather, c.weather);
             sa_guest::wr16(a::kNewWeather, c.nextWeather);
         }

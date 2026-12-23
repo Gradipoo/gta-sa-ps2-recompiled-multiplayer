@@ -10,7 +10,9 @@
 #include "net/udp.h"
 #include "net/vote.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <optional>
@@ -95,6 +97,16 @@ namespace sa_net
         // the host's time of day and weather: set by the host, read by the guests (set == 0: not known)
         void setClock(const Clock &c) { m_clock = c; }
         const Clock &clock() const { return m_clock; }
+        // [sa fork] a guest: how long ago the host said it. It is told once a second, and a second is a minute of the game
+        double clockAgeMs() const { return m_phase == Phase::Joined ? std::max(0.0, m_now - m_clockAt + std::max(0.0, m_links[0].wayMs) / 2) : 0.0; }
+        // [sa fork] the minute of the day a guest's clock has to be put on, -1: it is right enough. `here`: what it shows
+        static int clockGoal(const Clock &c, double ageMs, int here)
+        {
+            constexpr int kDay = 24 * 60, kApart = 2;
+            const int there = (c.hour * 60 + c.minute + static_cast<int>((std::min(ageMs, 10000.0) + 750.0) / 1000.0)) % kDay; // 750: the host's game says it twice a second, in whole minutes
+            const int apart = std::abs(here - there);
+            return std::min(apart, kDay - apart) > kApart ? there : -1;
+        }
         void setRules(uint8_t r) { m_rules = r; } // the host's: Rules
         uint8_t rules() const { return m_rules; }
 
@@ -301,6 +313,7 @@ namespace sa_net
         bool m_haveKey = false;
         Line m_line; // guest: to the host
         Clock m_clock;
+        double m_clockAt = 0; // [sa fork] when it came
         uint8_t m_rules = 0;
         std::deque<CrowdPart> m_crowd;
         uint8_t m_ways[kMaxPlayers] = {}; // [sa fork] a guest: the host's way to each player (Message::way)
