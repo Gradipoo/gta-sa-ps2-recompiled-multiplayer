@@ -22,7 +22,7 @@ namespace gtasa::coopstory::props
         constexpr uint32_t kPickupBit = 0x8000u;
         constexpr uint32_t kObjectKind = 0x138u;      // sa_addr.h: 2 a script's
         constexpr uint8_t kEntVisible = 0x80u;        // sa_net_watch.cpp
-        constexpr double kAgainMs = 3000.0, kMovesMs = 200.0;
+        constexpr double kAgainMs = 3000.0, kMovesMs = 200.0, kFailedMs = 5000.0;
         constexpr float kShownWithin = 250.0f, kGoneBeyond = 300.0f;
 
         uint32_t objectOf(int32_t h) { return entityOf(a::kObjPoolPtr, a::kObjectElementSize, h); }
@@ -224,10 +224,15 @@ namespace gtasa::coopstory::props
                 at->second.busy = script::call(kMakeObjectExact, {i(p.model), f(p.pos[0]), f(p.pos[1]), f(p.pos[2]), Arg::out()}, [p, round](const script::Result &made) {
                     modelUsed(p.model);
                     const auto it = g_shown.find(p.which);
-                    if (!made.ok)
+                    const bool ours = round == g_round && it != g_shown.end();
+                    const int32_t obj = made.ok ? made.out[0].asInt() : 0;
+                    if (!made.ok || obj <= 0) // no room for it: again in a while
+                    {
+                        if (ours)
+                            it->second.busy = false, it->second.next = sa_clock::nowMsF() + kFailedMs;
                         return;
-                    const int32_t obj = made.out[0].asInt();
-                    if (round != g_round || it == g_shown.end())
+                    }
+                    if (!ours)
                         return run(kDeleteObject, {i(obj)});
                     it->second.busy = false, it->second.handle = obj, it->second.next = 0;
                     std::copy(std::begin(p.pos), std::end(p.pos), it->second.at);
@@ -303,7 +308,7 @@ namespace gtasa::coopstory::props
             return;
         int room = 2;
         for (const auto &[which, p] : g_theirs)
-            if (const auto it = g_shown.find(which); p.area == area && metresApart(p.pos, at) < kShownWithin && (it == g_shown.end() || (!it->second.busy && !it->second.handle)) && room-- > 0)
+            if (const auto it = g_shown.find(which); p.area == area && metresApart(p.pos, at) < kShownWithin && (it == g_shown.end() || (!it->second.busy && !it->second.handle && now >= it->second.next)) && room-- > 0)
                 make(p, now);
     }
     void beforeSave()
