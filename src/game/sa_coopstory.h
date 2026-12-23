@@ -39,6 +39,7 @@ namespace gtasa::coopstory
     // the same slot. Any thread.
     bool shareSpecials();
     bool specialReady(int model);
+    bool followsMission(); // [sa fork] a joiner in the host's mission. Any thread
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     using Packet = std::vector<uint8_t>;

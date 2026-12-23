@@ -133,6 +133,7 @@ namespace gtasa::coopstory
             bool atValid = false;
         } L;
         std::atomic<bool> g_shareSpecials{false};  // the host: on a shared mission
+        std::atomic<bool> g_followsA{false};       // [sa fork] a joiner: the host is on one and this game follows it
         std::atomic<uint16_t> g_specialReady{0};   // a joiner: bit k-1: slot k holds the host's character
         SkipVote g_vote; // the host's
         bool g_dirty = false;
@@ -433,6 +434,7 @@ namespace gtasa::coopstory
             // a joiner: follow the host's story
             restLocked();
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            g_followsA.store(hostThere && (H.flags & kOnMission) && L.mission < 0, std::memory_order_relaxed);
             hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
             if (!hostThere)
             {
@@ -873,6 +875,7 @@ namespace gtasa::coopstory
 
     bool holdOwnStory() { return g_joinedA.load(std::memory_order_relaxed); }
     bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
+    bool followsMission() { return g_followsA.load(std::memory_order_relaxed) && g_joinedA.load(std::memory_order_relaxed); }
     bool specialReady(int model)
     {
         const int k = model - kSpecialModel0;

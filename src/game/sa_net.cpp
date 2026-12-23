@@ -18,6 +18,7 @@
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_storyhud.h"
 #include "game/sa_storyprops.h"
 #include "game/sa_net_lying.h"
@@ -72,6 +73,7 @@
 #include <ctime>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -470,6 +472,7 @@ namespace gtasa::net
                     taken = static_cast<uint8_t>(taken | 1u << (s.seat - 1)), ++count;
             return taken;
         }
+        // [sa fork] In the host's mission the seat beside the driver is left to the mission's people as long as another one is free.
         // the free seat of player `driver`'s car to sit down in (0..7), -1: full. The copies can be a moment behind what the others say: both must agree.
         int freeSeat(int driver, int wanted = -1)
         {
@@ -480,7 +483,9 @@ namespace gtasa::net
             if (count >= seats)
                 return -1;
             for (int k = seats - 1; k >= 0; --k)
-                if (!rd32(car + n::kVehPassengers + 4u * static_cast<uint32_t>(k)))
+                if (k == 0 && wanted != 0 && empty > 0 && !(taken >> empty & 1) && coopstory::followsMission())
+                    break;
+                else if (!rd32(car + n::kVehPassengers + 4u * static_cast<uint32_t>(k)))
                     if (empty < 0 || k == wanted || (empty != wanted && !(taken >> k & 1)))
                         empty = k;
             return empty;
@@ -1158,6 +1163,31 @@ namespace gtasa::net
             return car && placeIn(car, seat) >= 0 && rd32(car + n::kVehPassengers + 4u * static_cast<uint32_t>(seat - 1)) != ped;
         }
 
+        // [sa fork] A mission's person is on the way into a car of this game: the pictures of the players who ride in it make room, or one of them sits
+        // where the script wants that person. They come back a moment later, into what seat is left; there is none: their own game puts them out (leaveOverfull)
+        std::map<uint32_t, double> g_boarded; // by the car's address, until when
+        void watchBoarding(double now)
+        {
+            std::erase_if(g_boarded, [now](const auto &b) { return now > b.second || b.second - now > 5000.0; });
+            if (!coopstory::shareSpecials())
+                return;
+            eachOf(a::kPedPoolPtr, n::kPedPoolStride, [now](uint32_t ped, int32_t) {
+                if (sa_guest::rd8(ped + a::kPedMadeBy) != 2 || vehicleOf(ped) || !(rdf(ped + n::kPedHealth) > 0.0f))
+                    return;
+                const uint32_t intel = rd32(ped + a::kPedIntelligence);
+                for (uint32_t k = 0; intel && k < n::kIntelTaskCount; ++k)
+                {
+                    uint32_t task = rd32(intel + n::kIntelTasks + 4 * k);
+                    for (int deep = 0; deep < 6 && sa_guest::inRam(task, 0x44u); ++deep) // it may be a part of another one (who follows somebody, a sequence)
+                    {
+                        if (rd32(task) == n::kEnterAsPassengerVtbl)
+                            return void(g_boarded[rd32(task + n::kEnterVehicle)] = now + 1500.0);
+                        task = rd32(task + a::kTaskChild);
+                    }
+                }
+            });
+        }
+
         // one remote player, one frame; `s` null: not here
         void update(int p, const PlayerState *s, const PlayerState &me, int own, double now)
         {
@@ -1167,7 +1197,7 @@ namespace gtasa::net
             const float away = s ? std::hypot(s->pos[0] - me.pos[0], s->pos[1] - me.pos[1], s->pos[2] - me.pos[2]) : 0.0f;
             const bool rides = s && s->flags & PlayerState::InVehicle && s->rides();
             const int32_t rideIn = rides ? carOfPlayer(s->ride, own) : 0;
-            const Body want = !s || s->flags & PlayerState::Through || s->area != me.area || away > (g.body == Body::None ? kShowWithin : kHideBeyond) || (rides && !rideIn) ? Body::None
+            const Body want = !s || s->flags & PlayerState::Through || s->area != me.area || away > (g.body == Body::None ? kShowWithin : kHideBeyond) || (rides && (!rideIn || g_boarded.count(carOf(rideIn)))) ? Body::None
                               : rides                                                                                                    ? Body::Ride
                               : s->flags & PlayerState::InVehicle                                                                        ? Body::Car
                                                                                                                                          : Body::Foot;
@@ -1649,7 +1679,7 @@ namespace gtasa::net
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
             std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone();
-            std::fill(std::begin(g_seating), std::end(g_seating), Seating{});
+            std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
             crowd::worldGone(), boom::forgetThings();
         }
@@ -2056,6 +2086,7 @@ namespace gtasa::net
                     enter = rideButton(now), takeSeat(now), letBe(now), leaveOverfull(now), leanOut(now);
                 const int driver = g_rideCar && in && me.seat ? driverOf(g_rideCar) : -1;
                 radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now);
+                watchBoarding(now); // [sa fork]
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState *s = seen[p] ? &others[p] : nullptr;
