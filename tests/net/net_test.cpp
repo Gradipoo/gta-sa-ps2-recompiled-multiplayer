@@ -1459,6 +1459,17 @@ static void whoseStreets()
     check(overtaken(1000, 1066) && overtaken(1066, 1066) && !overtaken(1132, 1066), "news of the streets that were overtaken on the way are old");
     check(!overtaken(20, 0xFFFFFFF0u) && overtaken(0xFFFFFFF0u, 20), "also when the clock runs over");
     check(!overtaken(100, 90000), "a clock set anew is not");
+    streets::Unsaid u;
+    u.hurt(25, 1000, 800), u.hurt(25, 1100, 800);
+    check(u.left(100, 1200) == 50, "two hits on a copy count at once");
+    u.told(100, 75);
+    check(u.left(75, 1300) == 50, "one its owner has heard of counts once");
+    u.told(75, 40);
+    check(u.left(40, 1300) == 40 && (u.told(40, 60), u.left(60, 1300) == 60), "what somebody else did as well gives nothing back");
+    u.hurt(25, 1400, 800);
+    check(u.left(60, 2199) == 35 && u.left(60, 2201) == 60, "one its owner takes no notice of runs out");
+    u.hurt(10, 5000, 800);
+    check(u.left(60, 5001) == 50, "and does not come back with the next");
 }
 
 // [sa fork] what arrives in the pause menu

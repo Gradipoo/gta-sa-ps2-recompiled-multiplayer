@@ -110,6 +110,7 @@ namespace gtasa::net::crowd
                 double next = 0, dead = 0;
             } riders[kRiderSeats];
             float written = 0, owed = 0; // the health given to it, and what it lost here since the last event
+            sa_net::streets::Unsaid unsaid; // [sa fork] a person's
             Gait gait;
             touch::Soft soft;
         };
@@ -1056,6 +1057,8 @@ namespace gtasa::net::crowd
             const float health = rdf(healthAt);
             if (c.written > 0 && !c.dead && health < c.written - 0.5f) // hurt here: the owner decides what comes of it
                 c.owed += isCar && !(health > 0.0f) ? static_cast<float>(kCarGone) : c.written - std::fmax(0.0f, health); // blown up here at once
+            if (c.written > 0 && !c.dead && !isCar && health < c.written - 0.5f) // [sa fork] an event waits up to 200 ms, its owner tells every 66
+                c.unsaid.hurt(c.written - std::fmax(0.0f, health), at.now, at.answerMs[(key >> 16) % sa_net::kMaxPlayers] + 700.0);
             if (c.owed >= 1.0f && at.now >= c.nextHurt)
             {
                 c.nextHurt = at.now + 200.0;
@@ -1086,7 +1089,7 @@ namespace gtasa::net::crowd
                     takeOut(c); // its owner says it lives
                 return;         // the game's own fall
             }
-            c.written = isCar ? wheels::healthFor(entity, c.is.health) : std::fmax(1.0f, c.is.health);
+            c.written = isCar ? wheels::healthFor(entity, c.is.health) : std::fmax(1.0f, c.unsaid.left(c.is.health, at.now));
             wrf(healthAt, c.written);
             touch::Push push;
             bool told = false;
@@ -1359,6 +1362,7 @@ namespace gtasa::net::crowd
                 s.seq = ++c.seq, s.time = c.time = part.time;
                 std::copy(e.pos, e.pos + 3, s.pos), std::copy(e.vel, e.vel + 3, s.vel), std::copy(e.quat, e.quat + 4, s.quat);
                 c.way.push(s, at.now);
+                c.unsaid.told(c.is.health, e.health); // [sa fork]
                 c.is = e, c.heard = at.now, c.area = at.me.area;
             }
         if (at.connected)

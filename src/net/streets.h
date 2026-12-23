@@ -20,6 +20,16 @@ namespace sa_net::streets
         const int32_t ahead = static_cast<int32_t>(time - last);
         return ahead <= 0 && ahead > -kClockAnewMs;
     }
+    // What a copy lost here and its owner has not said yet: the hits are on their way. Taken off the owner's word meanwhile, or who is shot
+    // quickly is whole again after each bullet. An owner who takes no notice of them (a mission protects that person) has the last word.
+    struct Unsaid
+    {
+        float lost = 0;
+        double until = 0;
+        void hurt(float by, double now, double waitMs) { lost = (now < until ? lost : 0) + by, until = now + waitMs; }
+        void told(float was, float is) { lost = is < was ? std::fmax(0.0f, lost - (was - is)) : lost; } // the owner's word went down
+        float left(float health, double now) const { return now < until ? health - lost : health; }
+    };
     struct Seat
     {
         bool here = false, wanted = false, still = false; // still: its game makes nobody now (the pause menu, a race)
