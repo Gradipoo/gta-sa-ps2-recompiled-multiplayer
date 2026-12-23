@@ -22,7 +22,7 @@ namespace gtasa::coopstory::props
         constexpr uint32_t kPickupBit = 0x8000u;
         constexpr uint32_t kObjectKind = 0x138u;      // sa_addr.h: 2 a script's
         constexpr uint8_t kEntVisible = 0x80u;        // sa_net_watch.cpp
-        constexpr double kAgainMs = 3000.0, kMovesMs = 200.0;
+        constexpr double kAgainMs = 3000.0, kMovesMs = 200.0, kFailedMs = 5000.0;
         constexpr float kShownWithin = 250.0f, kGoneBeyond = 300.0f;
 
         uint32_t objectOf(int32_t h) { return entityOf(a::kObjPoolPtr, a::kObjectElementSize, h); }
@@ -39,6 +39,8 @@ namespace gtasa::coopstory::props
         std::map<uint32_t, Prop> g_told;
         double g_wholeAt = -1e9, g_nextTell = 0;
         bool g_wasOn = false;
+        int g_emptyLeft = 0; // "nothing there" is said a few times: one message can get lost
+        constexpr int kEmptyTimes = 5;
         // ---- a joiner's ----
         std::map<uint32_t, Prop> g_theirs;
         struct Here
@@ -156,7 +158,9 @@ namespace gtasa::coopstory::props
         if (!on)
         {
             if (std::exchange(g_wasOn, false))
-                g_told.clear(), out.push_back(bodyOf({}, true));
+                g_told.clear(), g_emptyLeft = kEmptyTimes, g_wholeAt = now - kAgainMs - 1.0;
+            if (g_emptyLeft > 0 && (now - g_wholeAt > kAgainMs || now < g_wholeAt))
+                --g_emptyLeft, g_wholeAt = now, out.push_back(bodyOf({}, true));
             return;
         }
         std::erase_if(g_mine, [](int32_t h) { return !objectOf(h); });
@@ -169,7 +173,7 @@ namespace gtasa::coopstory::props
         for (const int32_t h : g_mine)
             if (all.size() < kMostProps && propNow(h, p))
                 all.push_back(p);
-        bool whole = !g_wasOn || all.size() != g_told.size() || (now - g_wholeAt > kAgainMs && !all.empty()) || now < g_wholeAt;
+        bool whole = !g_wasOn || all.size() != g_told.size() || (now - g_wholeAt > kAgainMs && (!all.empty() || g_emptyLeft > 0)) || now < g_wholeAt;
         for (const Prop &x : all)
             if (const auto it = g_told.find(x.which); it == g_told.end())
                 whole = true;
@@ -179,7 +183,7 @@ namespace gtasa::coopstory::props
             return;
         g_wasOn = true;
         if (whole)
-            g_told.clear(), g_wholeAt = now;
+            g_told.clear(), g_wholeAt = now, g_emptyLeft = !all.empty() ? kEmptyTimes : std::max(g_emptyLeft - 1, 0);
         for (const Prop &x : whole ? all : news)
             g_told[x.which] = x;
         out.push_back(bodyOf(whole ? all : news, whole));
@@ -224,10 +228,15 @@ namespace gtasa::coopstory::props
                 at->second.busy = script::call(kMakeObjectExact, {i(p.model), f(p.pos[0]), f(p.pos[1]), f(p.pos[2]), Arg::out()}, [p, round](const script::Result &made) {
                     modelUsed(p.model);
                     const auto it = g_shown.find(p.which);
-                    if (!made.ok)
+                    const bool ours = round == g_round && it != g_shown.end();
+                    const int32_t obj = made.ok ? made.out[0].asInt() : 0;
+                    if (!made.ok || obj <= 0) // no room for it: again in a while
+                    {
+                        if (ours)
+                            it->second.busy = false, it->second.next = sa_clock::nowMsF() + kFailedMs;
                         return;
-                    const int32_t obj = made.out[0].asInt();
-                    if (round != g_round || it == g_shown.end())
+                    }
+                    if (!ours)
                         return run(kDeleteObject, {i(obj)});
                     it->second.busy = false, it->second.handle = obj, it->second.next = 0;
                     std::copy(std::begin(p.pos), std::end(p.pos), it->second.at);
@@ -303,7 +312,7 @@ namespace gtasa::coopstory::props
             return;
         int room = 2;
         for (const auto &[which, p] : g_theirs)
-            if (const auto it = g_shown.find(which); p.area == area && metresApart(p.pos, at) < kShownWithin && (it == g_shown.end() || (!it->second.busy && !it->second.handle)) && room-- > 0)
+            if (const auto it = g_shown.find(which); p.area == area && metresApart(p.pos, at) < kShownWithin && (it == g_shown.end() || (!it->second.busy && !it->second.handle && now >= it->second.next)) && room-- > 0)
                 make(p, now);
     }
     void beforeSave()

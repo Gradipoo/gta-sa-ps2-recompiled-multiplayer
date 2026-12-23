@@ -19,6 +19,7 @@ namespace gtasa::net::marks
     };
     inline Place g_theirs[sa_net::kMaxPlayers];
     inline bool g_news[sa_net::kMaxPlayers] = {}; // a new one, for the notice
+    inline Place g_noticed[sa_net::kMaxPlayers]; // the last one there was a notice of: a line that was lost for a moment brings no other
     constexpr double kAgainMs = 5000.0;
 
     // u8 1, i16 x, i16 y (metres), or u8 0
@@ -41,14 +42,15 @@ namespace gtasa::net::marks
     {
         Place &p = g_theirs[from];
         if (b.size() == 1 && !b[0])
-            p = {};
+            p = g_noticed[from] = {};
         if (b.size() != 5 || b[0] != 1)
             return;
         const float x = static_cast<int16_t>(static_cast<uint16_t>(b[1] | b[2] << 8)), y = static_cast<int16_t>(static_cast<uint16_t>(b[3] | b[4] << 8));
         if (std::fabs(x) > 4000.0f || std::fabs(y) > 4000.0f)
             return;
-        g_news[from] = g_news[from] || !p.on || std::hypot(x - p.x, y - p.y) > 5.0f;
         p = {true, x, y};
+        if (Place &n = g_noticed[from]; !n.on || std::hypot(x - n.x, y - n.y) > 5.0f)
+            g_news[from] = true, n = p;
     }
     inline void forget(int player) { g_theirs[player] = {}, g_news[player] = false; }
 }

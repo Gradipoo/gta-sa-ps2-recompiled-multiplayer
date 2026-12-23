@@ -90,7 +90,7 @@ namespace gtasa::net::crowd
             CrowdOne is; // the newest
             uint8_t area = 0; // [sa fork] where this player was when it was last told of: the owner tells only of what is there
             double heard = 0, nextTry = 0, nextHurt = 0, deadAt = 0;
-            uint32_t seq = 0;
+            uint32_t seq = 0, time = 0; // [sa fork] time: of `is`, on its owner's clock
             int32_t ped = 0, car = 0; // the person, or the one at the wheel
             bool busy = false, made = false, dead = false, locked = false;
             double nextSiren = 0;
@@ -110,6 +110,7 @@ namespace gtasa::net::crowd
                 double next = 0, dead = 0;
             } riders[kRiderSeats];
             float written = 0, owed = 0; // the health given to it, and what it lost here since the last event
+            sa_net::streets::Unsaid unsaid; // [sa fork] a person's
             Gait gait;
             touch::Soft soft;
         };
@@ -285,7 +286,7 @@ namespace gtasa::net::crowd
         // ---- [sa fork] the story's special characters (Smoke, Sweet, Ryder ...: models 290-299, whoever the mission loaded into that slot) ----
         // The host tells of them while the group plays its mission; a joiner makes a copy only once its own slot holds the same character
         // (sa_coopstory loads it by name). They are the mission's: never asked for or given back here.
-        constexpr uint8_t kMadeByMission = 2;
+        constexpr uint8_t kMadeByMission = 2, kMadeByParking = 3;
         // [sa fork] nobody else gets in: the mission's, or locked with nobody in it
         constexpr uint32_t kVehDoorLock = 0x500u; // 020A's: 1 open, 2 locked
         bool isLocked(uint32_t car) { return rd32(car + kVehDoorLock) == 2u; }
@@ -487,6 +488,8 @@ namespace gtasa::net::crowd
                     describeArms(e, w.entity, at);
                     if (safe(w.entity))
                         e.flags |= CrowdOne::Mission;
+                    if (job && sa_guest::rd8(w.entity + a::kPedMadeBy) == kMadeByMission)
+                        e.flags |= CrowdOne::OfScript; // can be hurt, but nobody else's (recruited, or inherited in a long pause)
                 }
                 send.push_back(e);
             }
@@ -653,6 +656,9 @@ namespace gtasa::net::crowd
                     minds(handle, entity, at, e.from);
             }
             else if (e.id == kEventTaken && !isCar && !vehicleOf(entity)) // recruited over there, unless this player was first
+            {
+                if (onJob() && sa_guest::rd8(entity + a::kPedMadeBy) == kMadeByMission)
+                    return refuse(e); // [sa fork] the script would take them for dead
                 askRecruit(handle, [e, handle, key = it->first](bool mine) {
                     if (mine)
                         return refuse(e);
@@ -660,6 +666,7 @@ namespace gtasa::net::crowd
                     g_handed[e.value[0]] = {e.from, sa_clock::nowMsF() + kAnswerMs};
                     g_mine.erase(key);
                 });
+            }
             else if (e.id == kEventTaken && isCar)
             {
                 if (vehicleOf(me) == entity || (g_reachFor == handle && at.now < g_reachUntil))
@@ -1050,6 +1057,8 @@ namespace gtasa::net::crowd
             const float health = rdf(healthAt);
             if (c.written > 0 && !c.dead && health < c.written - 0.5f) // hurt here: the owner decides what comes of it
                 c.owed += isCar && !(health > 0.0f) ? static_cast<float>(kCarGone) : c.written - std::fmax(0.0f, health); // blown up here at once
+            if (c.written > 0 && !c.dead && !isCar && health < c.written - 0.5f) // [sa fork] an event waits up to 200 ms, its owner tells every 66
+                c.unsaid.hurt(c.written - std::fmax(0.0f, health), at.now, at.answerMs[(key >> 16) % sa_net::kMaxPlayers] + 700.0);
             if (c.owed >= 1.0f && at.now >= c.nextHurt)
             {
                 c.nextHurt = at.now + 200.0;
@@ -1080,7 +1089,7 @@ namespace gtasa::net::crowd
                     takeOut(c); // its owner says it lives
                 return;         // the game's own fall
             }
-            c.written = isCar ? wheels::healthFor(entity, c.is.health) : std::fmax(1.0f, c.is.health);
+            c.written = isCar ? wheels::healthFor(entity, c.is.health) : std::fmax(1.0f, c.unsaid.left(c.is.health, at.now));
             wrf(healthAt, c.written);
             touch::Push push;
             bool told = false;
@@ -1121,7 +1130,8 @@ namespace gtasa::net::crowd
         }
 
         // Two players come near each other: the same parking places are full in both games. The one who follows clears their own car away where a copy
-        // of the leader's stands: a random one, empty, that no player has driven.
+        // of the leader's stands: empty, that no player has driven. [sa fork] Only one that a parking place made, and only the same model: what else
+        // stands there may be a player's own, out of a garage, and would be gone for good.
         void clearDoubles(const Around &at)
         {
             constexpr float kSamePlace = 2.5f;
@@ -1134,15 +1144,16 @@ namespace gtasa::net::crowd
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
                 if (car == mine || g_foreignCars.count(h) || (g_reachFor == h && at.now < g_reachUntil) || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end())
                     return;
-                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); (by != 1 && by != 3) || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
+                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); by != kMadeByParking || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
                     return;
                 for (uint32_t s = 0; s < 9; ++s)
                     if (rd32(car + n::kVehDriver + 4 * s))
                         return;
                 float pos[3];
                 entityPosition(car, pos);
+                const int model = shownCar(car);
                 for (const auto &[key, c] : g_copies)
-                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < kSamePlace)
+                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && c.is.model == model && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < kSamePlace)
                         return void(tryRun(kDeleteCar, {i(h)}));
             });
         }
@@ -1190,7 +1201,7 @@ namespace gtasa::net::crowd
             static double until = 0, next = 0;
             if (const uint32_t whom = rd32(rd32(a::kPlayersPed) + kPedAimsAt))
                 for (const auto &[key, c] : g_copies)
-                    if (const uint32_t type = pedOf(c.ped) == whom && !(c.is.flags & (CrowdOne::Car | CrowdOne::Dead)) ? rd32(whom + n::kPedType) : 0; type >= 7 && type <= 16) // the gangs
+                    if (const uint32_t type = pedOf(c.ped) == whom && !(c.is.flags & (CrowdOne::Car | CrowdOne::Dead | CrowdOne::Mission | CrowdOne::OfScript)) ? rd32(whom + n::kPedType) : 0; type >= 7 && type <= 16) // the gangs
                         aimed = key, until = at.now + 2500.0;
             const auto it = g_copies.find(recruited ? recruited : aimed);
             if (it == g_copies.end() || !pedOf(it->second.ped) || at.now > until || until - at.now > 3000.0)
@@ -1226,7 +1237,7 @@ namespace gtasa::net::crowd
         {
             const int from = static_cast<int>(key >> 16);
             const uint32_t ped = pedOf(c.ped), car = carOf(c.car);
-            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || g_held.count(key) || !(ped || car) ||
+            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || (!car && c.is.flags & CrowdOne::OfScript) || g_held.count(key) || !(ped || car) ||
                 metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !(rdf(ped + n::kPedHealth) > 0.0f)))
                 return false;
             if (ped)
@@ -1339,6 +1350,8 @@ namespace gtasa::net::crowd
                 if (!g_copies.count(key) && ++known[part.from % sa_net::kMaxPlayers] > kKnownMost)
                     continue;
                 Copy &c = g_copies[key];
+                if (c.seq && sa_net::streets::overtaken(part.time, c.time)) // [sa fork] older than what is shown
+                    continue;
                 if (c.made && (c.is.model != e.model || (c.is.flags ^ e.flags) & CrowdOne::Car))
                 {
                     if (c.busy || !takeOut(c))
@@ -1346,9 +1359,10 @@ namespace gtasa::net::crowd
                     c.way.reset();
                 }
                 PlayerState s;
-                s.seq = ++c.seq, s.time = part.time;
+                s.seq = ++c.seq, s.time = c.time = part.time;
                 std::copy(e.pos, e.pos + 3, s.pos), std::copy(e.vel, e.vel + 3, s.vel), std::copy(e.quat, e.quat + 4, s.quat);
                 c.way.push(s, at.now);
+                c.unsaid.told(c.is.health, e.health); // [sa fork]
                 c.is = e, c.heard = at.now, c.area = at.me.area;
             }
         if (at.connected)

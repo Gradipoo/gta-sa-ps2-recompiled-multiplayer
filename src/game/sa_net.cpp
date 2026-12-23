@@ -1606,6 +1606,7 @@ namespace gtasa::net
                 return;
             }
             next = now + 500.0;
+            double age = 0; // [sa fork] of what the host said
             c = {};
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
@@ -1621,14 +1622,13 @@ namespace gtasa::net
                     c.nextWeather = static_cast<uint8_t>(std::clamp(forced >= 0 ? forced : sa_guest::rd16s(a::kNewWeather), 0, int{sa_net::kLastWeather}));
                     return g_session->setClock(c);
                 }
-                c = g_session->clock();
+                c = g_session->clock(), age = g_session->clockAgeMs();
             }
             if (!c.set)
                 return;
-            const int here = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes), there = c.hour * 60 + c.minute;
-            const int apart = std::abs(here - there);
-            if (std::min(apart, 1440 - apart) > 1)
-                run(kSetTime, {i(c.hour), i(c.minute)});
+            const int here = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes);
+            if (const int goal = sa_net::Session::clockGoal(c, age, here); goal >= 0)
+                run(kSetTime, {i(goal / 60), i(goal % 60)});
             sa_guest::wr16(a::kOldWeather, c.weather);
             sa_guest::wr16(a::kNewWeather, c.nextWeather);
         }
@@ -2055,6 +2055,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState *s = seen[p] ? &others[p] : nullptr;
+                    pose::afterSave(g_ghosts[p].posed); // [sa fork]
                     update(p, s, me, own, now);
                     updateBlip(p, s && !(s->flags & PlayerState::Through) ? s : nullptr, me); // who has finished a race is not there for the others
                     busy = busy || g_ghosts[p].busy || g_blips[p].busy;
@@ -2154,6 +2155,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState &s = p == own ? me : others[p];
+                    seats[p].member = players >> p & 1;
                     if (!(p == own ? sendable : seen[p]) || !(players >> p & 1))
                         continue;
                     const Ghost &g = g_ghosts[p];
@@ -2161,7 +2163,7 @@ namespace gtasa::net
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
                                 p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area,
                                 p != own && (s.flags & PlayerState::Paused || stateAge[p] > 1500.0), (s.flags & PlayerState::Dead) != 0 || (p == own && arrested()), p != own && mayHurt(p),
-                                p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0};
+                                p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0, true};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);
             }
@@ -2754,9 +2756,10 @@ namespace gtasa::net
             for (sa_net::ModEvent e; g_session->takeEvent(e);) // [sa fork] net/standing.h
             {
                 bool first = true;
+                uint16_t sub = 0;
                 const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventHarm || e.id == crowd::kEventPush;
-                const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
-                g_standing.add(e, kind, first);
+                const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first, sub) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
+                g_standing.add(e, kind, first, sub);
             }
             serveMeeting(now);
             tellVotes(), serveCode(now), tellAsking(), tellWaiting();
@@ -2814,7 +2817,9 @@ namespace gtasa::net
         if (!g_on.load(std::memory_order_relaxed))
             return;
         lockMissions(false);
-        coopstory::props::beforeSave(); // [sa fork]
+        coopstory::props::beforeSave(), coopstory::hud::beforeSave(); // [sa fork]
+        for (Ghost &g : g_ghosts)
+            pose::beforeSave(g.posed); // [sa fork]
         for (const Blip *all : {g_blips, g_flags})
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (const uint32_t t = traceOf(all[p]))

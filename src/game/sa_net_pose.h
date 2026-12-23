@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <strings.h>
+#include <utility>
 
 namespace gtasa::net::pose
 {
@@ -96,7 +97,22 @@ namespace gtasa::net::pose
         int32_t prop = 0; // the canopy or the jetpack
         uint32_t turn = 0; // +1 at every change: an answer to an older question does nothing
         bool asking = false;
+        uint8_t kind = 0; // the object's own while a save is written (beforeSave), 0: it has it
     };
+    constexpr uint32_t kObjectKind = 0x138u; // as in sa_storyprops.cpp
+    inline uint32_t propOf(const Shown &w) { return world::entityOf(a::kObjPoolPtr, kObjectStride, w.prop); }
+    // the canopy and the jetpack are not in a save: until the next frame they count as the map's
+    inline void beforeSave(Shown &w)
+    {
+        if (const uint32_t e = propOf(w); e && !w.kind)
+            w.kind = static_cast<uint8_t>(sa_guest::rd8(e + kObjectKind)), sa_guest::wr8(e + kObjectKind, 1);
+    }
+    inline void afterSave(Shown &w)
+    {
+        if (const uint8_t was = std::exchange(w.kind, uint8_t{0}))
+            if (const uint32_t e = propOf(w))
+                sa_guest::wr8(e + kObjectKind, was);
+    }
     struct Look
     {
         const char *anim, *block;

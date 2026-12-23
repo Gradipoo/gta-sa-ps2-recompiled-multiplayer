@@ -165,14 +165,15 @@ namespace gtasa::net::world
 
     // a person's or car's rotation and place, read and written
     // [sa fork] the two extra pieces a vehicle was made with (net/protocol.h, packModel), and the same ones for the next of that model: right before
-    // the command that makes it
+    // the command that makes it. A mod's added car is told of as the disc's it is made from, which has none of its pieces: none.
     inline void extrasOf(uint32_t car, uint8_t extra[2])
     {
         constexpr uint32_t kVehExtras = 0x440u;
+        const bool added = sa_guest::rd16(car + a::kEntModelIndex) > sa_net::kLastVehicle;
         for (uint32_t k = 0; k < 2; ++k)
         {
             const uint32_t v = sa_guest::rd8(car + kVehExtras + k);
-            extra[k] = static_cast<uint8_t>(v < sa_net::kLastExtra ? v + 1 : 0);
+            extra[k] = static_cast<uint8_t>(!added && v < sa_net::kLastExtra ? v + 1 : 0);
         }
     }
     inline void nextExtras(int model, const uint8_t extra[2]) { run(0x0506, {i(model), i(extra[0] - 1), i(extra[1] - 1)}); } // SET_CAR_MODEL_COMPONENTS

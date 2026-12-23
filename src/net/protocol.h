@@ -1,7 +1,7 @@
 // [sa] The multiplayer protocol (docs/MULTIPLAYER.md): THE one place that says what is on the wire. Header-only standard C++, no
 // sockets, no game: tests/net/net_test.cpp includes it alone.
 //
-// UDP, one datagram = one message. All numbers are little endian, floats are IEEE 754 single, sizes are fixed: a datagram whose
+// UDP, one datagram = one message. All numbers are little endian, floats are IEEE 754 single, sizes are fixed (but for 11 and 13): a datagram whose
 // length is not exactly the length of its type is dropped. Every field is checked in decodeMessage(); a message is used whole or not at all.
 //
 //   header (12 bytes)   u32 magic "SAnt" | u16 kProtocol | u8 type | u8 0 | u32 token (0 until the host gave one)
@@ -12,15 +12,16 @@
 //   3 Welcome     host    u32 nonce, u32 token, u8 playerId, u8 maxPlayers, u16 0, u64 hostNonce, proof[16]
 //   4 Refuse      host    u32 nonce, u8 reason, 3 x u8 0
 //   5 Ping        both    u32 time (ms, the sender's clock), u8 players (host: bit n = player n is here), 3 x u8 0, 8 x name[16]
-//                         (the host sends everybody's, a guest only its own, in its own place), Clock (the host's), u8 rules (the host's, Rules), 2 x u8 0
-//   6 Pong        both    u32 time (copied from the Ping), 4 x u8 0
+//                         (the host sends everybody's, a guest only its own, in its own place), Clock (the host's), u8 rules (the host's, Rules), 2 x u8 0,
+//                         [sa fork] 8 x u8 way (the host's: how long there and back to each player, in kWayStep ms; 0: not known)
+//   6 Pong        both    u32 time (copied from the Ping), [sa fork] u8 how many of a hundred datagrams from there got lost lately, 3 x u8 0
 //   7 State       both    PlayerState, see encodeState(); the host passes every guest's on to the other guests
 //   8 Leave       both    u8 reason, 3 x u8 0
 //   9 Look        anyone  u32 nonce, zeros up to kHelloBytes: "is there a game?", sent to the whole home network while the page is open
 //  10 Here        host    u32 nonce, u32 gameVersion, u8 players (how many), u8 maxPlayers, u8 1 when it asks for a code, u8 0, name[16] (the host's)
-//  11 Event       both    ModEvent: numbers from one mod to the same mod on the other side, see encodeEvent()
+//  11 Event       both    ModEvent: numbers from one mod to the same mod on the other side, see encodeEvent(). [sa fork] As long as its values need
 //  12 EventAck    both    u32 the Event number this side waits for next, 4 x u8 0
-//  13 Crowd       both    cars and people around a player, see encodeCrowd(); the one message whose length varies
+//  13 Crowd       both    cars and people around a player, see encodeCrowd(); its length varies too
 //
 // A name is 16 bytes: letters A-Z a-z, digits, space and . _ - ; the rest zeros. Anything else and the datagram is dropped.
 //
@@ -62,6 +63,7 @@ namespace sa_net
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
     constexpr size_t kNameBytes = 16;
+    constexpr double kWayStep = 4.0; // [sa fork] Ping's `way`
     constexpr int kMaxEventValues = 16;
     constexpr uint32_t kEventVote = 255; // a vote to kick (net/vote.h): the session's own, the game never sees it
     constexpr uint32_t kAnyOrderBelow = 256; // events with a lower number are the game's own: they do not wait for a lost one before them
@@ -107,7 +109,7 @@ namespace sa_net
             return static_cast<float>(k > kSteerSteps ? k - 16 : k) * kSteerStep;
         }
         uint8_t id = 0;         // which player
-        uint32_t seq = 0;       // +1 per State of this player; an older one than the last is dropped
+        uint32_t seq = 0;       // goes on with every State of this player, [sa fork] by the sixtieths of a second that passed; an older one than the last is dropped
         uint32_t time = 0;      // ms on the sender's clock: only differences mean something
         uint16_t flags = 0;
         uint8_t area = 0;       // the interior (0: outside); two players see each other only in the same one
@@ -179,7 +181,7 @@ namespace sa_net
     // A car or person of the game's own around the player who looks after it (src/game/sa_net_crowd.h)
     struct CrowdOne
     {
-        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, Mission = 8, DriverDead = 16, Braking = 32, Locked = 32, Left = 64, Right = 128, AllFlags = 255 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it; Locked: a car's with nobody at the wheel (else that bit is Braking)
+        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, OfScript = 4, Mission = 8, DriverDead = 16, Braking = 32, Locked = 32, Left = 64, Right = 128, AllFlags = 255 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it, or a person whom it protects; OfScript: a person whom that mission made (a car: its Siren); Locked: a car's with nobody at the wheel (else that bit is Braking)
         uint16_t id = 0;    // the sender's number for it
         uint8_t flags = 0;
         uint16_t model = 0; // a person's, or a car's 400..611
@@ -222,6 +224,8 @@ namespace sa_net
         bool code = false;                   // Here
         Clock clock;                         // Ping
         uint8_t rules = 0;                   // Ping: Rules
+        uint8_t way[kMaxPlayers] = {};       // Ping: see above
+        uint8_t lost = 0;                    // Pong: 0..100
         CrowdPart crowd;                     // Crowd
         PlayerState state;                   // State
     };
@@ -241,13 +245,13 @@ namespace sa_net
         case Type::Challenge: return kHeaderBytes + 36;
         case Type::Welcome: return kHeaderBytes + 36;
         case Type::Refuse: return kHeaderBytes + 8;
-        case Type::Ping: return kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8;
+        case Type::Ping: return kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + kMaxPlayers;
         case Type::Pong: return kHeaderBytes + 8;
         case Type::State: return kStateBytes;
         case Type::Leave: return kHeaderBytes + 4;
         case Type::Look: return kHelloBytes;
         case Type::Here: return kHeaderBytes + 12 + kNameBytes;
-        case Type::Event: return kHeaderBytes + 16 + 4 * kMaxEventValues;
+        case Type::Event: return kHeaderBytes + 16; // [sa fork] and 4 for each value
         case Type::EventAck: return kHeaderBytes + 8;
         case Type::Crowd: return kHeaderBytes + 8; // and kCrowdOneBytes for each
         }
@@ -255,7 +259,7 @@ namespace sa_net
     }
 
     static_assert(kMaxPlayers <= 8, "Ping's players, Session::players(): a bit for each player in one byte");
-    static_assert(kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + 24 <= kMaxBytes && kHeaderBytes + 8 + kCrowdMax * kCrowdOneBytes + 24 <= kMaxBytes,
+    static_assert(kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + kMaxPlayers + 24 <= kMaxBytes && kHeaderBytes + 8 + kCrowdMax * kCrowdOneBytes + 24 <= kMaxBytes,
                   "a Ping and a full Crowd, sealed, fit into one datagram");
 
     inline bool nameLetter(char c)
@@ -484,15 +488,19 @@ namespace sa_net
             sa_util::putLe32(o, e.id);
             sa_util::putLe16(o, e.whole);
             sa_util::putLe16(o, 0);
-            for (uint32_t v : e.value)
-                sa_util::putLe32(o, v);
+            for (int i = 0; i < std::min<int>(e.count, kMaxEventValues); ++i) // [sa fork] the used ones only
+                sa_util::putLe32(o, e.value[i]);
         }
-        inline void decodeEvent(const uint8_t *p, ModEvent &e)
+        // false: more values than there can be, or not exactly the bytes they need
+        inline bool decodeEvent(const uint8_t *p, size_t n, ModEvent &e)
         {
             e.from = p[0], e.to = p[1], e.count = p[2];
+            if (e.count > kMaxEventValues || n != 12 + size_t{4} * e.count)
+                return false;
             e.id = sa_util::le32(p + 4), e.whole = sa_util::le16(p + 8);
-            for (int i = 0; i < kMaxEventValues; ++i)
+            for (int i = 0; i < e.count; ++i)
                 e.value[i] = sa_util::le32(p + 12 + 4 * i);
+            return true;
         }
     }
 
@@ -526,10 +534,11 @@ namespace sa_net
             o.push_back(m.players), o.push_back(0), o.push_back(0), o.push_back(0);
             for (const char(&n)[kNameBytes] : m.names)
                 o.insert(o.end(), n, n + kNameBytes);
-            for (uint8_t v : {m.clock.set, m.clock.hour, m.clock.minute, m.clock.weather, m.clock.nextWeather, m.rules})
+            for (uint8_t v : {m.clock.set, m.clock.hour, m.clock.minute, m.clock.weather, m.clock.nextWeather, m.rules, uint8_t{0}, uint8_t{0}})
                 o.push_back(v);
+            o.insert(o.end(), m.way, m.way + kMaxPlayers);
             break;
-        case Type::Pong: sa_util::putLe32(o, m.time); break;
+        case Type::Pong: sa_util::putLe32(o, m.time), o.push_back(m.lost); break;
         case Type::State: detail::encodeState(o, m.state); break;
         case Type::Leave: o.push_back(static_cast<uint8_t>(m.reason)); break;
         case Type::Look: sa_util::putLe32(o, m.nonce); break;
@@ -538,7 +547,7 @@ namespace sa_net
             o.push_back(m.players), o.push_back(m.maxPlayers), o.push_back(m.code ? 1 : 0), o.push_back(0);
             o.insert(o.end(), m.names[0], m.names[0] + kNameBytes);
             break;
-        case Type::Event: sa_util::putLe32(o, m.seq), detail::encodeEvent(o, m.event); break;
+        case Type::Event: sa_util::putLe32(o, m.seq), detail::encodeEvent(o, m.event); return o;
         case Type::EventAck: sa_util::putLe32(o, m.seq); break;
         case Type::Crowd: detail::encodeCrowd(o, m.crowd); return o;
         }
@@ -565,7 +574,7 @@ namespace sa_net
             out.nonce = sa_util::le32(b);
             return Decoded::OtherProtocol;
         }
-        if (messageBytes(out.type) == 0 || (out.type == Type::Crowd ? n < messageBytes(out.type) : n != messageBytes(out.type)))
+        if (messageBytes(out.type) == 0 || (out.type == Type::Crowd || out.type == Type::Event ? n < messageBytes(out.type) : n != messageBytes(out.type)))
             return Decoded::Bad;
         auto reason = [&](uint8_t v) {
             out.reason = static_cast<Reason>(v);
@@ -594,11 +603,16 @@ namespace sa_net
                 const uint8_t *c = b + 8 + kMaxPlayers * kNameBytes;
                 out.clock = {c[0], c[1], c[2], c[3], c[4]};
                 out.rules = c[5];
+                std::memcpy(out.way, c + 8, kMaxPlayers);
                 if (c[5] & ~AllRules || c[0] > 1 || c[1] > 23 || c[2] > 59 || c[3] > kLastWeather || c[4] > kLastWeather)
                     return Decoded::Bad;
             }
             break;
-        case Type::Pong: out.time = sa_util::le32(b); break;
+        case Type::Pong:
+            out.time = sa_util::le32(b), out.lost = b[4];
+            if (out.lost > 100)
+                return Decoded::Bad;
+            break;
         case Type::State:
             detail::decodeState(b, out.state);
             return validState(out.state) ? Decoded::Ok : Decoded::Bad;
@@ -613,8 +627,7 @@ namespace sa_net
             break;
         case Type::Event:
             out.seq = sa_util::le32(b);
-            detail::decodeEvent(b + 4, out.event);
-            return validEvent(out.event) ? Decoded::Ok : Decoded::Bad;
+            return detail::decodeEvent(b + 4, n - kHeaderBytes - 4, out.event) && validEvent(out.event) ? Decoded::Ok : Decoded::Bad;
         case Type::EventAck: out.seq = sa_util::le32(b); break;
         case Type::Crowd: return detail::decodeCrowd(b, n - kHeaderBytes, out.crowd) ? Decoded::Ok : Decoded::Bad;
         }
