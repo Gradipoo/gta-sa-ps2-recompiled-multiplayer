@@ -4,6 +4,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_coopmods.h"
 #include "game/sa_coopstory.h"
+#include "game/sa_storyprops.h"
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
@@ -309,7 +310,7 @@ namespace gtasa::net::coop
         static const Seat none;
         return p >= 0 && p < sa_net::kMaxPlayers && p != g_own ? g_seats[p] : none;
     }
-    sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart)
+    sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart, uint16_t &sub)
     {
         firstPart = e.count > 0 && (e.value[0] >> 8 & 0xFFu) == 0;
         const uint32_t type = e.id - kEventBase;
@@ -317,6 +318,14 @@ namespace gtasa::net::coop
             return (e.value[0] & 0xFFu) == 1u && e.count > 2 && (e.value[2] & 0xFFu) == carlook::kTyre ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Stale;
         if (type == kSwing || type == kMark || type == kDensity)
             return sa_net::Standing::Kind::Stale;
+        if (firstPart && e.count > 2 && (type == kRiders || type == kStory)) // several kinds each, by the body's first byte
+        {
+            sub = e.value[2] & 0xFFu;
+            if (type == kRiders && sub == 2) // street cars: each body has other ones
+                return sa_net::Standing::Kind::Chat;
+            if (type == kStory && sub == coopstory::props::kSubProps && !(e.value[2] >> 16 & 0xFFu)) // only what moved: not in place of the whole list
+                sub |= 0x100u;
+        }
         return type == kTalk || type == kEmotes || type == kWingman || (type == kStory && e.from != 0) ? sa_net::Standing::Kind::Chat : sa_net::Standing::Kind::Latest;
     }
     int ownId() { return g_in ? g_own : -1; }

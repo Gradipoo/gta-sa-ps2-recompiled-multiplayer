@@ -2754,9 +2754,10 @@ namespace gtasa::net
             for (sa_net::ModEvent e; g_session->takeEvent(e);) // [sa fork] net/standing.h
             {
                 bool first = true;
+                uint16_t sub = 0;
                 const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventHarm || e.id == crowd::kEventPush;
-                const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
-                g_standing.add(e, kind, first);
+                const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first, sub) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
+                g_standing.add(e, kind, first, sub);
             }
             serveMeeting(now);
             tellVotes(), serveCode(now), tellAsking(), tellWaiting();

@@ -1487,6 +1487,12 @@ static void whileStanding()
     check(w.size() == 3, "of a state only the newest is kept, per sender; an old shot is not");
     check(w.take(e) && e.value[0] == 9998 && w.take(e) && e.value[0] == 9999, "with all its parts, in order");
     w.clear();
+    for (uint32_t k = 0; k < 3; ++k) // [sa fork] two kinds of state under one id, the second in two parts
+        w.add(ev(0, 18, 10 + k), Kind::Latest, true, 1), w.add(ev(0, 18, 20 + k), Kind::Latest, true, 4), w.add(ev(0, 18, 30 + k), Kind::Latest, false);
+    check(w.size() == 3 && w.take(e) && e.value[0] == 12 && w.take(e) && e.value[0] == 22 && w.take(e) && e.value[0] == 32, "the kinds of one id are kept apart, parts and all");
+    w.add(ev(0, 18, 1), Kind::Latest, false), w.add(ev(0, 18, 2), Kind::Latest, true, 1), w.add(ev(0, 26, 3), Kind::Chat, true, 2), w.add(ev(0, 26, 4), Kind::Latest, false), w.add(ev(0, 26, 5), Kind::Chat, true, 2);
+    check(w.size() == 5 && w.take(e) && e.value[0] == 1, "the end of a body that began before is kept, and a later part waits as its first does");
+    w.clear();
     w.add(ev(1, 2, 42), Kind::Keep, true);
     for (uint32_t k = 0; k < 3000; ++k)
         w.add(ev(1, 13, k), Kind::Chat, true);
