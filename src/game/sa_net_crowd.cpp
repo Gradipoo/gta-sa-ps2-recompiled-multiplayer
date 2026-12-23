@@ -285,7 +285,7 @@ namespace gtasa::net::crowd
         // ---- [sa fork] the story's special characters (Smoke, Sweet, Ryder ...: models 290-299, whoever the mission loaded into that slot) ----
         // The host tells of them while the group plays its mission; a joiner makes a copy only once its own slot holds the same character
         // (sa_coopstory loads it by name). They are the mission's: never asked for or given back here.
-        constexpr uint8_t kMadeByMission = 2;
+        constexpr uint8_t kMadeByMission = 2, kMadeByParking = 3;
         // [sa fork] nobody else gets in: the mission's, or locked with nobody in it
         constexpr uint32_t kVehDoorLock = 0x500u; // 020A's: 1 open, 2 locked
         bool isLocked(uint32_t car) { return rd32(car + kVehDoorLock) == 2u; }
@@ -1121,7 +1121,8 @@ namespace gtasa::net::crowd
         }
 
         // Two players come near each other: the same parking places are full in both games. The one who follows clears their own car away where a copy
-        // of the leader's stands: a random one, empty, that no player has driven.
+        // of the leader's stands: empty, that no player has driven. [sa fork] Only one that a parking place made, and only the same model: what else
+        // stands there may be a player's own, out of a garage, and would be gone for good.
         void clearDoubles(const Around &at)
         {
             constexpr float kSamePlace = 2.5f;
@@ -1134,15 +1135,16 @@ namespace gtasa::net::crowd
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
                 if (car == mine || g_foreignCars.count(h) || (g_reachFor == h && at.now < g_reachUntil) || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end())
                     return;
-                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); (by != 1 && by != 3) || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
+                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); by != kMadeByParking || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
                     return;
                 for (uint32_t s = 0; s < 9; ++s)
                     if (rd32(car + n::kVehDriver + 4 * s))
                         return;
                 float pos[3];
                 entityPosition(car, pos);
+                const int model = shownCar(car);
                 for (const auto &[key, c] : g_copies)
-                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < kSamePlace)
+                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && c.is.model == model && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < kSamePlace)
                         return void(tryRun(kDeleteCar, {i(h)}));
             });
         }
