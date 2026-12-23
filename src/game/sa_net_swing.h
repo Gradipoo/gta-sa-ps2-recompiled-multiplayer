@@ -47,16 +47,25 @@ namespace gtasa::net::swing
     };
     inline Heard g_heard[sa_net::kMaxPlayers];
 
+    struct Watched // somebody who may hit
+    {
+        uint32_t anim = 0;
+        int move = -1, combo = 0;
+    };
+    // true: a new swing has begun, `w` says which
+    inline bool began(Watched &w, uint32_t ped)
+    {
+        const uint32_t task = world::taskOf(ped, kFightVtbl), anim = task ? sa_guest::rd32(task + kFightAnim) : 0;
+        const int move = task ? sa_guest::rd8(task + kFightMove) : 0;
+        const bool fresh = anim && (anim != w.anim || move != w.move);
+        w.anim = anim, w.move = move, w.combo = task ? sa_guest::rd8(task + kFightCombo) : 0;
+        return fresh && moveOf(w.combo, w.move).name;
+    }
     // this player's own: a body when a new swing begins
     inline std::vector<uint8_t> tell()
     {
-        static uint32_t last = 0;
-        static int lastMove = -1;
-        const uint32_t task = world::taskOf(sa_guest::rd32(world::a::kPlayersPed), kFightVtbl), anim = task ? sa_guest::rd32(task + kFightAnim) : 0;
-        const int combo = task ? sa_guest::rd8(task + kFightCombo) : 0, move = task ? sa_guest::rd8(task + kFightMove) : 0;
-        const bool fresh = anim && (anim != last || move != lastMove);
-        last = anim, lastMove = move;
-        return fresh && moveOf(combo, move).name ? std::vector<uint8_t>{static_cast<uint8_t>(combo), static_cast<uint8_t>(move)} : std::vector<uint8_t>{};
+        static Watched w;
+        return began(w, sa_guest::rd32(world::a::kPlayersPed)) ? std::vector<uint8_t>{static_cast<uint8_t>(w.combo), static_cast<uint8_t>(w.move)} : std::vector<uint8_t>{};
     }
     inline void heard(int from, const std::vector<uint8_t> &b, double now)
     {
@@ -64,10 +73,10 @@ namespace gtasa::net::swing
             if (const Move m = moveOf(b[0], b[1]); m.name)
                 g_heard[from] = {m, now};
     }
-    // the swing to show on player p's copy now; an empty one: none, or its animations are still on their way
-    inline Move take(int p, double now)
+    // the swing to show on a copy now; an empty one: none, or its animations are still on their way
+    template <class Find> // Find: the Heard again when the game has answered, nullptr: gone
+    Move take(Heard &h, double now, Find find)
     {
-        Heard &h = g_heard[p];
         if (!h.move.name)
             return {};
         if (now - h.at > kLateMs || now < h.at)
@@ -79,9 +88,9 @@ namespace gtasa::net::swing
                 h.askAgain = now + 60.0;
                 const double at = h.at;
                 world::run(kAskAnims, {world::Arg::text(h.move.block)});
-                script::call(kHasAnims, {world::Arg::text(h.move.block)}, [p, at](const script::Result &r) {
-                    if (r.ok && r.cond == 1 && g_heard[p].at == at)
-                        g_heard[p].loaded = true;
+                script::call(kHasAnims, {world::Arg::text(h.move.block)}, [find, at](const script::Result &r) {
+                    if (Heard *s = find(); s && r.ok && r.cond == 1 && s->at == at)
+                        s->loaded = true;
                 });
             }
             return {};
@@ -90,4 +99,5 @@ namespace gtasa::net::swing
         h = {};
         return m;
     }
+    inline Move take(int p, double now) { return take(g_heard[p], now, [p] { return &g_heard[p]; }); }
 }
