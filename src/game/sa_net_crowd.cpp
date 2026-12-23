@@ -146,6 +146,16 @@ namespace gtasa::net::crowd
         constexpr uint8_t kConsidered = 0x20;
         // this player is on a mission or a side job (not the lock that only keeps missions away): the cars it made are not for the others
         bool onJob() { return coopstory::shareSpecials() || (freeroam::noStory() && sa_guest::onMission()); }
+        // made by it, or somebody it made sits in it: vigilante puts its criminals into a car of the streets
+        bool carOfJob(uint32_t car)
+        {
+            if (sa_guest::rd8(car + a::kVehMadeBy) == kMadeByMission)
+                return true;
+            for (uint32_t s = 0; s < 9; ++s)
+                if (const uint32_t who = rd32(car + n::kVehDriver + 4 * s); sa_guest::inRam(who, n::kPedPoolStride) && who != rd32(a::kPlayersPed) && sa_guest::rd8(who + a::kPedMadeBy) == kMadeByMission)
+                    return true;
+            return false;
+        }
         // a car of the disc the others can show: of a mod's added car the one it is made from (as for the car a player drives); -1: none
         int shownCar(uint32_t car)
         {
@@ -251,7 +261,7 @@ namespace gtasa::net::crowd
                     describeState(e, w.entity, rdf(w.entity + n::kVehHealth));
                     if (sirenOn(w.entity))
                         e.flags |= CrowdOne::Siren;
-                    if (job && sa_guest::rd8(w.entity + a::kVehMadeBy) == kMadeByMission)
+                    if (job && carOfJob(w.entity))
                         e.flags |= CrowdOne::Mission;
                 }
                 else
@@ -305,7 +315,7 @@ namespace gtasa::net::crowd
             }
             else if (e.id == kEventTaken && isCar && !(rd32(me + n::kPedFlags) & n::kPedInVehicle && rd32(me + n::kPedVehicle) == entity))
             {
-                if (onJob() && sa_guest::rd8(entity + a::kVehMadeBy) == kMadeByMission)
+                if (onJob() && carOfJob(entity))
                     return; // [sa fork] the mission needs it, and whoever sits in it (the others' copies are locked: only pressed just before)
                 // the other player sits in it now: theirs. Whoever sat in it here goes with it.
                 for (uint32_t s = 0; s < 9; ++s)
