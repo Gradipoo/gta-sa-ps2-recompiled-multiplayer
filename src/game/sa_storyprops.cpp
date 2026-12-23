@@ -39,6 +39,8 @@ namespace gtasa::coopstory::props
         std::map<uint32_t, Prop> g_told;
         double g_wholeAt = -1e9, g_nextTell = 0;
         bool g_wasOn = false;
+        int g_emptyLeft = 0; // "nothing there" is said a few times: one message can get lost
+        constexpr int kEmptyTimes = 5;
         // ---- a joiner's ----
         std::map<uint32_t, Prop> g_theirs;
         struct Here
@@ -156,7 +158,9 @@ namespace gtasa::coopstory::props
         if (!on)
         {
             if (std::exchange(g_wasOn, false))
-                g_told.clear(), out.push_back(bodyOf({}, true));
+                g_told.clear(), g_emptyLeft = kEmptyTimes, g_wholeAt = now - kAgainMs - 1.0;
+            if (g_emptyLeft > 0 && (now - g_wholeAt > kAgainMs || now < g_wholeAt))
+                --g_emptyLeft, g_wholeAt = now, out.push_back(bodyOf({}, true));
             return;
         }
         std::erase_if(g_mine, [](int32_t h) { return !objectOf(h); });
@@ -169,7 +173,7 @@ namespace gtasa::coopstory::props
         for (const int32_t h : g_mine)
             if (all.size() < kMostProps && propNow(h, p))
                 all.push_back(p);
-        bool whole = !g_wasOn || all.size() != g_told.size() || (now - g_wholeAt > kAgainMs && !all.empty()) || now < g_wholeAt;
+        bool whole = !g_wasOn || all.size() != g_told.size() || (now - g_wholeAt > kAgainMs && (!all.empty() || g_emptyLeft > 0)) || now < g_wholeAt;
         for (const Prop &x : all)
             if (const auto it = g_told.find(x.which); it == g_told.end())
                 whole = true;
@@ -179,7 +183,7 @@ namespace gtasa::coopstory::props
             return;
         g_wasOn = true;
         if (whole)
-            g_told.clear(), g_wholeAt = now;
+            g_told.clear(), g_wholeAt = now, g_emptyLeft = !all.empty() ? kEmptyTimes : std::max(g_emptyLeft - 1, 0);
         for (const Prop &x : whole ? all : news)
             g_told[x.which] = x;
         out.push_back(bodyOf(whole ? all : news, whole));
