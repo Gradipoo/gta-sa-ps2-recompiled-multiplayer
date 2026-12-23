@@ -72,6 +72,9 @@ namespace gtasa::net::crowd
     // [sa fork] the cars this game told of lately (address, number); the copies of the others' (owner << 16 | number, script handle)
     void eachOwnCar(const std::function<void(uint32_t car, uint32_t number)> &fn);
     void eachCopyCar(const std::function<void(uint32_t which, int32_t car)> &fn);
+    // who sits beside and behind the driver of the streets' cars: what to tell the others, and what they told (sa_net_riders.h carries it)
+    void tellRiders(std::vector<std::vector<uint8_t>> &out);
+    void ridersHeard(int from, const std::vector<uint8_t> &b);
     int32_t copyCar(uint32_t which); // 0: no copy of it here
     uint32_t ownCar(uint32_t which); // the address of this game's car the others know by that number, 0: none
     bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's

@@ -132,12 +132,15 @@ namespace gtasa::net::riders
         if (own < 0)
             return;
         tell(players, now, out);
+        crowd::tellRiders(out);
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             if (p != own)
                 show(p, g_theirs[p], cars[p], now);
     }
     void heard(int from, const Body &b)
     {
+        if (from >= 0 && from < sa_net::kMaxPlayers && !b.empty() && b[0] == 2)
+            return crowd::ridersHeard(from, b);
         if (from < 0 || from >= sa_net::kMaxPlayers || b.empty() || b[0] != 1 || (b.size() - 1) % 4 || b.size() > 1 + 4 * kSeats)
             return;
         One is[kSeats];
