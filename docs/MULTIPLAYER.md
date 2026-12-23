@@ -89,8 +89,8 @@ The host's line carries everything, and with more players it needs much more upl
 |---|---|
 | 2 | up to 0.3 Mbit/s |
 | 4 | up to 1.2 Mbit/s |
-| 6 | up to 2.6 Mbit/s |
-| 8 | up to 4.5 Mbit/s |
+| 6 | up to 1.8 Mbit/s |
+| 8 | up to 3.0 Mbit/s |
 
 ### Join with the code alone
 
@@ -583,10 +583,10 @@ Version 9 (`Hello` carries the player's key and name for the host's door, `Chall
 
 | Message | How often | What |
 |---|---|---|
-| `State` | 60 a second | where a player is and what they do |
+| `State` | 60 a second; the host passes on 30 of a player more than 60 m away, or of everybody from five players on, and half of that while a line is full (the way there and back gets longer, or much is lost) | where a player is and what they do |
 | `Crowd` | 15 a second, when streets are shared | cars and people near the other player |
-| `Ping`, `Pong` | once a second | the names, the host's clock and weather, the delay |
-| `Event`, `EventAck` | when something happens | numbered and repeated until confirmed, the first time after 35 ms: shots, pushes, damage, thrown things and their explosions, a taken car, a mod's message. The game's own do not wait for a lost one before them |
+| `Ping`, `Pong` | once a second | the names, the host's clock and weather, the delay (also from the host to each player), how much got lost |
+| `Event`, `EventAck` | when something happens | numbered and repeated until confirmed, the first time when the answer should be here (at least 35 ms; after 35 ms on a line that loses datagrams): shots, pushes, damage, thrown things and their explosions, a taken car, a mod's message. The game's own do not wait for a lost one before them |
 | `Leave` | at the end | three times, as nobody confirms it. 10 seconds of silence: the host frees the seat, the guest starts again at step 1, for five minutes |
 
 A `State` with everything around it is about 132 bytes, so a player sends about 8 kB/s (4 kB/s before protocol 7). The streets add up to 35 kB/s for each player who is connected.
@@ -600,10 +600,10 @@ and people that the host looks after:
 | 2 | 8 kB/s | 33 kB/s (0.3 Mbit/s) |
 | 3 | 32 kB/s | 82 kB/s (0.7 Mbit/s) |
 | 4 | 72 kB/s | 146 kB/s (1.2 Mbit/s) |
-| 5 | 127 kB/s | 227 kB/s (1.8 Mbit/s) |
-| 6 | 198 kB/s | 323 kB/s (2.6 Mbit/s) |
-| 7 | 285 kB/s | 434 kB/s (3.5 Mbit/s) |
-| 8 | 387 kB/s | 566 kB/s (4.5 Mbit/s) |
+| 5 | 65 kB/s | 165 kB/s (1.3 Mbit/s) |
+| 6 | 102 kB/s | 227 kB/s (1.8 Mbit/s) |
+| 7 | 146 kB/s | 296 kB/s (2.4 Mbit/s) |
+| 8 | 200 kB/s | 377 kB/s (3.0 Mbit/s) |
 
 More than one player with a street of their own near the others adds to that. Less is sent to a guest who is far away: every fourth `State`
 of a player more than 300 m off (only the dot on the map is seen of them), and no cars and people more than 250 m off.
