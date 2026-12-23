@@ -19,6 +19,7 @@
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
 #include "game/sa_storyhud.h"
+#include "game/sa_storyprops.h"
 #include "game/sa_net_lying.h"
 #include "game/sa_net_pose.h"
 #include "game/sa_net_upon.h"
@@ -1643,7 +1644,7 @@ namespace gtasa::net
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
-            std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone();
+            std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{});
             g_missionLock = false;
             crowd::worldGone(), boom::forgetThings();
@@ -2813,6 +2814,7 @@ namespace gtasa::net
         if (!g_on.load(std::memory_order_relaxed))
             return;
         lockMissions(false);
+        coopstory::props::beforeSave(); // [sa fork]
         for (const Blip *all : {g_blips, g_flags})
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (const uint32_t t = traceOf(all[p]))
