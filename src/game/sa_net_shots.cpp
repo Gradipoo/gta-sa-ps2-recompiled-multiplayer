@@ -4,6 +4,7 @@
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/clock.h"
@@ -59,6 +60,8 @@ namespace gtasa::net::shots
                         g_people.clear();
                     if (Count &c = g_people[by]; sa_clock::nowMsF() - c.at > 5.0) // a shotgun's pellets are one
                         ++c.shots, c.at = sa_clock::nowMsF();
+                    if (harm::carHit(by, victim, [&] { g_impact(rdram, ctx, runtime); })) // [sa fork] at the car a player drives
+                        return;
                 }
                 return g_impact(rdram, ctx, runtime);
             }

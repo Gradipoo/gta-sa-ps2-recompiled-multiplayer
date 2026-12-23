@@ -953,10 +953,14 @@ namespace gtasa::net
         void takeHarm(const sa_net::ModEvent &e, const PlayerState &me, const PlayerState &from, double now)
         {
             const uint32_t ped = ownPed();
-            if (fight::fighting() || !ped || e.count != 1 || e.whole != 1 || from.area != me.area || !(rdf(ped + n::kPedHealth) > 0.0f) || !g_harmOf[e.from].take(now, 10, 12) ||
+            if (fight::fighting() || !ped || !((e.count == 1 && e.whole == 1) || (e.count == 2 && e.whole == 3)) || from.area != me.area || !(rdf(ped + n::kPedHealth) > 0.0f) || !g_harmOf[e.from].take(now, 10, 12) ||
                 std::hypot(from.pos[0] - me.pos[0], from.pos[1] - me.pos[1], from.pos[2] - me.pos[2]) > 300.0f || (sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll)
                 return;
-            run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}); // 1: the armour first
+            if (e.value[0])
+                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}); // 1: the armour first
+            const uint32_t car = e.count == 2 && e.value[1] && !me.rides() ? vehicleOf(ped) : 0; // a passenger's car is the driver's business
+            if (const float had = car ? rdf(car + n::kVehHealth) : 0.0f; had > 0.0f && !(sa_guest::rd8(car + a::kPhysProofs) & 0x04)) // bulletproof
+                wrf(car + n::kVehHealth, std::fmax(1.0f, had - static_cast<float>(std::min(e.value[1], harm::kMostOfCar)))); // as in takeHit
         }
         // another player drove into this one's car
         void takePush(const sa_net::ModEvent &e, const PlayerState &me, double now)
@@ -2079,19 +2083,22 @@ namespace gtasa::net
                         shots::fireCopy(g.ped, b, g.body != Body::Foot);
                 }
                 {
-                    uint32_t peds[sa_net::kMaxPlayers];
+                    uint32_t peds[sa_net::kMaxPlayers], cars[sa_net::kMaxPlayers] = {};
+                    for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                        if (const Ghost &g = g_ghosts[p]; p != own && g.body == Body::Car && !g.busy && !g.wreck && !g.through)
+                            cars[p] = carOf(g.car);
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         peds[p] = p == own ? ownPed() : pedOf(g_ghosts[p].ped);
                     shots::watch(peds, own);
                     bool fair[sa_net::kMaxPlayers] = {}; // [sa fork]
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         fair[p] = seen[p] && ((others[p].flags & PlayerState::Wanted) || crowd::provoked(p, now));
-                    harm::watch(peds, own, fair);
+                    harm::watch(peds, cars, own, fair);
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                        if (const uint32_t lost = p != own && seen[p] ? harm::take(p, now) : 0)
+                        if (uint32_t body = 0, car = 0; p != own && seen[p] && harm::take(p, now, body, car))
                         {
                             sa_net::ModEvent e;
-                            e.to = static_cast<uint8_t>(p), e.id = crowd::kEventHarm, e.count = 1, e.whole = 1, e.value[0] = lost;
+                            e.to = static_cast<uint8_t>(p), e.id = crowd::kEventHarm, e.count = car ? 2 : 1, e.whole = car ? 3 : 1, e.value[0] = body, e.value[1] = car;
                             g_pushes.push_back(e);
                         }
                     boom::Thrower from[sa_net::kMaxPlayers];

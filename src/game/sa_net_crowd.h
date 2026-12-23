@@ -20,7 +20,7 @@ namespace gtasa::net::crowd
 {
     constexpr uint32_t kOwnEvents = sa_net::kAnyOrderBelow; // event numbers below this are the game's own, a mod cannot send or see them
     enum : uint32_t { kEventHurt = 1, kEventTaken = 2, kEventMap = 3, kEventHit = 4, kEventKilled = 5, kEventShot = 6, kEventPush = 7, kEventThrown = 8, kEventBoom = 9, kEventPath = 10, kEventStuck = 11, kEventGone = 12, kEventHarm = 13, kEventRefused = 14, kEventBusted = 15 }; // value 0: the owner's number for it (hurt: value 1 how much); map: mapmods::mapSum(), value 1 the other mods' (modSum() in sa_net.cpp);
-    // hurt with a value 2 of 1: not the car, who sits at its wheel. [sa fork] harm: people of the sender's game hit this player, value 0 how much, whole (sa_net_harm.h)
+    // hurt with a value 2 of 1: not the car, who sits at its wheel. [sa fork] harm: people of the sender's game hit this player, value 0 how much, whole, value 1 (or none) how much their car lost (sa_net_harm.h)
     // hit: this player's own body lost value 0 and their car value 1 (kCarGone: it blew up); killed: to all, by player value 0
     // push: value 0 the owner's number for a car or kPlayersCar, then the twelve floats of a touch::Push
     // thrown, boom, path, stuck, gone: in the order of sa_net::things::Say (src/net/things.h)

@@ -14,10 +14,10 @@ namespace gtasa::net::harm
     {
         using namespace world;
 
-        uint32_t g_peds[sa_net::kMaxPlayers] = {};
+        uint32_t g_peds[sa_net::kMaxPlayers] = {}, g_cars[sa_net::kMaxPlayers] = {};
         int g_own = -1;
         bool g_fair[sa_net::kMaxPlayers] = {};
-        float g_lost[sa_net::kMaxPlayers] = {};
+        float g_lost[sa_net::kMaxPlayers] = {}, g_lostCar[sa_net::kMaxPlayers] = {};
         double g_next[sa_net::kMaxPlayers] = {};
         PS2Runtime::RecompiledFunction g_damage = nullptr;
 
@@ -56,19 +56,39 @@ namespace gtasa::net::harm
     }
 
     void install(PS2Runtime &runtime) { core::hook::replace(runtime, n::kFnDamagePed, &damageHook, g_damage, "net"); }
-    void watch(const uint32_t peds[sa_net::kMaxPlayers], int own, const bool fair[sa_net::kMaxPlayers])
+    void watch(const uint32_t peds[sa_net::kMaxPlayers], const uint32_t cars[sa_net::kMaxPlayers], int own, const bool fair[sa_net::kMaxPlayers])
     {
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             if (own < 0 || !peds[p])
-                g_lost[p] = 0;
-        std::copy(peds, peds + sa_net::kMaxPlayers, g_peds), std::copy(fair, fair + sa_net::kMaxPlayers, g_fair), g_own = own;
+                g_lost[p] = g_lostCar[p] = 0;
+        std::copy(peds, peds + sa_net::kMaxPlayers, g_peds), std::copy(cars, cars + sa_net::kMaxPlayers, g_cars), std::copy(fair, fair + sa_net::kMaxPlayers, g_fair), g_own = own;
     }
-    uint32_t take(int p, double now)
+    bool take(int p, double now, uint32_t &body, uint32_t &car)
     {
-        if (g_lost[p] < 1.0f || (now < g_next[p] && g_next[p] - now < 1000.0))
-            return 0;
-        const uint32_t lost = std::min(static_cast<uint32_t>(std::lround(g_lost[p])), kMostAtOnce);
-        g_lost[p] = 0, g_next[p] = now + 100.0;
-        return lost;
+        if ((g_lost[p] < 1.0f && g_lostCar[p] < 1.0f) || (now < g_next[p] && g_next[p] - now < 1000.0))
+            return false;
+        body = std::min(static_cast<uint32_t>(std::lround(g_lost[p])), kMostAtOnce), car = std::min(static_cast<uint32_t>(std::lround(g_lostCar[p])), kMostOfCar);
+        g_lost[p] = g_lostCar[p] = 0, g_next[p] = now + 100.0;
+        return true;
+    }
+    bool carHit(uint32_t by, uint32_t victim, const std::function<void()> &hit)
+    {
+        constexpr float kWholeCar = 5000.0f; // far above what sets it on fire
+        int p = sa_net::kMaxPlayers - 1;
+        while (p >= 0 && (p == g_own || !victim || g_cars[p] != victim))
+            --p;
+        if (g_own < 0 || p < 0 || !ownPerson(by) || !(rdf(victim + n::kVehHealth) > 0.0f))
+            return false;
+        if (sa_guest::rd8(by + a::kPedMadeBy) == 1 && rd32(by + n::kPedType) == 6 && !g_fair[p])
+            return false;
+        const uint8_t proofs = static_cast<uint8_t>(sa_guest::rd8(victim + a::kPhysProofs));
+        const float health = rdf(victim + n::kVehHealth);
+        sa_guest::wr8(victim + a::kPhysProofs, static_cast<uint8_t>(proofs & ~a::kPhysProofsAll));
+        wrf(victim + n::kVehHealth, kWholeCar);
+        hit();
+        g_lostCar[p] += std::fmax(0.0f, kWholeCar - std::fmax(0.0f, rdf(victim + n::kVehHealth)));
+        sa_guest::wr8(victim + a::kPhysProofs, static_cast<uint8_t>((sa_guest::rd8(victim + a::kPhysProofs) & ~a::kPhysProofsAll) | (proofs & a::kPhysProofsAll)));
+        wrf(victim + n::kVehHealth, health);
+        return true;
     }
 }
