@@ -214,6 +214,14 @@ namespace gtasa::coopstory
     // "Mission passed" texts: MISSION PASSED! with the cash (M_PASS), the respect (M_PASSR), both (M_PASSS) ...
     inline bool missionPassedLabel(const char *label) { return std::strncmp(label, "M_PASS", 6) == 0; }
 
+    // The cash in such a text, for the joiners as well: M_PASS and M_PASSS show "$" and the number; M_PASSR and the like have no cash. 0: none.
+    // The number comes from another game: one no mission pays is not taken.
+    inline int32_t passCash(const char *label, bool hasNumber, int32_t number)
+    {
+        const bool cash = std::strncmp(label, "M_PASS", 8) == 0 || std::strncmp(label, "M_PASSS", 8) == 0;
+        return cash && hasNumber && number > 0 && number <= 1000000 ? number : 0;
+    }
+
     // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
     // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.
     inline size_t operandLen(const uint8_t *p, size_t n)

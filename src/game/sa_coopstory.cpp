@@ -33,7 +33,7 @@ namespace gtasa::coopstory
         constexpr float kHostJumpM = 30.0f; // the host's CJ, between two frames of the host's own game: nothing that drives or flies does that
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
         // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
-        constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpCharArea = 0x0860;
+        constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpAddScore = 0x0109, kOpCharArea = 0x0860;
         constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's live elsewhere
 
         const uint8_t *ram() { return trainer::guestRam(); }
@@ -403,6 +403,8 @@ namespace gtasa::coopstory
                 else
                     trainer::showToast("MISSION PASSED!", 5.0f);
                 script::call(kOpPassedTune, {script::Arg::integer(1)}, [](const script::Result &) {});
+                if (const int32_t cash = passCash(label, H.passHasNumber != 0, H.passNumber)) // everybody is paid what the text says; the story itself stays each one's own
+                    script::call(kOpAddScore, {script::Arg::integer(0), script::Arg::integer(cash)}, [](const script::Result &) {});
                 g_passesShown.fetch_add(1);
                 std::fprintf(stderr, "[coopstory] the host passed the mission: %s %d\n", label[0] ? label : "-", H.passHasNumber ? H.passNumber : -1);
             }
