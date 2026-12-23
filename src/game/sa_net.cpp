@@ -2817,7 +2817,7 @@ namespace gtasa::net
         if (!g_on.load(std::memory_order_relaxed))
             return;
         lockMissions(false);
-        coopstory::props::beforeSave(); // [sa fork]
+        coopstory::props::beforeSave(), coopstory::hud::beforeSave(); // [sa fork]
         for (Ghost &g : g_ghosts)
             pose::beforeSave(g.posed); // [sa fork]
         for (const Blip *all : {g_blips, g_flags})

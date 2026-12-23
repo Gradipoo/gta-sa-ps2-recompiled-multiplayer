@@ -33,6 +33,13 @@ namespace gtasa::coopstory::hud
         std::vector<Blip> g_blips;
         bool g_news = false, g_follows = false;
         Shown g_here[1 + kMostCounters] = {}; // as shown here: the clock, then the counters
+        // What this game's own scripts had in a variable that holds a clock or a counter of the host's: it comes back when that goes, and before a save
+        struct Own
+        {
+            int32_t value = 0, shown = 0;
+            bool busy = false, saving = false; // the command that ends the clock has not run yet; the own value is in for a save, `shown` comes back
+        };
+        std::map<uint16_t, Own> g_own;
         struct Here
         {
             int32_t handle = 0;
@@ -56,6 +63,8 @@ namespace gtasa::coopstory::hud
             const uint32_t end = static_cast<uint32_t>(sa_guest::rd8(a::kScriptSpace + 3) | sa_guest::rd8(a::kScriptSpace + 4) << 8 | sa_guest::rd8(a::kScriptSpace + 5) << 16);
             return var >= 8 && var + 4 <= end && !(var & 3);
         }
+        // [sa fork] a joiner's: the host names it, so not the one that says "on a mission"
+        bool mayHold(uint32_t var) { return goodVar(var) && var != rd32(a::kOnMissionOfsVar); }
         int32_t value(uint16_t var) { return goodVar(var) ? static_cast<int32_t>(rd32(a::kScriptSpace + var)) : 0; }
 
         bool blipNow(uint32_t handle, Blip &b)
@@ -226,26 +235,47 @@ namespace gtasa::coopstory::hud
     }
     namespace
     {
+        void setValue(uint16_t var, int32_t v) { sa_guest::wr32(a::kScriptSpace + var, static_cast<uint32_t>(v)); }
+        bool shownHere(uint16_t var) { return std::any_of(std::begin(g_here), std::end(g_here), [var](const Shown &s) { return s.var == var; }); }
+        void giveBack()
+        {
+            for (auto it = g_own.begin(); it != g_own.end();)
+                if (it->second.busy || shownHere(it->first))
+                    ++it;
+                else
+                    setValue(it->first, it->second.value), it = g_own.erase(it);
+        }
         void showValues(bool follow)
         {
+            for (auto &[var, own] : g_own) // the save is written
+                if (std::exchange(own.saving, false))
+                    setValue(var, own.shown);
+            giveBack();
             for (int k = 0; k <= kMostCounters; ++k)
             {
                 Shown want = follow ? (k ? g_theirs.counter[k - 1] : g_theirs.clock) : Shown{};
-                if (!goodVar(want.var))
+                if (!mayHold(want.var))
                     want = {};
                 Shown &is = g_here[k];
                 const bool same = is.var == want.var && is.way == want.way && (k == 0 || is.line == want.line) && !std::memcmp(is.label, want.label, 8);
                 if (is.var && !same)
                 {
-                    if (!tryRun(k ? kCounterOff : kClockOff, {Arg::global(is.var)}))
-                        return;
+                    bool &busy = g_own[is.var].busy; // the clock runs on until the command has run
+                    busy = true;
+                    if (!script::call(k ? kCounterOff : kClockOff, {Arg::global(is.var)}, [var = is.var, round = g_round](const script::Result &) {
+                            if (const auto at = g_own.find(var); round == g_round && at != g_own.end())
+                                at->second.busy = false;
+                        }))
+                        return void(busy = false);
                     is = {};
                 }
                 if (!want.var)
                     continue;
-                const uint32_t at = a::kScriptSpace + want.var;
-                if (g_news && (k || !same || std::abs(static_cast<int64_t>(value(want.var)) - want.value) > 1000))
-                    sa_guest::wr32(at, static_cast<uint32_t>(want.value));
+                const auto [own, fresh] = g_own.try_emplace(want.var);
+                if (fresh)
+                    own->second.value = value(want.var);
+                if ((g_news || fresh) && (k || !same || std::abs(static_cast<int64_t>(value(want.var)) - want.value) > 1000))
+                    setValue(want.var, want.value);
                 if (!same)
                 {
                     char label[9] = {};
@@ -316,7 +346,7 @@ namespace gtasa::coopstory::hud
     }
     void frame(bool follow)
     {
-        if (!follow && !g_follows && g_shown.empty())
+        if (!follow && !g_follows && g_shown.empty() && g_own.empty())
             return;
         const bool dressing = std::any_of(g_shown.begin(), g_shown.end(), [](const auto &s) { return s.second.busy; });
         g_follows = follow;
@@ -324,9 +354,15 @@ namespace gtasa::coopstory::hud
         g_follows = follow || std::any_of(std::begin(g_here), std::end(g_here), [](const Shown &s) { return s.var; });
         g_news = dressing || std::any_of(g_shown.begin(), g_shown.end(), [](const auto &s) { return s.second.busy; }); // a new one gets its colour once it is there
     }
+    void beforeSave()
+    {
+        for (auto &[var, own] : g_own)
+            if (!std::exchange(own.saving, true))
+                own.shown = value(var), setValue(var, own.value);
+    }
     void worldGone()
     {
-        ++g_round, g_shown.clear(), g_mine.clear(), g_making = false, g_news = true;
+        ++g_round, g_shown.clear(), g_own.clear(), g_mine.clear(), g_making = false, g_news = true;
         std::fill(std::begin(g_here), std::end(g_here), Shown{});
     }
     std::string report()

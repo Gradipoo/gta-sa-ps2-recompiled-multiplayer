@@ -131,7 +131,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 184 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (184 bytes)");
+    check(sizeof(StateMsg) == 296 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (296 bytes)");
 
     // [0.4.2] the host's interior and its "mission passed", appended: an older host's 156 bytes still read, with them zero
     StateMsg full{};
@@ -152,6 +152,50 @@ int main()
     check(passCash("M_PASS", true, 5000) == 5000 && passCash("M_PASSS", true, 200) == 200 && passCash("M_PASSR", true, 5) == 0 && passCash("M_PASS", false, 5000) == 0 &&
               passCash("M_PASS", true, -5) == 0 && passCash("M_PASS", true, 2000000000) == 0,
           "the cash joiners get: what the text shows, no respect, nothing absurd");
+
+    // [sa fork] the last texts travel together: none lost, none twice
+    {
+        StateMsg t{};
+        const auto put = [&t](uint16_t op, const char *label) {
+            for (int k = kTextsBefore - 1; k > 0; --k)
+                t.before[k] = t.before[k - 1];
+            t.before[0].op = t.textOp, t.before[0].time = t.textTime, std::memcpy(t.before[0].label, t.textLabel, 8);
+            t.textOp = op, t.textTime = 5000, ++t.textSeq, std::memset(t.textLabel, 0, 8), std::memcpy(t.textLabel, label, std::strlen(label));
+        };
+        check(textsSince(t, 0).empty(), "no text yet: none");
+        put(0x00BC, "SWE_DEA"), put(0x00BA, "M_FAIL");
+        auto got = textsSince(t, 0);
+        check(got.size() == 2 && !std::strncmp(got[0].label, "SWE_DEA", 8) && got[0].op == 0x00BC && !std::strncmp(got[1].label, "M_FAIL", 8), "two texts of one frame: both, in order");
+        check(textsSince(t, 1).size() == 1 && textsSince(t, 2).empty(), "one seen: only the other; both seen: none twice");
+        for (int k = 0; k < 20; ++k)
+            put(0x00BC, k & 1 ? "ODD" : "EVEN");
+        got = textsSince(t, 2);
+        check(got.size() == kTextsBefore + 1 && !std::strncmp(got.back().label, "ODD", 8), "a long gap: the last ones that still travel");
+        put(0x03E5, "12345678");
+        check(!std::strncmp(textsSince(t, t.textSeq - 1)[0].label, "12345678", 8), "a label of eight characters");
+    }
+    {
+        StateMsg c{};
+        c.cutSeq = 4;
+        check(sceneOf(c) == 0, "no scene");
+        c.flags = kOnMission | kLoadsCutscene;
+        const uint32_t loads = sceneOf(c);
+        c.flags = kOnMission | kInCutscene, ++c.cutSeq;
+        check(loads == 5 && sceneOf(c) == loads, "a cutscene has one number from its loading on");
+    }
+    // [sa fork] a label in a script variable
+    {
+        const auto word = [](bool global, uint32_t at) { return global && at == 0x40 ? 2u : !global && at == 5 ? 1u : 99u; };
+        bool g = false;
+        uint32_t at = 0;
+        size_t n = 0;
+        const uint8_t v10[] = {10, 0x34, 0x12}, v11[] = {11, 7, 0}, v12[] = {12, 0, 1, 0x40, 0, 3, 0x80}, v13[] = {13, 20, 0, 5, 0, 3, 0}, out[] = {13, 20, 0, 6, 0, 3, 0};
+        check(textVariable(v10, 3, word, g, at, n) && g && at == 0x1234 && n == 3, "label: a global text variable");
+        check(textVariable(v11, 3, word, g, at, n) && !g && at == 7 && n == 3, "label: a local text variable");
+        check(textVariable(v12, 7, word, g, at, n) && g && at == 0x100 + 2 * 8 && n == 7, "label: a global array, its index a global");
+        check(textVariable(v13, 7, word, g, at, n) && !g && at == 22 && n == 7, "label: a local array, its index a local");
+        check(!textVariable(out, 7, word, g, at, n) && !textVariable(v10, 2, word, g, at, n) && !textVariable(var, 3, word, g, at, n), "label: outside its array, cut off, or a number: not one");
+    }
 
     // 01E3's number: a constant, a global (its offset), a local (its index)
     {
