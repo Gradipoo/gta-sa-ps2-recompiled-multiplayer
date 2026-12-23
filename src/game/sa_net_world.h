@@ -25,7 +25,7 @@ namespace gtasa::net::world
     using script::Arg;
 
     constexpr float kSpeedUnit = 50.0f;        // the game's speeds are metres per 1/50 s
-    constexpr float kCarHealthFloor = 400.0f;  // below 250 the game sets a car on fire; only the game it belongs to may decide that
+    constexpr float kCarHealthFloor = 260.0f;  // [sa fork] was 400: it smokes black from 390 on; below 250 the game sets a car on fire; only the game it belongs to may decide that
     constexpr float kBodiesMeet = 0.45f, kBodiesApart = 0.85f; // two people who stand next to each other are about 0.7 m apart
     constexpr int kPedTypeCivilian = 4;
     constexpr int kReactsToNothing = 65542;    // the decision maker the disc's missions give to people who must not mind what happens

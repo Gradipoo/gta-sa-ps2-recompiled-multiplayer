@@ -30,6 +30,7 @@ namespace gtasa::net::boom
     // what this player (`ped`: the address) has thrown and blown up since the last frame, for everybody
     std::vector<sa_net::ModEvent> newsOfOwn(uint32_t ped, const Names &names, double now);
     void showTheirs(const Thrower from[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &events, const Names &names, const float me[3], double now);
+    void silent(uint32_t car); // [sa fork] this car (address) is a wreck already: it becomes one in this frame or the next, without the explosion
     bool anyCopies();
     void forgetThings(); // also the end of a session
     // tests (`net trace`): every thing in flight or lying there, and every explosion, as this game has them

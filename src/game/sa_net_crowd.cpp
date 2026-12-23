@@ -2,6 +2,7 @@
 #include "game/sa_net_crowd.h"
 
 #include "game/sa_coopstory.h"
+#include "game/sa_net_boom.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_world.h"
@@ -61,6 +62,7 @@ namespace gtasa::net::crowd
             double nextDriver = 0, driverDead = 0;
             uint8_t weapon = 0, shots = 0; // [sa fork] in its hand here; how many of its owner's shots were seen here
             bool aims = false, counted = false;
+            bool wreck = false; // [sa fork] a car that had blown up before this game had a copy of it
             double nextArm = 0, aimAgain = 0;
             float written = 0, owed = 0; // the health given to it, and what it lost here since the last event
             Gait gait;
@@ -88,6 +90,7 @@ namespace gtasa::net::crowd
         };
         std::unordered_map<uint32_t, Took> g_took;
         std::vector<ModEvent> g_refusals;
+        double g_nextWreck = 0;
         int32_t g_reachFor = 0;
         double g_reachUntil = 0;
         std::vector<Adopted> g_adopted; // ours now: the game's own care of them begins a little later
@@ -547,7 +550,7 @@ namespace gtasa::net::crowd
                 const float away = metresApart(c.is.pos, at.me.pos);
                 if (c.made && !c.busy && !c.dead && isCar == cars && away > farthest)
                     far = &c, farthest = away;
-                else if (!c.made && !(c.is.flags & CrowdOne::Dead) && (isCar == cars || (isCar && c.is.driver)))
+                else if (!c.made && (isCar || !(c.is.flags & CrowdOne::Dead)) && (isCar == cars || (isCar && c.is.driver)))
                     nearest = std::min(nearest, away);
             }
             if (far && ((cars ? g_roomCars : g_roomPeople) < 0 || nearest + kNearerBy < farthest) && takeOut(*far))
@@ -574,7 +577,7 @@ namespace gtasa::net::crowd
         }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
-            if (now < c.nextTry || g_making >= kMakingMost || c.is.flags & CrowdOne::Dead)
+            if (now < c.nextTry || g_making >= kMakingMost || (c.is.flags & CrowdOne::Dead && !(c.is.flags & CrowdOne::Car)))
                 return;
             c.nextTry = now + 150.0;
             const CrowdOne e = c.is;
@@ -591,7 +594,7 @@ namespace gtasa::net::crowd
                         doneWith(e.model);
                     });
                 copyStep(key, kCreateCar, {i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
-                    c2.car = r2.out[0].asInt(), c2.made = true, c2.locked = false, c2.written = 0;
+                    c2.car = r2.out[0].asInt(), c2.made = true, c2.locked = false, c2.written = 0, c2.wreck = e.flags & CrowdOne::Dead;
                     run(kCarColour, {i(c2.car), i(e.colour[0]), i(e.colour[1])});
                     modelUsed(e.model);
                 });
@@ -739,6 +742,13 @@ namespace gtasa::net::crowd
             {
                 if (!c.dead)
                 {
+                    if (isCar && c.wreck) // one car a frame: a moment of its own for each explosion that is left out
+                    {
+                        if (at.now < g_nextWreck)
+                            return placeCar(entity, s.pos, s.vel, s.quat);
+                        g_nextWreck = at.now + 300.0;
+                        placeCar(entity, s.pos, s.vel, s.quat), boom::silent(entity);
+                    }
                     c.dead = true, c.deadAt = at.now;
                     if (isCar)
                         run(kExplodeCar, {i(c.car)});
