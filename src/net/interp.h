@@ -128,6 +128,9 @@ namespace sa_net
                 return true;
             for (int c = 0; c < 3; ++c)
                 out.pos[c] = a.pos[c] + (b.pos[c] - a.pos[c]) * k, out.vel[c] = a.vel[c] + (b.vel[c] - a.vel[c]) * k;
+            if (a.how & b.how & PlayerState::Upon && a.ride == b.ride)
+                for (int c = 0; c < 3; ++c)
+                    out.on[c] = a.on[c] + (b.on[c] - a.on[c]) * k;
             out.heading = wrapAngle(a.heading + wrapAngle(b.heading - a.heading) * k);
             mixQuat(a.quat, b.quat, k, out.quat);
             return true;

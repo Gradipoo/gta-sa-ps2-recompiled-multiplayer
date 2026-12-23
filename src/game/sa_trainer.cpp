@@ -689,7 +689,7 @@ namespace gtasa::trainer
                     return skipCall(ctx); // the caller's event (and the die task it holds) is destroyed right after
                 }
             }
-            if (rdu(getRegU32(ctx, 5)) == addr::kInAirEventVtbl && net::lying::is(rdu(getRegU32(ctx, 4) + 4u)))
+            if (net::lying::is(rdu(getRegU32(ctx, 4) + 4u)) && net::lying::unwanted(rdu(getRegU32(ctx, 5))))
                 return skipCall(ctx); // [sa fork] the copy of a player who was thrown off their feet: it lies, it does not fall
             g_origEventAdd(rdram, ctx, runtime);
         }

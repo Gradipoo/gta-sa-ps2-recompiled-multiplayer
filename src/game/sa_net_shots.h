@@ -16,7 +16,7 @@ namespace gtasa::net::shots
     inline bool isGun(uint32_t weapon) { return (weapon >= kFirstGun && weapon <= kSniper) || weapon == kMinigun; } // its bullets arrive at once
 
     // [sa fork] what is held up to aim: also rocket launchers and the flamethrower, which fire no bullets
-    inline bool canAim(uint32_t weapon) { return weapon >= kFirstGun && weapon <= kMinigun; }
+    inline bool canAim(uint32_t weapon) { return (weapon >= kFirstGun && weapon <= kMinigun) || weapon == 41 || weapon == 42; } // the spray can, the extinguisher
 
     struct Shot // the last one
     {

@@ -45,6 +45,7 @@ namespace gtasa::net::coop
     int32_t ghostPedOf(int player);
     const Seat &seatOf(int player);
     int ownId();
+    std::vector<sa_net::ModEvent> modNamesFor(uint8_t player); // sa_net_modnames.h, to who has just come
 
     // ---- Story together (plan step 4) ----
     // The host's choice (Gameplay > Online co-op > Story together, coop.story_together / SA_NET_STORY=1, off by default): the host's
