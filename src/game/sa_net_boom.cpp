@@ -4,6 +4,7 @@
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_swing.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/strfmt.h"
@@ -480,7 +481,11 @@ namespace gtasa::net::boom
                     has += isCopy(k) && g_slots[k].from == e.from;
                 if (who.ped && away < (t.what == kSatchel ? kMostAway : kFromHand) && near < kHearWithin && !over(e.from, t.number) &&
                     has < most && g_throws[e.from].take(now, 8, 4))
+                {
                     launch(e.from, who.ped, t, now);
+                    if (t.what != kRocket && t.what != kSeeker && std::hypot(t.speed[0], t.speed[1], t.speed[2]) > 0.5f) // [sa fork] not one that lies there already, told of again
+                        swing::g_heard[e.from] = {swing::kThrow, now};
+                }
                 continue;
             }
             if (say == Say::Boom && away < kMostAway && near < kHearWithin && g_booms[e.from].take(now, 16, 6))

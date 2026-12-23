@@ -18,6 +18,7 @@ namespace gtasa::net::swing
     {
         const char *name = nullptr, *block = nullptr;
     };
+    constexpr Move kThrow{"WEAPON_throw", "GRENADE"}; // of a grenade and whatever else is thrown: shown once it has left the hand
     // combos 4 to 14 of the disc's melee data; moves: three in a row, at somebody on the ground, while running
     inline Move moveOf(int combo, int move)
     {
