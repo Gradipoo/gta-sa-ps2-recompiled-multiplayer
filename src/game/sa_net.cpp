@@ -109,7 +109,7 @@ namespace gtasa::net
             uint16_t model = 0;                  // the car's
             uint8_t seat = 0;                    // Car: where the player sits in it, 0: at the wheel
             int skin = 0;                        // the person's model
-            uint8_t colour[2] = {}, weapon = 0;
+            uint8_t colour[2] = {}, extra[2] = {}, weapon = 0;
             int weaponWanted = -1;               // its model is being loaded
             Gait gait;
             double nextTry = 0, nextShot = 0, armAgain = 0, aimNext = 0, aimAgain = 0;
@@ -391,6 +391,7 @@ namespace gtasa::net
                 s.carHealth = static_cast<uint16_t>(std::fmax(0.0f, std::fmin(2000.0f, rdf(car + n::kVehHealth))));
                 s.colour[0] = static_cast<uint8_t>(sa_guest::rd8(car + a::kVehColours));
                 s.colour[1] = static_cast<uint8_t>(sa_guest::rd8(car + a::kVehColours + 1));
+                extrasOf(car, s.extra);
                 if (rd32(car + n::kVehDriver) == ped)
                 {
                     s.radio = radio::station(), s.taken = takenSeats(car);
@@ -584,6 +585,7 @@ namespace gtasa::net
                         g3.car = made_;
                         g3.model = s.model;
                         g3.colour[0] = s.colour[0], g3.colour[1] = s.colour[1];
+                        g3.extra[0] = s.extra[0], g3.extra[1] = s.extra[1];
                         run(kCarProofs, {i(g3.car), i(1), i(1), i(1), i(1), i(1)});
                         run(kLockDoors, {i(g3.car), i(2)});
                         run(kCarColour, {i(g3.car), i(s.colour[0]), i(s.colour[1])});
@@ -596,6 +598,7 @@ namespace gtasa::net
                     };
                     if (const int32_t kept = s.seat ? 0 : crowd::takeBack(p, s.model, s.pos, sa_clock::nowMsF())) // [sa fork] the car they left with somebody in it
                         return fill(g1, kept);
+                    nextExtras(s.model, s.extra);
                     makeStep(p, kCreateCar, {i(s.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [fill](Ghost &g3, const script::Result &r3) { fill(g3, r3.out[0].asInt()); });
                 });
             });
@@ -1140,7 +1143,7 @@ namespace gtasa::net
             }
             if (g.wreck && burnt && car && g.model == s->model)
                 return; // it lies where it blew up until its driver is somewhere else
-            const bool right = g.body == want && (want == Body::None || ped) && (want != Body::Car || (car && g.model == s->model && g.seat == s->seat)) && (want != Body::Ride || g.car == rideIn) && (want == Body::None || g.skin == skinOf(*s)) &&
+            const bool right = g.body == want && (want == Body::None || ped) && (want != Body::Car || (car && g.model == s->model && g.extra[0] == s->extra[0] && g.extra[1] == s->extra[1] && g.seat == s->seat)) && (want != Body::Ride || g.car == rideIn) && (want == Body::None || g.skin == skinOf(*s)) &&
                                (want != Body::Ride || now - g.satAt < 2000.0 || !wrongSeat(car, ped, s->seat));
             if (!right || g.wreck || (g.dead && s && !(s->flags & PlayerState::Dead)))
                 if (!leaveCar(p, g, s, now))

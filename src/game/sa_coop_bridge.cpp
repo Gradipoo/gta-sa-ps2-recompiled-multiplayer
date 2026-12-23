@@ -417,14 +417,12 @@ namespace gtasa::net::coop
                 puppet::dressPed(ped, g_looks[p].clothes, g_looks[p].character); // a ghost with a skin stays as it is (tried again when remade)
             }
         }
-        { // car damage: a driver's to everybody (on a change, and every 2 s while driving); the others' on their cars' copies here
+        { // car damage: a driver's (or of the car in which the game's own people drive this player) to everybody (on a change, and every 2 s while driving); the others' on their cars' copies here
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-            puppet::LocalState ls;
             Damage d;
-            if (puppet::localState(ls) && ls.inVehicle && ls.car.driver && ls.car.hasDamage)
+            if (const uint32_t car = carlook::ownRide(); car && carlook::hasTyres(car))
             {
-                d.known = true;
-                std::memcpy(d.wheels, ls.car.wheels, 4), std::memcpy(d.doors, ls.car.doors, 6), d.lights = ls.car.lights, d.panels = ls.car.panels;
+                d = carlook::damageOf(car);
                 if (!(d == g_myDamage) || t - g_damageSentAt > 2000.0)
                     g_myDamage = d, g_damageSentAt = t, put(kDamage, damageBody(d), toAll, send);
             }

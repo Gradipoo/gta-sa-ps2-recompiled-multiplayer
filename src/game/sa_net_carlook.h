@@ -24,6 +24,7 @@ namespace gtasa::net::carlook
         bool any() const;
     };
     bool hasDamage(uint32_t veh); // cars have it, not bikes, boats, trains
+    bool hasTyres(uint32_t veh); // cars and bikes: what damageOf tells of a bike is its two tyres (wheels 0 and 1)
     Damage damageOf(uint32_t veh);
     struct Matching // one copy: what was tried on it
     {
@@ -43,6 +44,8 @@ namespace gtasa::net::carlook
     // each frame, before match: a tyre of the car another player drives, shot on its copy here; its driver is told. `is`: what the driver last said;
     // `open`: the two can hurt each other, else the copy is mended and nobody is told
     void shotDriven(int player, int32_t car, bool open, Damage &is, std::vector<Body> &out);
+    // the car this player sits in, if it is this game's: driven by the player, or by one of the game's own people. 0: none, or another player's
+    uint32_t ownRide();
     void heard(int from, const Body &b, bool open);
     void forget(int player); // -1: everybody
 }

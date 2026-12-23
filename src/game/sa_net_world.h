@@ -164,6 +164,18 @@ namespace gtasa::net::world
     inline void killPerson(int32_t ped) { run(kDamageChar, {i(ped), i(5000), i(0)}); }
 
     // a person's or car's rotation and place, read and written
+    // [sa fork] the two extra pieces a vehicle was made with (net/protocol.h, packModel), and the same ones for the next of that model: right before
+    // the command that makes it
+    inline void extrasOf(uint32_t car, uint8_t extra[2])
+    {
+        constexpr uint32_t kVehExtras = 0x440u;
+        for (uint32_t k = 0; k < 2; ++k)
+        {
+            const uint32_t v = sa_guest::rd8(car + kVehExtras + k);
+            extra[k] = static_cast<uint8_t>(v < sa_net::kLastExtra ? v + 1 : 0);
+        }
+    }
+    inline void nextExtras(int model, const uint8_t extra[2]) { run(0x0506, {i(model), i(extra[0] - 1), i(extra[1] - 1)}); } // SET_CAR_MODEL_COMPONENTS
     inline void readPose(uint32_t entity, float pos[3], float quat[4])
     {
         const uint32_t m = rd32(entity + n::kEntMatrix);

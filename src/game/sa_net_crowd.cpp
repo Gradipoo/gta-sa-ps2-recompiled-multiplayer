@@ -455,6 +455,7 @@ namespace gtasa::net::crowd
                     e.model = static_cast<uint16_t>(shownCar(w.entity));
                     readPose(w.entity, e.pos, e.quat);
                     e.colour[0] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours)), e.colour[1] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours + 1));
+                    extrasOf(w.entity, e.extra);
                     if (const uint32_t d = rd32(w.entity + n::kVehDriver); sa_guest::inRam(d, n::kPedPoolStride))
                     {
                         if (!(rdf(d + n::kPedHealth) > 0.0f))
@@ -818,6 +819,7 @@ namespace gtasa::net::crowd
                         c2.weapon = 0, c2.aims = c2.counted = false;
                         doneWith(e.model);
                     });
+                nextExtras(e.model, e.extra);
                 copyStep(key, kCreateCar, {i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [key, e](Copy &c2, const script::Result &r2) {
                     takeLog("copy made", key, r2.out[0].asInt());
                     c2.car = r2.out[0].asInt(), c2.made = true, c2.locked = false, c2.written = 0, c2.wreck = e.flags & CrowdOne::Dead;

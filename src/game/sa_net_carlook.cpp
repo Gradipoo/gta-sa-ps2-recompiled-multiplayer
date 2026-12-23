@@ -60,7 +60,7 @@ namespace gtasa::net::carlook
             l.parts = tuning::fittedAll(car);
             std::sort(l.parts.begin(), l.parts.end());
             l.parts.resize(std::min(l.parts.size(), kMostParts));
-            if (withDamage && hasDamage(car))
+            if (withDamage && hasTyres(car))
                 l.damage = damageOf(car);
             return l;
         }
@@ -175,10 +175,39 @@ namespace gtasa::net::carlook
         const uint32_t t = sa_guest::rd8(veh + kVehType);
         return t <= 4u || t == 7u || t == 8u || t == 11u;
     }
+    namespace
+    {
+        bool isBike(uint32_t veh)
+        {
+            const uint32_t t = sa_guest::rd8(veh + kVehType);
+            return t == 9u || t == 10u;
+        }
+    }
+    bool hasTyres(uint32_t veh) { return hasDamage(veh) || isBike(veh); }
+    namespace
+    {
+        // where the state of its tyre w is kept (0: it holds air), 0: it has no such tyre. A bike's found by bursting them, 2026-12-23
+        uint32_t tyreAt(uint32_t veh, uint32_t w)
+        {
+            constexpr uint32_t kBikeWheels = 0x698u;
+            return hasDamage(veh) ? veh + kDmgWheels + w : isBike(veh) && w < 2 ? veh + kBikeWheels + w : 0;
+        }
+        bool flat(uint32_t veh, uint32_t w)
+        {
+            const uint32_t at = tyreAt(veh, w);
+            return at && sa_guest::rd8(at);
+        }
+    }
     Damage damageOf(uint32_t veh)
     {
         Damage d;
         d.known = true;
+        if (isBike(veh))
+        {
+            for (uint32_t k = 0; k < 2; ++k)
+                d.wheels[k] = flat(veh, k);
+            return d;
+        }
         for (uint32_t k = 0; k < 4; ++k)
             d.wheels[k] = static_cast<uint8_t>(sa_guest::rd8(veh + kDmgWheels + k));
         for (uint32_t k = 0; k < 6; ++k) // 1 is a door that swings open: that comes and goes
@@ -190,12 +219,14 @@ namespace gtasa::net::carlook
     void match(Matching &m, int32_t h, const Damage &want, double now)
     {
         const uint32_t veh = carOf(h);
-        if (!veh || !hasDamage(veh) || now < m.next)
+        if (!veh || !hasTyres(veh) || now < m.next)
             return;
         m.next = now + 330.0;
         if (m.car != h)
             m.car = h, std::memset(m.want, 0xFF, sizeof m.want), std::memset(m.tries, 0, sizeof m.tries);
-        sa_guest::wr32(veh + kDmgLights, want.lights);
+        const bool bike = isBike(veh);
+        if (!bike)
+            sa_guest::wr32(veh + kDmgLights, want.lights);
         using script::Arg;
         int budget = 4;
         const Arg car = Arg::integer(h);
@@ -206,7 +237,7 @@ namespace gtasa::net::carlook
             return m.tries[k] < 2 ? (++m.tries[k], true) : false;
         };
         const auto same = [&m](int k, bool is) { return is ? (m.tries[k] = 0, true) : false; }; // it fits: what happens to it later is tried anew
-        for (int d = 0; d < 6 && budget > 0; ++d)
+        for (int d = 0; d < 6 && budget > 0 && !bike; ++d)
         {
             const uint8_t w = want.doors[d], have = static_cast<uint8_t>(sa_guest::rd8(veh + kDmgDoors + static_cast<uint32_t>(d)));
             if (same(d, w == have) || w > 4 || !tryOnce(d, w))
@@ -218,8 +249,8 @@ namespace gtasa::net::carlook
             else if ((w < 2 && have >= 2) || have == 4)
                 cmd(0x068A, {car, Arg::integer(d)}); // FIX_CAR_DOOR
         }
-        const uint32_t havePanels = rd32(veh + kDmgPanels);
-        for (int p = 0; p < 7 && budget > 0; ++p)
+        const uint32_t havePanels = bike ? 0 : rd32(veh + kDmgPanels);
+        for (int p = 0; p < 7 && budget > 0 && !bike; ++p)
         {
             const uint32_t w = want.panels >> (4 * p) & 0xFu, have = havePanels >> (4 * p) & 0xFu;
             if (same(6 + p, w == have) || !tryOnce(6 + p, static_cast<uint8_t>(w)))
@@ -233,13 +264,24 @@ namespace gtasa::net::carlook
         }
         for (int w = 0; w < 4 && budget > 0; ++w)
         {
-            const uint8_t ww = want.wheels[w], have = static_cast<uint8_t>(sa_guest::rd8(veh + kDmgWheels + static_cast<uint32_t>(w)));
-            if (same(13 + w, (ww != 0) == (have != 0)) || !tryOnce(13 + w, ww))
+            const uint8_t ww = want.wheels[w];
+            const uint32_t at = tyreAt(veh, static_cast<uint32_t>(w));
+            if (!at || same(13 + w, (ww != 0) == flat(veh, static_cast<uint32_t>(w))) || !tryOnce(13 + w, ww))
                 continue;
+            if (bike && !ww)
+            {
+                sa_guest::wr8(at, 0); // FIX_CAR_TYRE writes where a car keeps it: into a bike's matrix
+                continue;
+            }
             cmd(ww ? 0x04FE : 0x0699, {car, Arg::integer(w)}); // BURST_CAR_TYRE / FIX_CAR_TYRE
         }
     }
 
+    uint32_t ownRide()
+    {
+        const uint32_t mine = vehicleOf(rd32(a::kPlayersPed));
+        return mine && sa_guest::inRam(rd32(mine + n::kVehDriver), n::kPedPoolStride) && !crowd::isCopyCar(mine) ? mine : 0;
+    }
     void frame(int own, const Theirs (&theirs)[sa_net::kMaxPlayers], double now, std::vector<Body> &out)
     {
         g_now = now, g_own = own;
@@ -247,8 +289,7 @@ namespace gtasa::net::carlook
         if (own < 0 || (now < g_next && g_next - now < 1000.0))
             return;
         g_next = now + kLookEveryMs;
-        const uint32_t me = rd32(a::kPlayersPed), mine = vehicleOf(me);
-        if (mine && rd32(mine + n::kVehDriver) == me)
+        if (const uint32_t mine = ownRide())
             tell(kDriven, mine, true, now, out);
         else
             g_told.erase(kDriven);
@@ -263,23 +304,18 @@ namespace gtasa::net::carlook
         if (g_told.size() > kMostKnown)
             g_told.clear();
         std::erase_if(g_known, [&](const auto &k) { return now - k.second.heard > kForgetMs; });
-        for (auto &[key, k] : g_known)
-        {
-            const auto [player, number] = key;
-            show(k, number == kDriven ? theirs[player].car : crowd::copyCar(static_cast<uint32_t>(player) << 16 | number), now);
-        }
-        // a tyre of a copy that this player has shot: its owner's car has it too
+        // a tyre of a copy that this player has shot: its owner's car has it too (before show() below mends what the owner has not told of)
         if (g_shotTyres.size() > kMostKnown)
             g_shotTyres.clear();
         crowd::eachCopyCar([&](uint32_t which, int32_t handle) {
             const uint32_t car = carOf(handle);
-            if (!car || !hasDamage(car))
+            if (!car || !hasTyres(car))
                 return;
             const auto k = g_known.find({static_cast<int>(which >> 16), which & 0xFFFFu});
             for (uint32_t w = 0; w < 4; ++w)
             {
                 const uint8_t bit = static_cast<uint8_t>(1u << w);
-                if (!sa_guest::rd8(car + kDmgWheels + w))
+                if (!flat(car, w))
                 {
                     if (const auto s = g_shotTyres.find(which); s != g_shotTyres.end())
                         s->second &= static_cast<uint8_t>(~bit);
@@ -292,28 +328,35 @@ namespace gtasa::net::carlook
                 Body b{kTyre};
                 put32(b, which), b.push_back(static_cast<uint8_t>(w));
                 out.push_back(std::move(b));
+                if (k != g_known.end())
+                    k->second.is.damage.wheels[w] = 1; // until its owner tells of it: not mended in between
             }
         });
+        for (auto &[key, k] : g_known)
+        {
+            const auto [player, number] = key;
+            show(k, number == kDriven ? theirs[player].car : crowd::copyCar(static_cast<uint32_t>(player) << 16 | number), now);
+        }
     }
     void shotDriven(int player, int32_t handle, bool open, Damage &is, std::vector<Body> &out)
     {
         static struct { int32_t car; uint8_t flat; } last[sa_net::kMaxPlayers] = {};
         auto &l = last[player];
         const uint32_t car = carOf(handle);
-        if (!car || !hasDamage(car))
+        if (!car || !hasTyres(car))
             return void(l = {});
-        uint8_t flat = 0;
+        uint8_t gone = 0;
         for (uint32_t w = 0; w < 4; ++w)
-            flat = static_cast<uint8_t>(flat | (sa_guest::rd8(car + kDmgWheels + w) ? 1u << w : 0u));
+            gone = static_cast<uint8_t>(gone | (flat(car, w) ? 1u << w : 0u));
         for (uint32_t w = 0; w < 4 && open && l.car == handle && is.known; ++w) // not open: match() mends the copy
-            if (flat >> w & 1 && !(l.flat >> w & 1) && !is.wheels[w])
+            if (gone >> w & 1 && !(l.flat >> w & 1) && !is.wheels[w])
             {
                 Body b{kTyre};
                 put32(b, static_cast<uint32_t>(player) << 16 | 0xFFFFu), b.push_back(static_cast<uint8_t>(w));
                 out.push_back(std::move(b));
                 is.wheels[w] = 1; // until the driver tells of it: not mended in between
             }
-        l = {handle, flat};
+        l = {handle, gone};
     }
     void heard(int from, const Body &b, bool open)
     {
@@ -324,9 +367,8 @@ namespace gtasa::net::carlook
             const uint32_t which = get32(&b[1]); // everybody hears of it, and every game counts its cars from the same number
             if ((which & 0xFFFFu) == 0xFFFFu && !open)
                 return;
-            const uint32_t me = rd32(a::kPlayersPed), mine = vehicleOf(me);
-            const uint32_t car = static_cast<int>(which >> 16) != g_own ? 0 : (which & 0xFFFFu) != 0xFFFFu ? crowd::ownCar(which) : mine && rd32(mine + n::kVehDriver) == me ? mine : 0;
-            if (car && hasDamage(car) && !sa_guest::rd8(car + kDmgWheels + b[5]))
+            const uint32_t car = static_cast<int>(which >> 16) != g_own ? 0 : (which & 0xFFFFu) != 0xFFFFu ? crowd::ownCar(which) : ownRide();
+            if (car && tyreAt(car, b[5]) && !flat(car, b[5]))
                 if (const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car))
                     run(0x04FE, {i(h), i(b[5])});
             return;
