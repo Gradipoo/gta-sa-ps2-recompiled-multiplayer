@@ -24,9 +24,10 @@ namespace sa_net
 
         constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 16 * kMaxPlayers;
         constexpr size_t kAroundBytes = 28; // UDP and IP put this much around every datagram
-        // An event that is not confirmed goes out again after so long, the first time before any answer can be here: what is lost (a shot,
-        // a crash) would be seen too late otherwise.
-        constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0};
+        // An event that is not confirmed goes out again after so long at least, [sa fork] and not before its answer can be here: on a slow line
+        // everything went out two or three times. A line that loses datagrams (`lost`, 0..1) gets the first copy at once all the same: what is
+        // lost (a shot, a crash) would be seen too late otherwise.
+        constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0}, kEventAgainMost = 500.0, kEventLoss = 0.02;
         constexpr size_t kMostKnown = 256, kMostKnocks = 4;
         constexpr double kKnockMs = 5000.0, kNoMs = 120000.0, kKickMs = 60000.0, kBlockedIpMs = 600000.0; // a visitor who has gone; how long a no holds, and a kick
         constexpr int kStretchRounds = 20000; // some ten milliseconds, once per session
@@ -452,7 +453,10 @@ namespace sa_net
                 continue;
             if (w.tries == 0)
                 w.left = now;
-            w.again = now + kEventAgainMs[std::min<size_t>(static_cast<size_t>(w.tries++), std::size(kEventAgainMs) - 1)];
+            ++(w.tries ? m_count.again : m_count.events);
+            const double least = kEventAgainMs[std::min<size_t>(static_cast<size_t>(w.tries), std::size(kEventAgainMs) - 1)];
+            const bool early = w.tries++ == 0 && l.lost >= kEventLoss;
+            w.again = now + (early || l.wayMs < 0 ? least : std::clamp(l.wayMs + std::max(20.0, 4.0 * l.wayOff), least, kEventAgainMost));
             Message m;
             m.type = Type::Event, m.seq = l.first + static_cast<uint32_t>(k), m.event = w.event;
             sendTo(partner, m, now);

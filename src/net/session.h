@@ -23,6 +23,7 @@ namespace sa_net
 
     struct Counters
     {
+        uint64_t events = 0, again = 0; // [sa fork] events that went out, and how often one went out once more
         uint64_t sent = 0, received = 0, bad = 0, strange = 0, limited = 0, sentBytes = 0; // sentBytes: with the 28 of UDP and IP; bad: not a valid message; strange: no such guest / token
     };
 
