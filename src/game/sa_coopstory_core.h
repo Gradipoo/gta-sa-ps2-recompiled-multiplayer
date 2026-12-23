@@ -14,6 +14,14 @@
 namespace gtasa::coopstory
 {
 #pragma pack(push, 1)
+    struct TextMsg // [sa fork] one of the texts before the state's newest one
+    {
+        uint16_t op;
+        int16_t flag;
+        int32_t time;
+        char label[8];
+    };
+    constexpr int kTextsBefore = 7; // [sa fork] so a state carries the last eight
     struct StateMsg // host -> joiners
     {
         uint8_t sub;        // kSubState
@@ -45,6 +53,7 @@ namespace gtasa::coopstory
         int32_t passTime;     // its time in ms
         uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
         uint8_t reserved2[3];
+        TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
     };
     struct VoteMsg // joiner -> host
     {
@@ -54,7 +63,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(StateMsg) == 184 && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 16 && sizeof(StateMsg) == 184 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -63,6 +72,23 @@ namespace gtasa::coopstory
         std::memset(&out, 0, sizeof out);
         std::memcpy(&out, body, std::min(n, sizeof out));
         return true;
+    }
+    // [sa fork] The texts of a state that come after number `seen`, the oldest first; at most those the state still carries
+    inline std::vector<TextMsg> textsSince(const StateMsg &s, uint32_t seen)
+    {
+        std::vector<TextMsg> out;
+        const uint32_t many = s.textSeq - seen;
+        for (uint32_t back = std::min<uint32_t>(many, kTextsBefore + 1); back-- > 0;)
+        {
+            TextMsg t{};
+            if (back)
+                t = s.before[back - 1];
+            else
+                t.op = s.textOp, t.flag = s.textFlag, t.time = s.textTime, std::memcpy(t.label, s.textLabel, 8);
+            if (t.op && t.label[0])
+                out.push_back(t);
+        }
+        return out;
     }
     constexpr int kSpecialModel0 = 289; // slot k (1..10) is model 289 + k
     constexpr uint8_t kSubState = 1, kSubVote = 2;
@@ -158,6 +184,26 @@ namespace gtasa::coopstory
             out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
         }
         return len <= n;
+    }
+
+    // [sa fork] A text held in a script variable at `p`: types 10 / 11 (8 bytes, global / local), 16 / 17 (16 bytes) and arrays of them (12 / 13,
+    // 18 / 19: base, index variable, size, flags; 0x80: the index is a global), as sa_cleo.cpp reads them. `at`: a global's byte offset in the
+    // script space, a local's index. `word(global, at)`: the value of a variable. False: no such operand, or outside its array.
+    template <class Word>
+    bool textVariable(const uint8_t *p, size_t n, Word word, bool &global, uint32_t &at, size_t &len)
+    {
+        const uint8_t t = n ? p[0] : 0;
+        const auto u16 = [p](size_t k) { return (uint32_t)(p[k] | p[k + 1] << 8); };
+        if ((t == 10 || t == 11 || t == 16 || t == 17) && n >= 3)
+            return global = !(t & 1), at = u16(1), len = 3, true;
+        if ((t != 12 && t != 13 && t != 18 && t != 19) || n < 7)
+            return false;
+        global = !(t & 1), len = 7;
+        const uint32_t index = word((p[6] & 0x80) != 0, u16(3)), words = t < 16 ? 2u : 4u;
+        if (index >= (p[5] ? p[5] : 256u))
+            return false;
+        at = u16(1) + index * words * (global ? 4u : 1u);
+        return true;
     }
 
     // The cutscene name from LOAD_CUTSCENE's operand bytes `p` (at most `n`): see labelOperand.

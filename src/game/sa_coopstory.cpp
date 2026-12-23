@@ -30,14 +30,16 @@ namespace gtasa::coopstory
         constexpr int kEveryMs = 500, kHostQuietMs = 3000, kSkipPulse = 8, kEndQuietFrames = 20;
         constexpr uint32_t kOffScriptIp = 0x14, kScriptIsMission = 0xDC;
         constexpr uint16_t kOpLaunchMission = 0x0417, kOpLoadCutscene = 0x02E4, kOpStartCutscene = 0x02E7, kOpClearCutscene = 0x02EA;
-        constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5;
+        constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5,
+                           kOpPrint = 0x00BB; // [sa fork] PRINT: as PRINT_NOW, but behind the texts that wait
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
         constexpr float kHostJumpM = 30.0f; // the host's CJ, between two frames of the host's own game: nothing that drives or flies does that
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
         // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
         constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpAddScore = 0x0109, kOpCharArea = 0x0860;
-        constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's live elsewhere
+        constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's: addr::kMissionLocals
+        constexpr int kSameTextMs = 250; // [sa fork] a script that shows its text again every frame
 
         const uint8_t *ram() { return trainer::guestRam(); }
         bool span(uint32_t a, uint32_t n) { return ram() && sa_guest::inSpan(a, n); }
@@ -48,6 +50,41 @@ namespace gtasa::coopstory
             if (span(a, 2))
                 std::memcpy(&v, ram() + a, 2);
             return v;
+        }
+
+        // [sa fork] a variable of `script` (global: its byte offset in the script space, else its index), and the operands that may be one
+        bool scriptWord(uint32_t script, bool global, uint32_t at, uint32_t &v)
+        {
+            const bool mission = ram()[script + kScriptIsMission] != 0;
+            if (global ? at < 8 || at >= 0x20000 : at >= (mission ? 1024u : 32u))
+                return false;
+            const uint32_t from = global ? addr::kScriptSpace + at : (mission ? addr::kMissionLocals : script + kOffScriptLocals) + 4u * at;
+            return span(from, 4) && (v = r32(from), true);
+        }
+        bool labelOf(uint32_t script, const uint8_t *p, size_t n, char out[9], size_t &len)
+        {
+            if (labelOperand(p, n, out, len))
+                return true;
+            bool global = false;
+            uint32_t at = 0, w[2] = {};
+            const auto word = [script](bool g, uint32_t a) { uint32_t v = 0; return scriptWord(script, g, a, v) ? v : ~0u; };
+            if (!textVariable(p, n, word, global, at, len) || !scriptWord(script, global, at, w[0]) || !scriptWord(script, global, at + (global ? 4u : 1u), w[1]))
+                return false;
+            uint8_t raw[9] = {9};
+            std::memcpy(raw + 1, w, 8);
+            size_t rawLen = 0;
+            return labelOperand(raw, sizeof raw, out, rawLen) && out[0];
+        }
+        bool numberOf(uint32_t script, const uint8_t *p, size_t n, int32_t &v, size_t &len, bool &known)
+        {
+            int kind = 0;
+            if (!numberOperand(p, n, v, len, kind))
+                return false;
+            uint32_t w = 0;
+            known = kind == 0 || scriptWord(script, kind == 1, (uint32_t)v, w);
+            if (kind)
+                v = (int32_t)w;
+            return true;
         }
 
         std::mutex g_mu;
@@ -74,6 +111,8 @@ namespace gtasa::coopstory
             int16_t textFlag = 0;
             int32_t textTime = 0;
             char textLabel[9] = {};
+            TextMsg before[kTextsBefore] = {}; // [sa fork] the ones before it, the newest first
+            Clock::time_point textAt{};
             uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
             char specials[10][9] = {};       // what its scripts loaded into the special character slots 1..10
             uint8_t here = 0;                // the interior its CJ is in now (net thread: netTick)
@@ -382,19 +421,24 @@ namespace gtasa::coopstory
             }
             if (H.textSeq != A.textSeq)
             {
-                A.textSeq = H.textSeq;
-                char label[9] = {};
-                std::memcpy(label, H.textLabel, 8);
-                if ((H.flags & kOnMission) && label[0])
+                // [sa fork] every one since the last state, in order; the mission's last ones ("MISSION FAILED!") also when it is over by now
+                const bool its = (H.flags & kOnMission) || H.ended != A.ended;
+                for (const TextMsg &t : textsSince(H, A.textSeq))
                 {
-                    if (H.textOp == kOpPrintHelp)
+                    if (!its)
+                        break;
+                    char label[9] = {};
+                    std::memcpy(label, t.label, 8);
+                    if (t.op == kOpPrintHelp)
                         script::call(kOpPrintHelp, {script::Arg::text(label)}, [](const script::Result &) {});
-                    else if (H.textOp == kOpPrintNow || H.textOp == kOpPrintBig)
-                        script::call(H.textOp, {script::Arg::text(label), script::Arg::integer(H.textTime), script::Arg::integer(H.textFlag)},
-                                     [](const script::Result &) {});
+                    else if (t.op == kOpPrintNow || t.op == kOpPrintBig || t.op == kOpPrint)
+                        script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
+                    else
+                        continue;
                     g_textsShown.fetch_add(1);
-                    std::fprintf(stderr, "[coopstory] the host's text %s (%04X)\n", label, H.textOp);
+                    std::fprintf(stderr, "[coopstory] the host's text %s (%04X)\n", label, t.op);
                 }
+                A.textSeq = H.textSeq;
             }
             if (H.missionSeq != A.missionSeq)
             {
@@ -555,7 +599,7 @@ namespace gtasa::coopstory
             props::observe(op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
         }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
-            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
+            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpPrint && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
             op != kOpPrintNumberBig)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
@@ -592,12 +636,13 @@ namespace gtasa::coopstory
         case kOpMissionText:
         {
             size_t len = 0;
-            if (labelOperand(p, 20, L.missionText, len))
+            if (labelOf(script, p, 20, L.missionText, len))
                 g_dirty = true;
             break;
         }
         case kOpPrintNow:
         case kOpPrintBig:
+        case kOpPrint:
         case kOpPrintHelp:
         {
             if (L.mission < 0 || !L.shared) // only a shared mission's texts are
@@ -605,12 +650,20 @@ namespace gtasa::coopstory
             char label[9];
             size_t len = 0, l2 = 0, l3 = 0;
             int32_t time = 0, flag = 0;
-            if (!labelOperand(p, 20, label, len))
+            bool k1 = true, k2 = true;
+            if (!labelOf(script, p, 20, label, len))
                 return;
-            if (op != kOpPrintHelp && (!intOperand(p + len, 20 - len, time, l2) || !intOperand(p + len + l2, 20 - len - l2, flag, l3)))
-                return; // a variable time or style: not shared
+            if (op != kOpPrintHelp && (!numberOf(script, p + len, 20 - len, time, l2, k1) || !numberOf(script, p + len + l2, 20 - len - l2, flag, l3, k2) || !k1 || !k2))
+                return; // a time or style this game cannot read: not shared
+            const auto now = Clock::now();
+            if (op == L.textOp && !std::memcmp(label, L.textLabel, 8) && now - L.textAt < std::chrono::milliseconds(kSameTextMs))
+                break; // [sa fork] shown again every frame: it does not push the others out
+            for (int k = kTextsBefore - 1; k > 0; --k)
+                L.before[k] = L.before[k - 1];
+            L.before[0].op = L.textOp, L.before[0].flag = L.textFlag, L.before[0].time = L.textTime;
+            std::memcpy(L.before[0].label, L.textLabel, 8);
             std::memcpy(L.textLabel, label, 9);
-            L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, ++L.textSeq, g_dirty = true;
+            L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, L.textAt = now, ++L.textSeq, g_dirty = true;
             break;
         }
         case kOpLoadSpecial:
@@ -635,20 +688,14 @@ namespace gtasa::coopstory
             char label[9];
             size_t len = 0, l2 = 0, l3 = 0, l4 = 0;
             int32_t number = 0, time = 5000, style = 1;
-            int kind = 0;
-            if (!labelOperand(p, 20, label, len) || !missionPassedLabel(label) || !numberOperand(p + len, 20 - len, number, l2, kind))
-                return;
             bool known = true;
-            if (kind == 1) // a global: its value in the script space
-                known = number >= 0 && number < 0x20000, number = known ? (int32_t)r32(addr::kScriptSpace + (uint32_t)number) : 0;
-            else if (kind == 2) // a local: the script's own, unless a mission's (those live in a table of their own)
-                known = !ram()[script + kScriptIsMission] && number >= 0 && number < 32,
-                number = known ? (int32_t)r32(script + kOffScriptLocals + 4u * (uint32_t)number) : 0;
+            if (!labelOf(script, p, 20, label, len) || !missionPassedLabel(label) || !numberOf(script, p + len, 20 - len, number, l2, known))
+                return;
             if (intOperand(p + len + l2, 20 - len - l2, time, l3))
                 intOperand(p + len + l2 + l3, 20 - len - l2 - l3, style, l4);
             std::memcpy(L.passLabel, label, 9);
             L.passNumber = number, L.passHasNumber = known, L.passTime = time, L.passStyle = (int16_t)style, ++L.passSeq, g_dirty = true;
-            std::fprintf(stderr, "[coopstory] mission %d passed: %s %d%s\n", L.mission, label, number, known ? "" : " (a mission variable: not shared)");
+            std::fprintf(stderr, "[coopstory] mission %d passed: %s %d%s\n", L.mission, label, number, known ? "" : " (a variable this game cannot read: not shared)");
             break;
         }
         case kOpSelectInterior:
@@ -782,6 +829,7 @@ namespace gtasa::coopstory
             std::memcpy(s.missionText, L.missionText, 8);
             s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime;
             std::memcpy(s.textLabel, L.textLabel, 8);
+            std::memcpy(s.before, L.before, sizeof s.before);
             for (int k = 0; k < 10; ++k)
                 std::memcpy(s.specials[k], L.specials[k], 8);
             s.area = area, s.jumpSeq = L.jumps;
