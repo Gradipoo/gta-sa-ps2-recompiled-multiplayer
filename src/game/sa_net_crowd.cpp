@@ -845,6 +845,33 @@ namespace gtasa::net::crowd
             armCopy(key, c, s, heading, at);
         }
 
+        // Two players come near each other: the same parking places are full in both games. The one who follows clears their own car away where a copy
+        // of the leader's stands: a random one, empty, that no player has driven.
+        void clearDoubles(const Around &at)
+        {
+            constexpr float kSamePlace = 2.5f;
+            static double next = 0;
+            if (makesOwn() || g_copies.empty() || (at.now < next && next < at.now + 1000.0))
+                return;
+            next = at.now + 300.0;
+            const int leader = g_with[at.own];
+            const uint32_t mine = vehicleOf(rd32(a::kPlayersPed));
+            eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
+                if (car == mine || g_foreignCars.count(h) || (g_reachFor == h && at.now < g_reachUntil) || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end())
+                    return;
+                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); (by != 1 && by != 3) || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
+                    return;
+                for (uint32_t s = 0; s < 9; ++s)
+                    if (rd32(car + n::kVehDriver + 4 * s))
+                        return;
+                float pos[3];
+                entityPosition(car, pos);
+                for (const auto &[key, c] : g_copies)
+                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < kSamePlace)
+                        return void(tryRun(kDeleteCar, {i(h)}));
+            });
+        }
+
         // "Enter a car" next to a copy: it is this game's from now on, so the game's own way into it - and the driver's out of it - works
         void takeOver(const Around &at, std::vector<ModEvent> &out)
         {
@@ -979,7 +1006,7 @@ namespace gtasa::net::crowd
                 c.is = e, c.heard = at.now, c.area = at.me.area;
             }
         if (at.connected)
-            takeOver(at, out);
+            takeOver(at, out), clearDoubles(at);
         if (!g_copies.empty())
         {
             const bool many = 1 + std::count(at.seen, at.seen + sa_net::kMaxPlayers, true) >= kManyPlayers;
