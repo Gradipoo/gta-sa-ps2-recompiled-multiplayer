@@ -8,6 +8,7 @@
 #include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
 #include "util/clock.h"
+#include "util/env.h"
 #include "game/sa_newids.h"
 #include "game/sa_trainer.h"
 #include "net/interp.h"
@@ -93,6 +94,7 @@ namespace gtasa::net::crowd
             int32_t ped = 0, car = 0; // the person, or the one at the wheel
             bool busy = false, made = false, dead = false, locked = false;
             double nextSiren = 0;
+            double waits = 0; // [sa fork] since when its place has been taken by another car like it (placeTaken)
             float drivers = 0, owedDriver = 0; // [sa fork] as written and owed, of who sits at the wheel
             double nextDriver = 0, driverDead = 0;
             uint8_t weapon = 0, shots = 0; // [sa fork] in its hand here; how many of its owner's shots were seen here
@@ -134,6 +136,13 @@ namespace gtasa::net::crowd
         };
         std::unordered_map<uint32_t, Took> g_took;
         std::vector<ModEvent> g_answers; // to send this frame
+        // [sa fork] SA_NET_TAKELOG=1: every step of a car or person that changes hands
+        void takeLog(const char *what, uint32_t key, int32_t car, int other = -1)
+        {
+            static const bool on = sa_env::is1("SA_NET_TAKELOG");
+            if (on)
+                std::fprintf(stderr, "[take] %.0f %s key=%u:%u car=%d (%08x) player=%d\n", sa_clock::nowMsF(), what, key >> 16, key & 0xFFFFu, car, carOf(car), other);
+        }
         double g_nextWreck = 0;
         int32_t g_reachFor = 0;
         double g_reachUntil = 0;
@@ -319,9 +328,12 @@ namespace gtasa::net::crowd
             const bool car = key & kCarBit;
             auto [it, fresh] = g_mine.try_emplace(key, Mine{car ? g_nextId : static_cast<uint16_t>(key), g_round});
             if (fresh && car)
+            {
                 do
                     ++g_nextId;
                 while (!(g_nextId & 0x80u));
+                takeLog("new number", it->second.id, static_cast<int32_t>(key & ~kCarBit));
+            }
             it->second.round = g_round;
             return it->second.id;
         }
@@ -531,6 +543,7 @@ namespace gtasa::net::crowd
             r.to = e.from, r.id = kEventRefused, r.count = 1, r.whole = 1;
             r.value[0] = e.value[0];
             g_answers.push_back(r);
+            takeLog("said no", e.value[0], 0, e.from);
         }
         // the car this player took is another's: out of it, and it goes. What its driver tells of it, or its owner, brings the copy.
         void giveUp(uint32_t key)
@@ -539,6 +552,7 @@ namespace gtasa::net::crowd
             if (it == g_took.end())
                 return;
             const Took t = it->second;
+            takeLog("given up", key, t.car);
             g_took.erase(it), g_gone.erase(key);
             std::erase_if(g_adopted, [&](const Adopted &w) { return w.car == t.car; });
             const uint32_t car = carOf(t.car), me = rd32(a::kPlayersPed);
@@ -557,7 +571,7 @@ namespace gtasa::net::crowd
                 if (pedOf(r))
                     run(kDeleteChar, {i(r)});
             if (car)
-                run(kDeleteCar, {i(t.car)});
+                run(kDeleteCar, {i(t.car)}), g_foreignCars.insert(t.car); // not told of as this game's own while it goes
             std::fprintf(stderr, "[net] another player had that car first (%u of player %u)\n", key & 0xFFFFu, key >> 16);
         }
         // "enter a car" beside one of this game's own: for a moment nobody else gets it
@@ -657,7 +671,9 @@ namespace gtasa::net::crowd
                     if (const int32_t who = scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, rd32(entity + n::kVehDriver + 4 * s)))
                         run(kDeleteChar, {i(who)});
                 run(kDeleteCar, {i(handle)});
+                g_foreignCars.insert(handle); // it is here for a moment yet: told of again, by a new number, everybody would copy a car that goes
                 g_handed[e.value[0]] = {e.from, at.now + kAnswerMs};
+                takeLog("handed over", e.value[0], handle, e.from);
                 g_mine.erase(it);
                 for (auto w = g_inherited.begin(); w != g_inherited.end(); ++w) // it was another's before: they have to know as well
                     if (w->second.car == handle)
@@ -762,12 +778,34 @@ namespace gtasa::net::crowd
                 }
             return used.count(model) || used.size() < kModelsMost;
         }
+        // A car changes hands: its new owner tells of it while the old one, or the copy of it, still stands here for a moment. A second car made
+        // inside it threw out who was just getting in, or both players sat in one each. Not for ever: two like it may lie on each other.
+        bool placeTaken(Copy &c, const float pos[3], double now)
+        {
+            constexpr float kInside = 1.5f;
+            constexpr double kWaitMost = 4000.0;
+            bool taken = false;
+            eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t) {
+                if (taken || sa_guest::rd16(car + a::kEntModelIndex) != c.is.model || !sa_guest::inRam(rd32(car + n::kEntMatrix), 0x40u))
+                    return;
+                float there[3];
+                entityPosition(car, there);
+                taken = metresApart(pos, there) < kInside;
+            });
+            if (taken && !c.waits)
+                c.waits = now;
+            if (!taken)
+                c.waits = 0;
+            return taken && now - c.waits < kWaitMost;
+        }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
             if (now < c.nextTry || g_making >= kMakingMost || (c.is.flags & CrowdOne::Dead && !(c.is.flags & CrowdOne::Car)))
                 return;
             c.nextTry = now + 150.0;
             const CrowdOne e = c.is;
+            if (e.flags & CrowdOne::Car && placeTaken(c, s.pos, now))
+                return void(c.nextTry = 0);
             --(e.flags & CrowdOne::Car ? g_roomCars : g_roomPeople);
             if (!roomForModel(e.model) || !askFor(e.model))
                 return;
@@ -780,7 +818,8 @@ namespace gtasa::net::crowd
                         c2.weapon = 0, c2.aims = c2.counted = false;
                         doneWith(e.model);
                     });
-                copyStep(key, kCreateCar, {i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
+                copyStep(key, kCreateCar, {i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [key, e](Copy &c2, const script::Result &r2) {
+                    takeLog("copy made", key, r2.out[0].asInt());
                     c2.car = r2.out[0].asInt(), c2.made = true, c2.locked = false, c2.written = 0, c2.wreck = e.flags & CrowdOne::Dead;
                     run(kCarColour, {i(c2.car), i(e.colour[0]), i(e.colour[1])});
                     modelUsed(e.model);
@@ -1099,6 +1138,8 @@ namespace gtasa::net::crowd
                 g_foreignPeds.erase(r);
             g_adopted.push_back({c.ped, c.car, now + 15000.0, c.rider});
             g_took[key] = {c.ped, c.car, now + kGiveUpMs, c.rider};
+            takeLog("taken here", key, c.car);
+            g_reachFor = c.car, g_reachUntil = now + kReachMs; // told of as this game's own from now on: nobody else gets it while this player climbs in
             g_copies.erase(it);
             sayTaken(key, now);
         }
