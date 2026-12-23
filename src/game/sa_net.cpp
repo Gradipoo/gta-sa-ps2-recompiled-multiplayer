@@ -1508,6 +1508,8 @@ namespace gtasa::net
         {
             static double next = 0;
             static sa_net::Clock c;
+            if (!host && c.set)
+                trainer::hostsWorld();
             if (host && g_stoodMinutes > 0) // [sa fork] back from the pause menu: the others' time went on meanwhile (clockGoesOn)
             {
                 const int at = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes), then = (at + g_stoodMinutes) % 1440;

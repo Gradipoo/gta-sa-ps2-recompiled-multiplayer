@@ -28,6 +28,10 @@ namespace gtasa::trainer
     // frozen clock: they come back afterwards), no-clip, the free camera and the game's own cheat codes do nothing then. Mods are not touched.
     void setForbidden(bool on); // game thread
     bool forbidden();           // any thread
+    // [sa fork] a guest online: the clock and the weather are the host's (said every frame); the frozen clock and the locked weather
+    // here wait meanwhile
+    void hostsWorld();
+    bool worldIsTheHosts();
     void setShield(bool on);    // a fight of players (sa_net_fight.h): the two kills that ignore the proofs are skipped, as with god mode
     void registerSettings(); // [sa] audio.trainer_beep (F2 Sound page); call with the other add()s
     // The panel is on screen: the touch controls show the menu buttons and leave the screen to it.
