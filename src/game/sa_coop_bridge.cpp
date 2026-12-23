@@ -7,6 +7,7 @@
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
+#include "game/sa_net_carlook.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_world.h"
@@ -40,7 +41,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -62,26 +63,10 @@ namespace gtasa::net::coop
         int32_t g_dressedPed[sa_net::kMaxPlayers] = {};
         uint32_t g_dressedVersion[sa_net::kMaxPlayers] = {};
         // ---- a driver's visible car damage on its car's copies (tyres, doors, lights, panels: sa_puppet.h NetCar) ----
-        constexpr uint32_t kVehType = 0x5D0u, kDmgWheels = 0x5E5u, kDmgDoors = 0x5E9u, kDmgLights = 0x5F0u, kDmgPanels = 0x5F4u;
-        struct Damage
-        {
-            bool known = false;
-            uint8_t wheels[4] = {}, doors[6] = {};
-            uint32_t lights = 0, panels = 0;
-            bool operator==(const Damage &o) const
-            {
-                return known == o.known && !std::memcmp(wheels, o.wheels, 4) && !std::memcmp(doors, o.doors, 6) && lights == o.lights && panels == o.panels;
-            }
-        };
+        using carlook::Damage; // sa_net_carlook.h: also the cars of the streets
         Damage g_damage[sa_net::kMaxPlayers], g_myDamage;
-        int32_t g_damageCar[sa_net::kMaxPlayers] = {};
-        uint8_t g_dmgWant[sa_net::kMaxPlayers][17] = {}, g_dmgTries[sa_net::kMaxPlayers][17] = {};
-        double g_damageSentAt = -1e9, g_damageNext[sa_net::kMaxPlayers] = {};
-        bool hasDamageManager(uint32_t veh) // automobiles (sa_vehfeat.cpp), not bikes, boats, trains
-        {
-            const uint32_t t = sa_guest::rd8(veh + kVehType);
-            return t <= 4u || t == 7u || t == 8u || t == 11u;
-        }
+        carlook::Matching g_matching[sa_net::kMaxPlayers];
+        double g_damageSentAt = -1e9;
         std::vector<uint8_t> damageBody(const Damage &d)
         {
             std::vector<uint8_t> b(18);
@@ -95,59 +80,6 @@ namespace gtasa::net::coop
             Damage &d = g_damage[from];
             d.known = true;
             std::memcpy(d.wheels, b.data(), 4), std::memcpy(d.doors, b.data() + 4, 6), std::memcpy(&d.lights, b.data() + 10, 4), std::memcpy(&d.panels, b.data() + 14, 4);
-        }
-        // the game's own way (doors and panels change their models, tyres their state), a few commands at a time, each component tried
-        // at most twice for one state (the copy of our old sa_puppet matchDamage)
-        void matchDamage(int p, int32_t h, const Damage &want, double now)
-        {
-            const uint32_t veh = net::world::carOf(h);
-            if (!veh || !hasDamageManager(veh) || now < g_damageNext[p])
-                return;
-            g_damageNext[p] = now + 330.0;
-            if (g_damageCar[p] != h)
-                g_damageCar[p] = h, std::memset(g_dmgWant[p], 0xFF, 17), std::memset(g_dmgTries[p], 0, 17);
-            sa_guest::wr32(veh + kDmgLights, want.lights);
-            using script::Arg;
-            int budget = 4;
-            const Arg car = Arg::integer(h);
-            auto cmd = [&](uint16_t op, std::vector<Arg> args) { --budget, script::call(op, std::move(args), [](const script::Result &) {}); };
-            auto tryOnce = [&](int k, uint8_t w) {
-                if (g_dmgWant[p][k] != w)
-                    g_dmgWant[p][k] = w, g_dmgTries[p][k] = 0;
-                return g_dmgTries[p][k] < 2 ? (++g_dmgTries[p][k], true) : false;
-            };
-            for (int d = 0; d < 6 && budget > 0; ++d)
-            {
-                const uint8_t w = want.doors[d], have = sa_guest::rd8(veh + kDmgDoors + static_cast<uint32_t>(d));
-                if (w == have || w > 4 || !tryOnce(d, w))
-                    continue;
-                if (w == 4)
-                    cmd(0x0689, {car, Arg::integer(d), Arg::integer(1)}); // POP_CAR_DOOR
-                else if (w >= 2 && have < 2)
-                    cmd(0x073C, {car, Arg::integer(d)}); // DAMAGE_CAR_DOOR
-                else if ((w < 2 && have >= 2) || have == 4)
-                    cmd(0x068A, {car, Arg::integer(d)}); // FIX_CAR_DOOR
-            }
-            const uint32_t havePanels = sa_guest::rd32(veh + kDmgPanels);
-            for (int i = 0; i < 7 && budget > 0; ++i)
-            {
-                const uint32_t w = want.panels >> (4 * i) & 0xFu, have = havePanels >> (4 * i) & 0xFu;
-                if (w == have || !tryOnce(6 + i, static_cast<uint8_t>(w)))
-                    continue;
-                if (w == 0)
-                    cmd(0x0698, {car, Arg::integer(i)}); // FIX_CAR_PANEL
-                else if (w >= 3 && have < 3)
-                    cmd(0x0697, {car, Arg::integer(i), Arg::integer(1)}); // POP_CAR_PANEL
-                else if (have == 0)
-                    cmd(0x0730, {car, Arg::integer(i)}); // DAMAGE_CAR_PANEL
-            }
-            for (int w = 0; w < 4 && budget > 0; ++w)
-            {
-                const uint8_t ww = want.wheels[w], have = sa_guest::rd8(veh + kDmgWheels + static_cast<uint32_t>(w));
-                if ((ww != 0) == (have != 0) || !tryOnce(13 + w, ww))
-                    continue;
-                cmd(ww ? 0x04FE : 0x0699, {car, Arg::integer(w)}); // BURST_CAR_TYRE / FIX_CAR_TYRE
-            }
         }
 
         // ---- a player's phone out (a script gave their CJ TASK_USE_MOBILE_PHONE 0729): their ghost here holds one too ----
@@ -278,6 +210,7 @@ namespace gtasa::net::coop
             case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
+            case kCarLook: carlook::heard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
@@ -311,7 +244,7 @@ namespace gtasa::net::coop
         // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_damageCar[p] = 0, g_damageNext[p] = 0;
+            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p);
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -335,6 +268,8 @@ namespace gtasa::net::coop
     {
         firstPart = e.count > 0 && (e.value[0] >> 8 & 0xFFu) == 0;
         const uint32_t type = e.id - kEventBase;
+        if (type == kCarLook) // one car each, and told again every few seconds; a tyre someone shot is told once
+            return (e.value[0] & 0xFFu) == 1u && e.count > 2 && (e.value[2] & 0xFFu) == carlook::kTyre ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Stale;
         return type == kTalk || type == kEmotes || type == kWingman || (type == kStory && e.from != 0) ? sa_net::Standing::Kind::Chat : sa_net::Standing::Kind::Latest;
     }
     int ownId() { return g_in ? g_own : -1; }
@@ -390,7 +325,8 @@ namespace gtasa::net::coop
                 g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_damage[p] = {}, g_damageCar[p] = 0, g_damageNext[p] = 0;
+                g_damage[p] = {}, g_matching[p] = {};
+            carlook::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
@@ -485,7 +421,14 @@ namespace gtasa::net::coop
                 g_myDamage = {};
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own && seats[p].car && g_damage[p].known)
-                    matchDamage(p, seats[p].car, g_damage[p], t);
+                    carlook::match(g_matching[p], seats[p].car, g_damage[p], t);
+            carlook::Theirs cars[sa_net::kMaxPlayers]; // colours, paint job and parts, and all of it for the cars of the streets
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                cars[p].car = p == own ? 0 : seats[p].car;
+            std::vector<carlook::Body> looks;
+            carlook::frame(own, cars, t, looks);
+            for (const auto &b : looks)
+                put(kCarLook, b, toAll, send);
         }
         { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());

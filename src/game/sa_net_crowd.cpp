@@ -908,6 +908,31 @@ namespace gtasa::net::crowd
     }
     bool provoked(int player, double now) { return g_provoked[player] > 0 && now >= g_provoked[player] && now - g_provoked[player] < 60000.0; }
     int policeCopies() { return g_policeCopies.load(std::memory_order_relaxed); }
+    void eachOwnCar(const std::function<void(uint32_t, uint32_t)> &fn)
+    {
+        for (const auto &[key, m] : g_mine)
+            if (key & kCarBit && g_round - m.round <= 2)
+                if (const uint32_t car = carOf(static_cast<int32_t>(key & ~kCarBit)))
+                    fn(car, m.id);
+    }
+    int32_t copyCar(uint32_t which)
+    {
+        const auto it = g_copies.find(which);
+        return it != g_copies.end() && it->second.made && !it->second.busy && !it->second.dead && it->second.is.flags & CrowdOne::Car ? it->second.car : 0;
+    }
+    void eachCopyCar(const std::function<void(uint32_t, int32_t)> &fn)
+    {
+        for (const auto &[key, c] : g_copies)
+            if (const int32_t car = copyCar(key))
+                fn(key, car);
+    }
+    uint32_t ownCar(uint32_t which)
+    {
+        for (const auto &[key, m] : g_mine)
+            if (key & kCarBit && m.id == (which & 0xFFFFu))
+                return carOf(static_cast<int32_t>(key & ~kCarBit));
+        return 0;
+    }
     bool isCopyCar(uint32_t car) { return g_foreignCars.count(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car)) != 0; }
     void emptyStreets(bool on) { g_empty = on; }
     bool emptied() { return g_empty; }

@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,11 @@ namespace gtasa::net::crowd
     std::vector<sa_net::CrowdOne> stillCrowd(double now); // [sa fork] this game stands (the pause menu): what the others are told of its people meanwhile, for a moment
     bool provoked(int player, double now); // [sa fork] that player has hurt somebody of this game's a moment ago
     int policeCopies();                    // [sa fork] the others' policemen here: the game counts them as its own (sa_population.cpp)
+    // [sa fork] the cars this game told of lately (address, number); the copies of the others' (owner << 16 | number, script handle)
+    void eachOwnCar(const std::function<void(uint32_t car, uint32_t number)> &fn);
+    void eachCopyCar(const std::function<void(uint32_t which, int32_t car)> &fn);
+    int32_t copyCar(uint32_t which); // 0: no copy of it here
+    uint32_t ownCar(uint32_t which); // the address of this game's car the others know by that number, 0: none
     bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
     bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
     bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's

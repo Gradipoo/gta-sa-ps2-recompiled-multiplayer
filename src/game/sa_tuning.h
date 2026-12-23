@@ -62,6 +62,10 @@ namespace gtasa::tuning
     uint32_t paletteRgba(int index);        // the game's car colour table (0xAABBGGRR as stored)
     int paintjobCount(int model);
     int paintjob(uint32_t veh);             // -1 none
+    // [sa fork] any car, without a word on the screen (multiplayer: another player's car, sa_net_carlook.cpp)
+    void fit(uint32_t veh, int partId);
+    void strip(uint32_t veh, int partId);
+    void paint(uint32_t veh, int index); // -1 removes it
     void setPaintjob(int index);            // -1 removes it
 
     // ---- extras on the current car (or the car the player sits in when no session runs) ----
