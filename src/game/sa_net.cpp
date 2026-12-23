@@ -2055,6 +2055,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState *s = seen[p] ? &others[p] : nullptr;
+                    pose::afterSave(g_ghosts[p].posed); // [sa fork]
                     update(p, s, me, own, now);
                     updateBlip(p, s && !(s->flags & PlayerState::Through) ? s : nullptr, me); // who has finished a race is not there for the others
                     busy = busy || g_ghosts[p].busy || g_blips[p].busy;
@@ -2816,6 +2817,8 @@ namespace gtasa::net
             return;
         lockMissions(false);
         coopstory::props::beforeSave(); // [sa fork]
+        for (Ghost &g : g_ghosts)
+            pose::beforeSave(g.posed); // [sa fork]
         for (const Blip *all : {g_blips, g_flags})
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (const uint32_t t = traceOf(all[p]))
