@@ -2,7 +2,9 @@
 #include "game/sa_net_crowd.h"
 
 #include "game/sa_coopstory.h"
+#include "game/sa_net_freeroam.h"
 #include "game/sa_net_world.h"
+#include "game/sa_newids.h"
 #include "net/interp.h"
 #include "net/streets.h"
 #include "util/strfmt.h"
@@ -140,6 +142,14 @@ namespace gtasa::net::crowd
         // The host tells of them while the group plays its mission; a joiner makes a copy only once its own slot holds the same character
         // (sa_coopstory loads it by name). They are the mission's: never asked for or given back here.
         constexpr uint8_t kMadeByMission = 2;
+        // this player is on a mission or a side job (not the lock that only keeps missions away): the cars it made are not for the others
+        bool onJob() { return coopstory::shareSpecials() || (freeroam::noStory() && sa_guest::onMission()); }
+        // a car of the disc the others can show: of a mod's added car the one it is made from (as for the car a player drives); -1: none
+        int shownCar(uint32_t car)
+        {
+            const int model = static_cast<int>(sa_guest::rd16(car + a::kEntModelIndex)), of = model > sa_net::kLastVehicle ? newids::vehicleDonor(model) : model;
+            return plainVehicle(of) ? of : -1;
+        }
         bool special(int model) { return model >= 290 && model <= 299; }
         bool tellable(int model) { return knownPerson(model) || (special(model) && coopstory::shareSpecials()); }
         bool showable(int model, uint8_t from) { return knownPerson(model) || (special(model) && from == 0 && coopstory::specialReady(model)); }
@@ -199,7 +209,7 @@ namespace gtasa::net::crowd
                 bool car;
             };
             std::vector<Near> near;
-            const bool story = coopstory::shareSpecials(); // [sa fork] this game hosts and the group plays its mission
+            const bool job = onJob();
             const auto consider = [&](uint32_t entity, int32_t handle, bool car) {
                 if (!sa_guest::inRam(rd32(entity + n::kEntMatrix), 0x40u))
                     return;
@@ -216,7 +226,7 @@ namespace gtasa::net::crowd
                     consider(ped, h, false);
             });
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
-                if (car != myCar && plainVehicle(static_cast<int>(sa_guest::rd16(car + a::kEntModelIndex))) && !g_foreignCars.count(h))
+                if (car != myCar && shownCar(car) >= 0 && !g_foreignCars.count(h))
                     consider(car, h, true);
             });
             const size_t count = std::min(near.size(), kTellMost);
@@ -230,6 +240,7 @@ namespace gtasa::net::crowd
                 if (w.car)
                 {
                     e.flags = CrowdOne::Car;
+                    e.model = static_cast<uint16_t>(shownCar(w.entity));
                     readPose(w.entity, e.pos, e.quat);
                     e.colour[0] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours)), e.colour[1] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours + 1));
                     if (const uint32_t d = rd32(w.entity + n::kVehDriver); sa_guest::inRam(d, n::kPedPoolStride) && rdf(d + n::kPedHealth) > 0.0f)
@@ -238,7 +249,7 @@ namespace gtasa::net::crowd
                     describeState(e, w.entity, rdf(w.entity + n::kVehHealth));
                     if (sirenOn(w.entity))
                         e.flags |= CrowdOne::Siren;
-                    if (story && sa_guest::rd8(w.entity + a::kVehMadeBy) == kMadeByMission)
+                    if (job && sa_guest::rd8(w.entity + a::kVehMadeBy) == kMadeByMission)
                         e.flags |= CrowdOne::Mission;
                 }
                 else
@@ -292,7 +303,7 @@ namespace gtasa::net::crowd
             }
             else if (e.id == kEventTaken && isCar && !(rd32(me + n::kPedFlags) & n::kPedInVehicle && rd32(me + n::kPedVehicle) == entity))
             {
-                if (coopstory::shareSpecials() && sa_guest::rd8(entity + a::kVehMadeBy) == kMadeByMission)
+                if (onJob() && sa_guest::rd8(entity + a::kVehMadeBy) == kMadeByMission)
                     return; // [sa fork] the mission needs it, and whoever sits in it (the others' copies are locked: only pressed just before)
                 // the other player sits in it now: theirs. Whoever sat in it here goes with it.
                 for (uint32_t s = 0; s < 9; ++s)

@@ -222,6 +222,9 @@ namespace gtasa::coopstory
         return cash && hasNumber && number > 0 && number <= 1000000 ? number : 0;
     }
 
+    // The mission table's story part; the rest are side jobs (schools, pool, races ...): the host's own business, nobody is brought along
+    inline bool storyMission(int32_t index) { return index >= 11 && index <= 112; }
+
     // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
     // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.
     inline size_t operandLen(const uint8_t *p, size_t n)
@@ -301,7 +304,7 @@ namespace gtasa::coopstory
                 continue;
             }
             int32_t idx = 0;
-            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && idx >= 11 && idx <= 112 &&
+            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && storyMission(idx) &&
                 lastLoc >= 0 && (size_t)lastLoc + window >= o)
                 if (out.empty() || out.back() != (uint32_t)lastLoc)
                     out.push_back((uint32_t)lastLoc);

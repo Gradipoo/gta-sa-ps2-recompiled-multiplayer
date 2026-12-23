@@ -20,8 +20,8 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 - **Street people** are numbered by their script handle (cars: numbers with bit 7 set), the names the co-op mods use.
 - Hidden from upstream until checked: races, fights and Lua modes (`SA_FORK_EXTRAS=1` shows them), the online mod catalogue and mod packs.
 - **Horn and siren** of another player's car sound (and flash) on the others' copy; so do the sirens of street cars.
-- **Story characters and mission cars.** With Story together, joiners see the mission's special characters (Smoke, Sweet, ...) once their own game has loaded them, and cannot take a car the mission made (its doors are locked for them).
-- **The pause menu** does not hold up the others: what they send meanwhile is sorted (`src/net/standing.h`), old shots and hits are dropped.
+- **Story characters and mission cars.** With Story together, joiners see the mission's special characters (Smoke, Sweet, ...) once their own game has loaded them, and cannot take a car the mission made (its doors are locked for them). The host's side jobs are its own: nobody is brought along. Who dies or is arrested during the mission comes back to the group after some seconds.
+- **The pause menu** does not hold up the others: what they send meanwhile is sorted (`src/net/standing.h`), old shots and hits are dropped. While the host stands there, the time of day goes on for everybody.
 - A friend in a building keeps a dot on the map, where they went in.
 - Our own network number (`kProtocol` 110 and up): never mixes with upstream's games.
 - Below this section the text is upstream's. Where the two differ, this section counts.

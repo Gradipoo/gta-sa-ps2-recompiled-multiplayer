@@ -1259,10 +1259,34 @@ namespace gtasa::net
                 sa_guest::wr32(var, 0), g_missionLock = false;
         }
         // ---- the host's time and weather ----
+        int g_stoodMinutes = 0;    // the host: how far the others' clock went on while this game stood in the pause menu
+        double g_stoodFrom = 0;    // since when it stands, 0: it does not
+        // g_mutex is held. Told the same minute all the time, the guests' games would jump back to it again and again.
+        void clockGoesOn(double now)
+        {
+            sa_net::Clock c = g_session->clock();
+            if (g_session->phase() != sa_net::Phase::Hosting || !c.set || (sa_guest::onMission() && !g_missionLock)) // a mission may hold the time
+                return;
+            if (!(g_stoodFrom > 0))
+                g_stoodFrom = now;
+            const int minutes = static_cast<int>((now - g_stoodFrom) / 1000.0) - g_stoodMinutes; // the game's minute is a second
+            if (minutes < 1)
+                return;
+            g_stoodMinutes += minutes;
+            const int then = (c.hour * 60 + c.minute + minutes) % 1440;
+            c.hour = static_cast<uint8_t>(then / 60), c.minute = static_cast<uint8_t>(then % 60);
+            g_session->setClock(c);
+        }
         void shareClock(bool host, double now)
         {
             static double next = 0;
             static sa_net::Clock c;
+            if (host && g_stoodMinutes > 0) // [sa fork] back from the pause menu: the others' time went on meanwhile (clockGoesOn)
+            {
+                const int at = sa_guest::rd8(a::kClockHours) * 60 + sa_guest::rd8(a::kClockMinutes), then = (at + g_stoodMinutes) % 1440;
+                g_stoodMinutes = 0, next = now + 500.0;
+                return run(kSetTime, {i(then / 60), i(then % 60)});
+            }
             if (now < next)
             {
                 if (!host && c.set) // the game picks new weather by itself now and then
@@ -1548,7 +1572,7 @@ namespace gtasa::net
             fight::frame(ownPed(), g_world);
 
             const double now = sa_clock::nowMsF();
-            g_lastFrame = g_lastLoop = now;
+            g_lastFrame = g_lastLoop = now, g_stoodFrom = 0;
             PlayerState me, others[sa_net::kMaxPlayers];
             bool seen[sa_net::kMaxPlayers] = {}, busy = false, enter = false;
             const bool sendable = localPlayer(me);
@@ -1600,7 +1624,7 @@ namespace gtasa::net
                 for (sa_net::CrowdPart c; g_session->takeCrowd(c);)
                     parts.push_back(std::move(c));
                 if (!in)
-                    g_standing.clear();
+                    g_standing.clear(), g_stoodMinutes = 0;
                 for (sa_net::ModEvent e; g_standing.take(e) || g_session->takeEvent(e);) // first what came while this game stood still
                     if (coop::isCoopEvent(e.id))
                         coopIn.push_back(e);
@@ -2310,6 +2334,8 @@ namespace gtasa::net
             PlayerState still = g_lastMe;
             std::fill(std::begin(still.vel), std::end(still.vel), 0.0f);
             still.flags = static_cast<uint16_t>((still.flags & ~(PlayerState::Firing | PlayerState::Aiming)) | PlayerState::Paused);
+            if (here)
+                clockGoesOn(now);
             g_session->poll(now, here && g_lastMeGood ? &still : nullptr);
             for (sa_net::ModEvent e; g_session->takeEvent(e);) // [sa fork] net/standing.h
             {

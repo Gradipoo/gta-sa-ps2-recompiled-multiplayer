@@ -406,7 +406,7 @@ namespace gtasa::net::coop
             useCoopCard(host); // once: nothing when already on it
         g_in = true, g_own = own;
         holdHospitalHints(false);
-        g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed);
+        g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed) && !freeroam::noStory(); // free roam has no story to share
         for (const sa_net::ModEvent &e : arrived)
             take(e);
         const uint8_t toHost = 0, toAll = sa_net::kToAll;

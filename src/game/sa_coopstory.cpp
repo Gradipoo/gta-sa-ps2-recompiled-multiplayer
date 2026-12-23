@@ -288,7 +288,7 @@ namespace gtasa::coopstory
                 if (L.quiet >= kEndQuietFrames)
                 {
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
-                    L.mission = -1, L.sawThread = false, L.quiet = 0, ++L.ended, g_dirty = true, L.shared = false;
+                    L.mission = -1, L.sawThread = false, L.quiet = 0, L.ended = (uint8_t)(L.ended + (L.shared ? 1 : 0)), g_dirty = true, L.shared = false;
                     if (L.inCut)
                         L.inCut = false;
                 }
@@ -459,7 +459,7 @@ namespace gtasa::coopstory
                 // [sa] not while either is inside somewhere: a player who walked into a shop stays there
                 if (dx * dx + dy * dy > 20.0f * 20.0f && H.area == 0 && myArea() == 0)
                 {
-                    std::fprintf(stderr, "[coopstory] %.0f m behind the host after its cutscene: beside the host\n", std::sqrt(dx * dx + dy * dy));
+                    std::fprintf(stderr, "[coopstory] %.0f m behind the host (its cutscene, or the hospital here): beside the host\n", std::sqrt(dx * dx + dy * dy));
                     besideHostLocked();
                 }
             }
@@ -541,9 +541,10 @@ namespace gtasa::coopstory
             size_t len = 0;
             if (!intOperand(p, 20, idx, len))
                 return;
-            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, ++L.missionSeq, g_dirty = true;
-            L.shared = g_online && g_host;
-            std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (g_host ? "host: shared" : "joined: own story") : "offline");
+            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true;
+            L.shared = g_online && g_host && storyMission(idx);
+            L.missionSeq += L.shared ? 1u : 0u;
+            std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (!g_host ? "joined: own story" : L.shared ? "host: shared" : "host: a side job, not shared") : "offline");
             break;
         }
         case kOpLoadCutscene:
@@ -571,7 +572,7 @@ namespace gtasa::coopstory
         case kOpPrintBig:
         case kOpPrintHelp:
         {
-            if (L.mission < 0) // only a mission's texts are shared
+            if (L.mission < 0 || !L.shared) // only a shared mission's texts are
                 return;
             char label[9];
             size_t len = 0, l2 = 0, l3 = 0;
@@ -601,7 +602,7 @@ namespace gtasa::coopstory
         }
         case kOpPrintNumberBig: // [sa] the mission's "MISSION PASSED!" with its cash or respect
         {
-            if (L.mission < 0)
+            if (L.mission < 0 || !L.shared)
                 return;
             char label[9];
             size_t len = 0, l2 = 0, l3 = 0, l4 = 0;
@@ -719,8 +720,12 @@ namespace gtasa::coopstory
         {
             if (L.atValid && L.mission >= 0 && L.shared && !L.inCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM)
                 ++L.jumps, g_dirty = true;
-            L.at[0] = x, L.at[1] = y, L.at[2] = z, L.atArea = area, L.atValid = true;
         }
+        else if (L.atValid && g_heard && (H.flags & kOnMission) && !A.frozenCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM &&
+                 std::hypot(x - H.x, y - H.y) > 60.0f)
+            // this player was put somewhere else, away from the host: the hospital or the police station. Back to the group in a moment (frame()'s regroup)
+            A.cutEndedAt = Clock::now(), A.regroups = 0;
+        L.at[0] = x, L.at[1] = y, L.at[2] = z, L.atArea = area, L.atValid = true;
         const auto now = Clock::now();
         const bool due = now - g_sentAt >= std::chrono::milliseconds(kEveryMs);
         if (host)

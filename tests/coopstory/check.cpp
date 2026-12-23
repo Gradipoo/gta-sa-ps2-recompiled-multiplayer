@@ -148,6 +148,7 @@ int main()
     check(!readState(wire, kStateSizeV1 - 1, in), "shorter than an older host's: not read");
     check(missionPassedLabel("M_PASSR") && missionPassedLabel("M_PASSS") && !missionPassedLabel("M_FAIL") && !missionPassedLabel("M_PAS"),
           "mission passed texts: M_PASS.., not M_FAIL");
+    check(storyMission(11) && storyMission(112) && !storyMission(10) && !storyMission(120), "a side job is not the story's");
     check(passCash("M_PASS", true, 5000) == 5000 && passCash("M_PASSS", true, 200) == 200 && passCash("M_PASSR", true, 5) == 0 && passCash("M_PASS", false, 5000) == 0 &&
               passCash("M_PASS", true, -5) == 0 && passCash("M_PASS", true, 2000000000) == 0,
           "the cash joiners get: what the text shows, no respect, nothing absurd");
