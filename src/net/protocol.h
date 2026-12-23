@@ -60,7 +60,7 @@ namespace sa_net
     constexpr uint16_t kProtocol = 111; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
-    constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 68;
+    constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
     constexpr size_t kNameBytes = 16;
     constexpr int kMaxEventValues = 16;
     constexpr uint32_t kEventVote = 255; // a vote to kick (net/vote.h): the session's own, the game never sees it
@@ -81,6 +81,7 @@ namespace sa_net
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
         // [sa fork] of who drives: Braking, and in the four highest bits how far the front wheels are turned (-7..7, left is above 0)
+        enum How : uint8_t { Lying = 1, OnFire = 2, AllHow = 3 }; // knocked off the feet; burning
         static constexpr int kSteerSteps = 7;
         static constexpr float kSteerStep = 0.1f; // radians
         void steer(float angle)
@@ -112,6 +113,8 @@ namespace sa_net
         uint8_t ride = 0;       // meaningful with seat > 0 only
         uint8_t radio = 0;      // a driver's: the station, 1 to 11, kRadioOff; 0: nothing to share
         uint8_t taken = 0;      // a driver's: bit n = the game's own people sit in passenger seat n + 1
+        uint8_t follows = 0;    // [sa fork] whose streets this player shares, that player + 1; 0: their own game makes them (net/streets.h)
+        uint8_t how = 0;        // [sa fork] see How
         float aim[2] = {};      // where it points a weapon: radians, 0 = north, and up
         float quat[4] = {0, 0, 0, 1}; // x, y, z, w; length 1
     };
@@ -291,6 +294,8 @@ namespace sa_net
             return false;
         if (!(s.flags & PlayerState::InVehicle))
             return true;
+        if (s.follows > kMaxPlayers || s.follows == s.id + 1 || s.how & ~PlayerState::AllHow)
+            return false;
         if (s.seat && (s.ride >= kMaxPlayers || s.ride == s.id))
             return false;
         float len = 0;
@@ -332,7 +337,7 @@ namespace sa_net
             for (int i = 0; i < 4; ++i)
                 q[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 2 * i))) / 32767.0f;
         }
-        // the 68 bytes of a State after the header
+        // the 70 bytes of a State after the header
         inline void encodeState(std::vector<uint8_t> &o, const PlayerState &s)
         {
             o.push_back(s.id), o.push_back(s.area), o.push_back(s.weapon), o.push_back(s.seat);
@@ -354,6 +359,7 @@ namespace sa_net
                 sa_util::putLe16(o, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::fmax(-3.2f, std::fmin(3.2f, a)) * 10000.0f))));
             sa_util::putLe16(o, s.skin);
             o.push_back(s.taken), o.push_back(s.fullHealth);
+            o.push_back(s.follows), o.push_back(s.how);
         }
         inline void decodeState(const uint8_t *p, PlayerState &s)
         {
@@ -368,7 +374,7 @@ namespace sa_net
             for (int i = 0; i < 2; ++i)
                 s.aim[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 60 + 2 * i))) / 10000.0f;
             getQuat(p + 52, s.quat);
-            s.skin = sa_util::le16(p + 64), s.taken = p[66], s.fullHealth = p[67];
+            s.skin = sa_util::le16(p + 64), s.taken = p[66], s.fullHealth = p[67], s.follows = p[68], s.how = p[69];
         }
         // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 type, u16 model, u16 driver,
         // u8 colours[2] (a person: weapon, target | shots << 4), u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4]

@@ -44,7 +44,7 @@ static PlayerState driver()
 {
     PlayerState s = walker(100.0f, 20.0f);
     s.flags = PlayerState::InVehicle;
-    s.radio = 7, s.taken = 5, s.skin = 288, s.model = 411, s.carHealth = 987, s.colour[0] = 3, s.colour[1] = 126;
+    s.follows = 1, s.how = PlayerState::OnFire, s.radio = 7, s.taken = 5, s.skin = 288, s.model = 411, s.carHealth = 987, s.colour[0] = 3, s.colour[1] = 126;
     s.quat[0] = 0.0f, s.quat[1] = 0.1f, s.quat[2] = 0.7f, s.quat[3] = std::sqrt(1.0f - 0.5f);
     return s;
 }
@@ -98,7 +98,7 @@ static void packets()
     const PlayerState s = driver();
     const std::vector<uint8_t> d = encodeMessage(stateMessage(s));
     decodeMessage(d.data(), d.size(), r);
-    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
+    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.follows == 1 && r.state.how == PlayerState::OnFire && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
     { // [sa fork] what a person of the streets holds, whom it aims at, what it fired; a car has its colours there
@@ -1435,6 +1435,15 @@ static void whoseStreets()
     s[2] = at(115), s[2].area = 3;
     streets::choose(s, with);
     check(with[2] == -1, "nor is anybody shared with a room");
+    s[2] = Seat{}, s[1] = at(100);
+    int late[kMaxPlayers], early[kMaxPlayers]; // 100 m apart: it counts who followed whom, and who joined a moment ago hears it from them
+    std::fill(std::begin(late), std::end(late), -1), std::fill(std::begin(early), std::end(early), -1);
+    early[1] = late[1] = 0;
+    streets::choose(s, early), streets::choose(s, late);
+    check(early[1] == 0 && late[1] == 0, "a late one agrees with what the player says");
+    late[1] = -1;
+    streets::choose(s, late);
+    check(late[1] == -1, "and with who says to be on their own");
 }
 
 // [sa fork] what arrives in the pause menu

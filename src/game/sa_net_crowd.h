@@ -48,6 +48,7 @@ namespace gtasa::net::crowd
                                          std::vector<sa_net::CrowdOne> &send);
     void emptyStreets(bool on); // no traffic and nobody on foot here, ours or copies, until it is switched off (a race): what is there goes, nothing new comes
     bool emptied();
+    uint8_t follows();    // [sa fork] PlayerState::follows of this player
     bool makesOwn();      // false: another player's game fills the streets here
     bool copiesLeft();          // copies are still in the world or being made
     // a car or person of the streets, ours or a copy: the player who looks after it << 16 | that player's number for it; false: none of them

@@ -141,6 +141,7 @@ namespace gtasa::net::crowd
         // whose traffic each player shares (net/streets.h), and who makes one of their own, as of this frame
         int g_with[sa_net::kMaxPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1};
         bool g_leads[sa_net::kMaxPlayers] = {};
+        uint8_t g_follows = 0;
         double g_provoked[sa_net::kMaxPlayers] = {}; // when that player last hurt somebody of this game's
         std::atomic<int> g_policeCopies{0};
         // the type a copy is made with: the police and the gangs are what they are, so that the game (a crime, the radio) and the mods know them.
@@ -163,7 +164,11 @@ namespace gtasa::net::crowd
                     // a game that stands still makes nobody, nor does one in a race. [sa fork] For a moment it still tells of its people (stillCrowd)
                     seats[p] = {true, (s.flags & PlayerState::Wanted) != 0, p != at.own && ((s.flags & PlayerState::NoStreets) != 0 || longPaused(p, at.now) || silent(at, p)), s.area, {s.pos[0], s.pos[1], s.pos[2]}};
                 }
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != at.own)
+                    g_with[p] = seats[p].here ? at.others[p].follows - 1 : -1;
             sa_net::streets::choose(seats, g_with);
+            g_follows = at.connected && at.own >= 0 && at.own < sa_net::kMaxPlayers ? static_cast<uint8_t>(g_with[at.own] + 1) : uint8_t{0};
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_leads[p] = seats[p].here && !seats[p].still && g_with[p] < 0;
             g_makesOwn = (at.own < 0 || at.own >= sa_net::kMaxPlayers || g_with[at.own] < 0) && !g_empty;
@@ -1082,6 +1087,7 @@ namespace gtasa::net::crowd
     bool isCopyCar(uint32_t car) { return g_foreignCars.count(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car)) != 0; }
     void emptyStreets(bool on) { g_empty = on; }
     bool emptied() { return g_empty; }
+    uint8_t follows() { return g_follows; }
     bool makesOwn() { return g_makesOwn.load(std::memory_order_relaxed); }
     void hold(uint32_t which, bool on)
     {

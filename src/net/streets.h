@@ -1,7 +1,7 @@
 // [sa fork] Whose game fills the streets where (sa_net_crowd.cpp chooseOwner). Players who are near each other share one traffic: the first of them
 // makes it, the others make none. Every game works it out for every player from the same places, and must come to the same answer: when one
 // takes a player for the leader who follows somebody else, nobody fills the streets there. So the part that remembers ("shares until it is
-// farther away") is kept for all players, not only for this game's own.
+// farther away") is told by each player of themself (PlayerState::follows): who joins later knows it as well.
 #pragma once
 
 #include "net/protocol.h"
@@ -17,7 +17,7 @@ namespace sa_net::streets
         uint8_t area = 0;
         float pos[3] = {};
     };
-    // with[p]: whose traffic player p shares, -1: p's own game makes it (or nobody is there). Kept from call to call.
+    // with[p]: whose traffic player p shares, -1: p's own game makes it (or nobody is there). Going in: what p said last.
     // Wanted players come first (shared police: the police after a player are made by that player's game), then the lower number.
     inline void choose(const Seat (&seats)[kMaxPlayers], int (&with)[kMaxPlayers])
     {

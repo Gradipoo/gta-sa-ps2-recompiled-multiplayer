@@ -315,7 +315,7 @@ namespace gtasa::net
             if (!ped)
                 return false;
             s = {};
-            s.area = static_cast<uint8_t>(rd32(a::kCurrArea));
+            s.area = static_cast<uint8_t>(rd32(a::kCurrArea)), s.follows = crowd::follows();
             const float health = rdf(ped + n::kPedHealth), armour = rdf(ped + n::kPedArmour);
             if (const int skin = static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex)); knownPerson(skin))
                 s.skin = static_cast<uint16_t>(skin); // a mod's new person: the others may not have it, they see CJ
