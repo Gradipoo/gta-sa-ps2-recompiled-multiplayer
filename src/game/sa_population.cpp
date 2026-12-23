@@ -242,6 +242,22 @@ namespace gtasa::population
             const uint32_t wanted = data ? rd32(data) & sa_guest::kKsegMask : 0u;
             return wanted ? static_cast<int>(rd32(wanted + kWantedStars)) : 0;
         }
+        // [sa fork] Multiplayer: another player's game fills the streets here, but the police after this player are for this game to make. True while it
+        // would send some now: what the game asks itself before it makes them (disassembly: a car 0x1C07B4 to 0x1C0878, on foot 0x1AA5AC to 0x1AA5E4).
+        // With these true a car is the police's; on foot the police are made whatever the density, everybody else only below it (0x1AA80C).
+        bool policeDue(bool car)
+        {
+            const uint32_t pl = rd32(::gtasa::addr::worldrender::popspawn::kPlayerPed) & sa_guest::kKsegMask;
+            const uint32_t data = pl ? rd32(pl + kPedPlayerData) & sa_guest::kKsegMask : 0u, wanted = data ? rd32(data) & sa_guest::kKsegMask : 0u;
+            if (!wanted || !inRam(wanted, 0x40u) || rd32(::gtasa::addr::kCurrArea) || net::crowd::emptied() || rd32(kGp + 0x16D8u) || rd32(kGp + 0x16F0u) == 2u) // the last two: 0x5221E0, no police now
+                return false;
+            const uint32_t stars = rd32(wanted + kWantedStars);
+            if (!car)
+                return stars >= 3u && static_cast<int>(rd32(kPedsCops)) - net::crowd::policeCopies() < static_cast<int>(g_ram[wanted + 0x19u]);
+            const uint32_t since = rd32(kGp + 0x924u) - rd32(kGp + 0x38Cu); // ms since the last one
+            return stars >= 2u && rd32(kCarCounts[1]) < g_ram[wanted + 0x1Au] && g_ram[wanted + 0x18u] < g_ram[wanted + 0x19u] && !rd32(kGp + 0x778u) &&
+                   since > (stars >= 3u ? 5000u : 8000u);
+        }
         // the distance ManagePed judges a ped by, -1 for one it does not touch (in a car, a mission's)
         float judgedDistance(uint32_t ped, const float at[2])
         {
@@ -269,8 +285,8 @@ namespace gtasa::population
         // who is made or goes meanwhile stays counted. A call cut short by an EE checkpoint is put right before the next frame's counting.
         struct Counts
         {
-            uint32_t addr[18] = {};
-            int less[18] = {};
+            uint32_t addr[19] = {}; // [sa fork] one more: the others' police
+            int less[19] = {};
             int n = 0;
             void take(uint32_t a, int d)
             {
@@ -711,7 +727,8 @@ namespace gtasa::population
         PS2_GUEST_CC void addPopHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_addPopCalls.fetch_add(1, std::memory_order_relaxed);
-            if (!net::crowd::makesOwn()) // [sa] multiplayer: another player's game fills the streets here
+            const bool policeOnly = !net::crowd::makesOwn(); // [sa] multiplayer: another player's game fills the streets here
+            if (policeOnly && !policeDue(false))
             {
                 SET_GPR_U32(ctx, 2, 0u);
                 ctx->pc = GPR_U32(ctx, 31);
@@ -755,6 +772,8 @@ namespace gtasa::population
             }
             else
                 apply(g_pedDen, pedK);
+            if (policeOnly)
+                apply(g_pedDen, 0.0f);
             apply(g_carDen, factor(g_carPct, kMinDensity, kMaxDensity));
             g_pedBase.store(g_pedDen.base);
             g_carBase.store(g_carDen.base);
@@ -768,8 +787,9 @@ namespace gtasa::population
             // [sa] far people: every second call makes one out there while there is room, the other fills the streets near the player
             const float genNow = std::max(g_gen.written, 0.01f);
             g_walk = std::clamp(ctx->f[12] / (kRingMin * genNow), 1.0f, 1.5f);
-            const float range = pedRangeNow(scale.distance), share = farShare(range, scale.distance);
+            const float range = pedRangeNow(scale.distance), share = policeOnly ? 0.0f : farShare(range, scale.distance);
             bool farCall = false;
+            const bool counted = !g_counts.n && !g_checkpointUnwind;
             if (share > 0.0f && !g_counts.n && !g_checkpointUnwind)
             {
                 const uint32_t pl = rd32(::gtasa::addr::worldrender::popspawn::kPlayerPed) & sa_guest::kKsegMask;
@@ -795,6 +815,8 @@ namespace gtasa::population
                 g_farPeds.store(0);
                 g_farCap.store(0.0f);
             }
+            if (counted) // [sa fork] policemen who stand for another game's must not hold the places of this one's
+                g_counts.take(kPedsCops, net::crowd::policeCopies());
             // [sa] enough people near the player: no more of them in view there, only out of view. The ring in view is empty then, not 0: its outer
             // radius also says which path nodes are looked at for both (0x1E7558, 0x1E7808). The 10 units ring of a load fills everything.
             const float nearCount = static_cast<float>(static_cast<int>(rd32(kNumAmbientPeds))); // (of a near call: those beyond the old distance left out)
@@ -835,7 +857,7 @@ namespace gtasa::population
         PS2_GUEST_CC void genCarHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_genCarCalls.fetch_add(1, std::memory_order_relaxed);
-            if (!net::crowd::makesOwn() || !spawn::timeGate(1))
+            if ((!net::crowd::makesOwn() && !policeDue(true)) || !spawn::timeGate(1))
             {
                 ctx->pc = GPR_U32(ctx, 31);
                 return;
