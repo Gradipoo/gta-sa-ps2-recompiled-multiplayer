@@ -292,10 +292,10 @@ namespace sa_net
             return false;
         if (!inRange(s.aim[0], -3.2f, 3.2f) || !inRange(s.aim[1], -1.6f, 1.6f))
             return false;
-        if (!(s.flags & PlayerState::InVehicle))
-            return true;
         if (s.follows > kMaxPlayers || s.follows == s.id + 1 || s.how & ~PlayerState::AllHow)
             return false;
+        if (!(s.flags & PlayerState::InVehicle))
+            return true;
         if (s.seat && (s.ride >= kMaxPlayers || s.ride == s.id))
             return false;
         float len = 0;
