@@ -2093,7 +2093,7 @@ namespace gtasa::net
                     bool fair[sa_net::kMaxPlayers] = {}; // [sa fork]
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         fair[p] = seen[p] && ((others[p].flags & PlayerState::Wanted) || crowd::provoked(p, now));
-                    harm::watch(peds, cars, own, fair);
+                    harm::watch(peds, cars, own, fair, (g_rules & sa_net::PlayersHurt) != 0);
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         if (uint32_t body = 0, car = 0; p != own && seen[p] && harm::take(p, now, body, car))
                         {

@@ -88,5 +88,11 @@ bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another 
     // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod
     // (Emotes, Wingman) has it fight or dance here. Game thread.
     void hold(uint32_t which, bool on);        // the world they stood in is gone
+    // [sa fork] Which player hurt a car of this game's streets lately: when it blows up it is their doing (sa_net_harm.h blastFor).
+    constexpr int kNobody = -1, kNotOurs = -2;
+    void hurtBy(uint32_t car, int player);
+    void hurtNear(const float at[3], int player); // every car around that place
+    int whoHurt(uint32_t car, int own); // kNobody, or kNotOurs: another game's, no car, or one that blows up here because it has over there
+    bool isStreetCar(uint32_t car);     // this game's own and not one that this player drives or has driven lately
     std::string report(); // for `net`: " streets=own|shared mine=N copies=N"
 }

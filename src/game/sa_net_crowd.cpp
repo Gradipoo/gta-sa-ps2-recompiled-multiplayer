@@ -146,6 +146,7 @@ namespace gtasa::net::crowd
                 std::fprintf(stderr, "[take] %.0f %s key=%u:%u car=%d (%08x) player=%d\n", sa_clock::nowMsF(), what, key >> 16, key & 0xFFFFu, car, carOf(car), other);
         }
         double g_nextWreck = 0;
+        int g_myNumber = -1; // [sa fork] this player's, as of this frame
         int32_t g_reachFor = 0;
         double g_reachUntil = 0;
         std::vector<Adopted> g_adopted; // ours now: the game's own care of them begins a little later
@@ -202,6 +203,12 @@ namespace gtasa::net::crowd
         int g_with[sa_net::kMaxPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1};
         bool g_leads[sa_net::kMaxPlayers] = {};
         uint8_t g_follows = 0;
+        struct HurtBy
+        {
+            int player;
+            double until;
+        };
+        std::unordered_map<int32_t, HurtBy> g_hurtBy; // [sa fork] this game's cars, by handle
         double g_provoked[sa_net::kMaxPlayers] = {}; // when that player last hurt somebody of this game's
         std::atomic<int> g_policeCopies{0};
         // the type a copy is made with: the police and the gangs are what they are, so that the game (a crime, the radio) and the mods know them.
@@ -257,6 +264,8 @@ namespace gtasa::net::crowd
                     std::rotate(g_drove.begin(), at, at + 1);
                     g_drove[0] = h;
                 }
+            if (const uint32_t hit = mine && g_myNumber >= 0 ? rd32(mine + n::kPhysTouched) : 0; hit) // [sa fork] rammed
+                hurtBy(hit, g_myNumber);
             static double next = 0;
             if (!g_empty || (now < next && next < now + 1000.0))
                 return;
@@ -633,7 +642,7 @@ namespace gtasa::net::crowd
             if (touch::Push push; e.id == kEventPush)
             {
                 if (isCar && touch::readPush(e, push) && touch::give(entity, push, false, at.now))
-                    at.passing[e.from].until = at.now + kPassMs;
+                    hurtBy(entity, e.from), at.passing[e.from].until = at.now + kPassMs;
             }
             else if (e.id == kEventHurt && e.count == 3 && e.value[2] >= 1 && e.value[2] <= 1 + kRiderSeats && isCar && e.value[1] <= kCarGone)
             {
@@ -648,6 +657,10 @@ namespace gtasa::net::crowd
                 const float had = rdf(entity + (isCar ? n::kVehHealth : n::kPedHealth));
                 if (!(had > 0.0f) || (sa_guest::rd8(entity + a::kPhysProofs) & (isCar && e.value[1] >= kCarGone ? 0x80 : 0x04)))
                     return;
+                if (isCar && e.value[1] < kCarGone) // [sa fork]
+                    hurtBy(entity, e.from);
+                else if (isCar) // it blew up over there, and whom that hurt has been told: not once more
+                    hurtNear(pos, e.from), hurtBy(entity, kNotOurs);
                 if (isCar && e.value[1] >= kCarGone)
                     run(kExplodeCar, {i(handle)});
                 else if (isCar) // not to 0, which says "blown up": it burns first, and the copies blow up when it does
@@ -1318,6 +1331,7 @@ namespace gtasa::net::crowd
     {
         std::vector<ModEvent> out;
         chooseOwner(at);
+        g_myNumber = at.connected ? at.own : -1;
         markForeign(at); // before anything below forgets one
         sweep(at.now);
         reachFor(at);
@@ -1499,6 +1513,8 @@ namespace gtasa::net::crowd
         for (const int32_t r : rider)
             g_foreignPeds.erase(r);
         g_foreignCars.erase(car);
+        if (g_myNumber >= 0) // [sa fork] a player drove it
+            hurtBy(carOf(car), g_myNumber);
         g_adopted.push_back({0, car, now + 15000.0, rider});
         run(kCarProofs, {i(car), i(0), i(0), i(0), i(0), i(0)}), run(kLockDoors, {i(car), i(1)});
     }
@@ -1595,6 +1611,39 @@ namespace gtasa::net::crowd
                 return takeCopy(it, now);
     }
     bool isCopyCar(uint32_t car) { return g_foreignCars.count(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car)) != 0; }
+    void hurtBy(uint32_t car, int player)
+    {
+        const double now = sa_clock::nowMsF();
+        if (g_hurtBy.size() > 100)
+            std::erase_if(g_hurtBy, [&](const auto &h) { return now > h.second.until; });
+        if (const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car); h && !g_foreignCars.count(h))
+            g_hurtBy[h] = {player, now + 60000.0};
+    }
+    void hurtNear(const float at[3], int player)
+    {
+        eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t) {
+            float pos[3];
+            if (!rd32(car + n::kEntMatrix))
+                return;
+            if (entityPosition(car, pos); metresApart(pos, at) < 15.0f)
+                hurtBy(car, player);
+        });
+    }
+    int whoHurt(uint32_t car, int own)
+    {
+        const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+        if (!h || g_foreignCars.count(h))
+            return kNotOurs;
+        if (!isStreetCar(car))
+            return own;
+        const auto it = g_hurtBy.find(h);
+        return it == g_hurtBy.end() || sa_clock::nowMsF() > it->second.until ? kNobody : it->second.player;
+    }
+    bool isStreetCar(uint32_t car)
+    {
+        const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+        return h && !g_foreignCars.count(h) && car != vehicleOf(rd32(a::kPlayersPed)) && std::find(g_drove.begin(), g_drove.end(), h) == g_drove.end();
+    }
     void emptyStreets(bool on) { g_empty = on; }
     bool emptied() { return g_empty; }
     uint8_t follows() { return g_follows; }
@@ -1641,7 +1690,7 @@ namespace gtasa::net::crowd
         ++g_world;
         std::fill(std::begin(g_behind), std::end(g_behind), Behind{});
         g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_answers.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
-        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear();
+        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear();
         g_making = 0, g_told = 0;
         g_makesOwn = true;
     }
