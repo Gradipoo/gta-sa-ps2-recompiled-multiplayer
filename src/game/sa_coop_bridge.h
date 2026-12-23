@@ -37,6 +37,7 @@ namespace gtasa::net::coop
         bool down = false;      // dead or arrested: the hospital or the police station comes next
         bool open = false;      // this player and they can hurt each other: the host's rule, or a fight against each other
         int32_t body = 0;       // their person here, also at the wheel (`ped` is 0 then): it wears their clothes
+        bool member = false;    // in the session, also while nothing is heard of them (`here` is false then)
     };
     // `in`: hosting or joined; `own`: this game's player id. `arrived`: the coop events that came this frame. `send`: what to send.
     void frame(bool in, int own, const Seat (&seats)[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &arrived, std::vector<sa_net::ModEvent> &send);

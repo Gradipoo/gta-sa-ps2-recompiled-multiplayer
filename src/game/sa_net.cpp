@@ -2155,6 +2155,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState &s = p == own ? me : others[p];
+                    seats[p].member = players >> p & 1;
                     if (!(p == own ? sendable : seen[p]) || !(players >> p & 1))
                         continue;
                     const Ghost &g = g_ghosts[p];
@@ -2162,7 +2163,7 @@ namespace gtasa::net
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
                                 p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area,
                                 p != own && (s.flags & PlayerState::Paused || stateAge[p] > 1500.0), (s.flags & PlayerState::Dead) != 0 || (p == own && arrested()), p != own && mayHurt(p),
-                                p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0};
+                                p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0, true};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);
             }
