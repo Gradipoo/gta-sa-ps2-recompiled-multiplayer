@@ -979,10 +979,16 @@ namespace gtasa::net::crowd
             e.to = static_cast<uint8_t>(key >> 16), e.id = kEventTaken, e.count = 1, e.whole = 1;
             e.value[0] = key & 0xFFFFu;
             out.push_back(e);
-            run(kClearTasks, {i(ped)});
+            // one a script made does not follow, and leaves the group when the script is done with it: first that, then back in
+            constexpr uint16_t kPlayerGroup = 0x07AF, kJoinGroup = 0x0631; // GET_PLAYER_GROUP, SET_GROUP_MEMBER
+            run(kClearTasks, {i(ped)}), run(kPedDone, {i(ped)});
+            const uint32_t world = g_world;
+            script::call(kPlayerGroup, {i(0), Arg::out()}, [ped, world](const script::Result &r) {
+                if (world == g_world && r.ok && pedOf(ped))
+                    run(kJoinGroup, {i(r.out[0].asInt()), i(ped)});
+            });
             g_foreignPeds.erase(ped);
             g_took[key] = {ped, 0, at.now + kGiveUpMs};
-            g_adopted.push_back({ped, 0, at.now + 15000.0});
             g_gone[key] = at.now + 5000.0;
             g_copies.erase(it);
         }
