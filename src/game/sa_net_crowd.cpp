@@ -90,7 +90,7 @@ namespace gtasa::net::crowd
             double until;
         };
         std::unordered_map<uint32_t, Took> g_took;
-        std::vector<ModEvent> g_refusals;
+        std::vector<ModEvent> g_answers; // to send this frame
         double g_nextWreck = 0;
         int32_t g_reachFor = 0;
         double g_reachUntil = 0;
@@ -122,13 +122,17 @@ namespace gtasa::net::crowd
         double g_pausedAt[sa_net::kMaxPlayers] = {}; // 0: does not pause
         bool longPaused(int p, double now) { return g_pausedAt[p] > 0 && now - g_pausedAt[p] > kFrozenMs; }
         std::vector<CrowdOne> g_lastSent;
+        // by the number they had, owner << 16 | the owner's number: told of under it again, the one here goes. A car a player has driven since stays:
+        // its first owner hears that it is taken.
         struct Inherited
         {
-            int from;
             int32_t ped, car;
             double until;
         };
-        std::vector<Inherited> g_inherited;
+        std::unordered_map<uint32_t, Inherited> g_inherited;
+        // whose traffic each player shares (net/streets.h), and who makes one of their own, as of this frame
+        int g_with[sa_net::kMaxPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1};
+        bool g_leads[sa_net::kMaxPlayers] = {};
         double g_provoked[sa_net::kMaxPlayers] = {}; // when that player last hurt somebody of this game's
         std::atomic<int> g_policeCopies{0};
         // the type a copy is made with: the police and the gangs are what they are, so that the game (a crime, the radio) and the mods know them.
@@ -138,7 +142,6 @@ namespace gtasa::net::crowd
         // ---- who fills the streets ----
         void chooseOwner(const Around &at)
         {
-            static int with[sa_net::kMaxPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1}; // whose traffic each player shares (net/streets.h)
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (!at.connected || !at.seen[p] || !(at.others[p].flags & PlayerState::Paused))
                     g_pausedAt[p] = 0;
@@ -152,8 +155,21 @@ namespace gtasa::net::crowd
                     // a game that stands still makes nobody, nor does one in a race. [sa fork] For a moment it still tells of its people (stillCrowd)
                     seats[p] = {true, (s.flags & PlayerState::Wanted) != 0, p != at.own && ((s.flags & PlayerState::NoStreets) != 0 || longPaused(p, at.now)), s.area, {s.pos[0], s.pos[1], s.pos[2]}};
                 }
-            sa_net::streets::choose(seats, with);
-            g_makesOwn = (at.own < 0 || at.own >= sa_net::kMaxPlayers || with[at.own] < 0) && !g_empty;
+            sa_net::streets::choose(seats, g_with);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                g_leads[p] = seats[p].here && !seats[p].still && g_with[p] < 0;
+            g_makesOwn = (at.own < 0 || at.own >= sa_net::kMaxPlayers || g_with[at.own] < 0) && !g_empty;
+        }
+        // of the players who lead where this one is, the nearest to that place (the lowest number of two as near)
+        bool nearestLeader(const Around &at, const float pos[3])
+        {
+            int best = -1;
+            float near = 0;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (const PlayerState &s = p == at.own ? at.me : at.others[p]; g_leads[p] && s.area == at.me.area)
+                    if (const float d = metresApart(pos, s.pos); best < 0 || d < near)
+                        best = p, near = d;
+            return best == at.own;
         }
         // a race: what the game made for the streets goes. Not what a script or a mission made, no player's car, nothing of another game
         void sweep(double now)
@@ -393,12 +409,21 @@ namespace gtasa::net::crowd
                 run(kFleePoint, {i(handle), f(from[0]), f(from[1]), f(from[2]), f(40.0f), i(10000)});
         }
         constexpr double kAnswerMs = 60000.0, kReachMs = 3000.0;
+        constexpr double kGiveUpMs = 10000.0; // a no that comes later (its owner stood in the pause menu) throws nobody out of a car they drive
+        void sayTaken(uint32_t key, double now)
+        {
+            ModEvent e;
+            e.to = static_cast<uint8_t>(key >> 16), e.id = kEventTaken, e.count = 1, e.whole = 1;
+            e.value[0] = key & 0xFFFFu;
+            g_answers.push_back(e);
+            g_gone[key] = now + 5000.0;
+        }
         void refuse(const ModEvent &e)
         {
             ModEvent r;
             r.to = e.from, r.id = kEventRefused, r.count = 1, r.whole = 1;
             r.value[0] = e.value[0];
-            g_refusals.push_back(r);
+            g_answers.push_back(r);
         }
         // the car this player took is another's: out of it, and it goes. What its driver tells of it, or its owner, brings the copy.
         void giveUp(uint32_t key)
@@ -459,7 +484,7 @@ namespace gtasa::net::crowd
             const uint32_t entity = isCar ? carOf(handle) : pedOf(handle), me = rd32(a::kPlayersPed);
             float pos[3];
             entityPosition(entity, pos);
-            if (!entity || entity == me || metresApart(pos, at.others[e.from].pos) > 2 * kTellWithin)
+            if (!entity || entity == me || (e.id != kEventTaken && metresApart(pos, at.others[e.from].pos) > 2 * kTellWithin)) // a car that was taken may be anywhere by now
                 return;
             if (touch::Push push; e.id == kEventPush)
             {
@@ -498,6 +523,12 @@ namespace gtasa::net::crowd
                 run(kDeleteCar, {i(handle)});
                 g_handed[e.value[0]] = {e.from, at.now + kAnswerMs};
                 g_mine.erase(it);
+                for (auto w = g_inherited.begin(); w != g_inherited.end(); ++w) // it was another's before: they have to know as well
+                    if (w->second.car == handle)
+                    {
+                        sayTaken(w->first, at.now), g_inherited.erase(w);
+                        break;
+                    }
             }
         }
 
@@ -825,7 +856,7 @@ namespace gtasa::net::crowd
             out.push_back(e);
             g_foreignPeds.erase(best->second.ped), g_foreignCars.erase(best->second.car);
             g_adopted.push_back({best->second.ped, best->second.car, at.now + 15000.0});
-            g_took[best->first] = {best->second.ped, best->second.car, at.now + kAnswerMs};
+            g_took[best->first] = {best->second.ped, best->second.car, at.now + kGiveUpMs};
             g_gone[best->first] = at.now + 5000.0;
             g_copies.erase(best);
         }
@@ -835,32 +866,40 @@ namespace gtasa::net::crowd
             const int from = static_cast<int>(key >> 16);
             const uint32_t ped = pedOf(c.ped), car = carOf(c.car);
             if (from >= sa_net::kMaxPlayers || !longPaused(from, at.now) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || g_held.count(key) || !(ped || car) ||
-                metresApart(c.is.pos, at.me.pos) > kInheritWithin || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !(rdf(ped + n::kPedHealth) > 0.0f)))
+                metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !(rdf(ped + n::kPedHealth) > 0.0f)))
                 return false;
             if (ped)
                 run(kClearTasks, {i(c.ped)}), car ? run(kDriveOn, {i(c.ped), i(c.car), f(13.0f), i(0)}) : run(kWalkOn, {i(c.ped)}), run(kPedDone, {i(c.ped)});
             if (car)
                 run(kCarDone, {i(c.car)});
             g_foreignPeds.erase(c.ped), g_foreignCars.erase(c.car);
-            g_inherited.push_back({from, ped ? c.ped : 0, car ? c.car : 0, at.now + 600000.0});
+            g_inherited[key] = {ped ? c.ped : 0, car ? c.car : 0, at.now + 600000.0};
             g_gone[key] = at.now + 1500.0;
             return true;
         }
-        // the owner is back and tells of the real ones
-        void giveBack(int from, double now)
+        // the owner is back and tells of the real one. False: the command list is full, ask again
+        bool giveBack(uint32_t key)
         {
-            const uint32_t me = rd32(a::kPlayersPed);
-            std::erase_if(g_inherited, [&](const Inherited &w) {
-                if (now > w.until)
-                    return true;
-                if (w.from != from)
-                    return false;
-                const uint32_t car = carOf(w.car);
-                if (car && (vehicleOf(me) == car || std::find(g_drove.begin(), g_drove.end(), w.car) != g_drove.end()))
-                    return true; // this player's now
-                if (pedOf(w.ped) && !tryRun(kDeleteChar, {i(w.ped)}))
-                    return false;
-                return !car || tryRun(kDeleteCar, {i(w.car)});
+            const auto it = g_inherited.find(key);
+            if (it == g_inherited.end())
+                return true;
+            if (pedOf(it->second.ped) && !tryRun(kDeleteChar, {i(it->second.ped)}))
+                return false;
+            it->second.ped = 0;
+            if (carOf(it->second.car) && !tryRun(kDeleteCar, {i(it->second.car)}))
+                return false;
+            g_inherited.erase(it);
+            return true;
+        }
+        // the ones this player has driven are theirs, whoever comes back
+        void keepDriven(const Around &at)
+        {
+            const uint32_t mine = vehicleOf(rd32(a::kPlayersPed));
+            std::erase_if(g_inherited, [&](const auto &w) {
+                const uint32_t car = carOf(w.second.car);
+                if (car && (car == mine || std::find(g_drove.begin(), g_drove.end(), w.second.car) != g_drove.end()))
+                    return sayTaken(w.first, at.now), true;
+                return at.now > w.second.until || !at.seen[w.first >> 16]; // who left has no real ones any more
             });
         }
         void releaseAdopted(double now)
@@ -892,16 +931,14 @@ namespace gtasa::net::crowd
         std::erase_if(g_took, [&](const auto &t) { return at.now > t.second.until; });
         for (const ModEvent &e : events)
             obey(e, at);
-        out.insert(out.end(), g_refusals.begin(), g_refusals.end()), g_refusals.clear();
+        keepDriven(at);
+        out.insert(out.end(), g_answers.begin(), g_answers.end()), g_answers.clear();
         for (auto it = g_gone.begin(); it != g_gone.end();)
             it = at.now > it->second ? g_gone.erase(it) : std::next(it);
         size_t known[sa_net::kMaxPlayers] = {};
         if (!parts.empty())
             for (const auto &[key, c] : g_copies)
                 ++known[(key >> 16) % sa_net::kMaxPlayers];
-        for (const sa_net::CrowdPart &part : parts)
-            if (part.from < sa_net::kMaxPlayers && !part.all.empty() && !g_inherited.empty() && g_pausedAt[part.from] == 0)
-                giveBack(part.from, at.now); // [sa fork]
         for (const sa_net::CrowdPart &part : parts)
             for (CrowdOne e : part.all)
             {
@@ -910,6 +947,8 @@ namespace gtasa::net::crowd
                 const uint32_t key = static_cast<uint32_t>(part.from) << 16 | e.id;
                 if (g_empty || g_gone.count(key) || !at.connected || part.from == at.own || !(e.flags & CrowdOne::Car ? plainVehicle(e.model) : showable(e.model, part.from)) ||
                     (e.driver && !showable(e.driver, part.from)))
+                    continue;
+                if (!g_inherited.empty() && !giveBack(key))
                     continue;
                 if (!g_copies.count(key) && ++known[part.from % sa_net::kMaxPlayers] > kKnownMost)
                     continue;
@@ -1076,7 +1115,7 @@ namespace gtasa::net::crowd
     void worldGone()
     {
         ++g_world;
-        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_refusals.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
+        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_answers.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
         g_making = 0, g_told = 0;
         g_makesOwn = true;
     }
