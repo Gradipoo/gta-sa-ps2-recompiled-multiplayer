@@ -73,6 +73,23 @@ namespace gtasa::net::crowd
             int32_t ped, car;
             double until;
         };
+        // [sa fork] Two players at one car: its owner's game answers, the first one has it. Taken from here lately, by number (who has it); taken by
+        // this player, by owner << 16 | number (the car here, until when an answer may still come); the car of its own this player is getting into.
+        struct Handed
+        {
+            uint8_t to;
+            double until;
+        };
+        std::unordered_map<uint32_t, Handed> g_handed;
+        struct Took
+        {
+            int32_t ped, car;
+            double until;
+        };
+        std::unordered_map<uint32_t, Took> g_took;
+        std::vector<ModEvent> g_refusals;
+        int32_t g_reachFor = 0;
+        double g_reachUntil = 0;
         std::vector<Adopted> g_adopted; // ours now: the game's own care of them begins a little later
         struct Mine
         {
@@ -365,13 +382,68 @@ namespace gtasa::net::crowd
             else
                 run(kFleePoint, {i(handle), f(from[0]), f(from[1]), f(from[2]), f(40.0f), i(10000)});
         }
+        constexpr double kAnswerMs = 60000.0, kReachMs = 3000.0;
+        void refuse(const ModEvent &e)
+        {
+            ModEvent r;
+            r.to = e.from, r.id = kEventRefused, r.count = 1, r.whole = 1;
+            r.value[0] = e.value[0];
+            g_refusals.push_back(r);
+        }
+        // the car this player took is another's: out of it, and it goes. What its driver tells of it, or its owner, brings the copy.
+        void giveUp(uint32_t key)
+        {
+            const auto it = g_took.find(key);
+            if (it == g_took.end())
+                return;
+            const Took t = it->second;
+            g_took.erase(it), g_gone.erase(key);
+            std::erase_if(g_adopted, [&](const Adopted &w) { return w.car == t.car; });
+            const uint32_t car = carOf(t.car), me = rd32(a::kPlayersPed);
+            if (const int32_t h = car ? scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, me) : 0)
+            {
+                float pos[3];
+                entityPosition(me, pos);
+                if (vehicleOf(me) == car)
+                    run(kWarpOut, {i(h), f(pos[0]), f(pos[1]), f(pos[2] + 1.0f)});
+                else if (float at[3]; entityPosition(car, at), metresApart(pos, at) < 10.0f)
+                    run(kClearTasks, {i(h)}); // on the way to its door
+            }
+            if (pedOf(t.ped) && pedOf(t.ped) != me)
+                run(kDeleteChar, {i(t.ped)});
+            if (car)
+                run(kDeleteCar, {i(t.car)});
+            std::fprintf(stderr, "[net] another player had that car first (%u of player %u)\n", key & 0xFFFFu, key >> 16);
+        }
+        // "enter a car" beside one of this game's own: for a moment nobody else gets it
+        void reachFor(const Around &at)
+        {
+            const uint32_t me = rd32(a::kPlayersPed);
+            if (!at.enterPressed || rd32(me + n::kPedFlags) & n::kPedInVehicle)
+                return;
+            float near = 7.0f;
+            for (const auto &[key, m] : g_mine)
+                if (const int32_t h = static_cast<int32_t>(key & ~kCarBit); const uint32_t car = key & kCarBit ? carOf(h) : 0)
+                {
+                    float pos[3];
+                    entityPosition(car, pos);
+                    if (const float d = metresApart(pos, at.me.pos); d < near)
+                        near = d, g_reachFor = h, g_reachUntil = at.now + kReachMs;
+                }
+        }
         void obey(const ModEvent &e, const Around &at)
         {
             if (e.count < 1 || e.from >= sa_net::kMaxPlayers || !at.seen[e.from])
                 return;
+            if (e.id == kEventRefused)
+                return giveUp(static_cast<uint32_t>(e.from) << 16 | (e.value[0] & 0xFFFFu));
             const auto it = std::find_if(g_mine.begin(), g_mine.end(), [&](const auto &m) { return m.second.id == e.value[0]; });
             if (it == g_mine.end())
+            {
+                if (const auto h = g_handed.find(e.value[0]); e.id == kEventTaken && h != g_handed.end() && h->second.to != e.from)
+                    refuse(e);
                 return;
+            }
             const bool isCar = it->first & kCarBit;
             const int32_t handle = static_cast<int32_t>(it->first & ~kCarBit);
             const uint32_t entity = isCar ? carOf(handle) : pedOf(handle), me = rd32(a::kPlayersPed);
@@ -403,15 +475,18 @@ namespace gtasa::net::crowd
                 else if (hurtPerson(handle, entity, lost))
                     minds(handle, entity, at, e.from);
             }
-            else if (e.id == kEventTaken && isCar && !(rd32(me + n::kPedFlags) & n::kPedInVehicle && rd32(me + n::kPedVehicle) == entity))
+            else if (e.id == kEventTaken && isCar)
             {
+                if (vehicleOf(me) == entity || (g_reachFor == handle && at.now < g_reachUntil))
+                    return refuse(e); // [sa fork] this player sits in it, or was at its door first
                 if (onJob() && carOfJob(entity))
-                    return; // [sa fork] the mission needs it, and whoever sits in it (the others' copies are locked: only pressed just before)
+                    return refuse(e); // [sa fork] the mission needs it, and whoever sits in it (the others' copies are locked: only pressed just before)
                 // the other player sits in it now: theirs. Whoever sat in it here goes with it.
                 for (uint32_t s = 0; s < 9; ++s)
                     if (const int32_t who = scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, rd32(entity + n::kVehDriver + 4 * s)))
                         run(kDeleteChar, {i(who)});
                 run(kDeleteCar, {i(handle)});
+                g_handed[e.value[0]] = {e.from, at.now + kAnswerMs};
                 g_mine.erase(it);
             }
         }
@@ -731,6 +806,7 @@ namespace gtasa::net::crowd
             out.push_back(e);
             g_foreignPeds.erase(best->second.ped), g_foreignCars.erase(best->second.car);
             g_adopted.push_back({best->second.ped, best->second.car, at.now + 15000.0});
+            g_took[best->first] = {best->second.ped, best->second.car, at.now + kAnswerMs};
             g_gone[best->first] = at.now + 5000.0;
             g_copies.erase(best);
         }
@@ -792,8 +868,12 @@ namespace gtasa::net::crowd
         chooseOwner(at);
         markForeign(at); // before anything below forgets one
         sweep(at.now);
+        reachFor(at);
+        std::erase_if(g_handed, [&](const auto &h) { return at.now > h.second.until; });
+        std::erase_if(g_took, [&](const auto &t) { return at.now > t.second.until; });
         for (const ModEvent &e : events)
             obey(e, at);
+        out.insert(out.end(), g_refusals.begin(), g_refusals.end()), g_refusals.clear();
         for (auto it = g_gone.begin(); it != g_gone.end();)
             it = at.now > it->second ? g_gone.erase(it) : std::next(it);
         size_t known[sa_net::kMaxPlayers] = {};
@@ -977,7 +1057,7 @@ namespace gtasa::net::crowd
     void worldGone()
     {
         ++g_world;
-        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
+        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_refusals.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
         g_making = 0, g_told = 0;
         g_makesOwn = true;
     }
