@@ -25,6 +25,7 @@
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
 #include "game/sa_net_marks.h"
+#include "game/sa_net_modnames.h"
 #include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_radio.h"
@@ -1780,6 +1781,59 @@ namespace gtasa::net
                             sum += sa_util::crc32(b.data(), b.size());
             return sum;
         }
+        // [sa fork] the mods the sums above are about, by name (sa_net_modnames.h)
+        std::vector<modnames::Mod> namedMods()
+        {
+            std::vector<modnames::Mod> all;
+            const mods::ModDisc *m = mods::current();
+            for (const mods::ModDisc::ModReport &r : m ? m->reports() : std::vector<mods::ModDisc::ModReport>{})
+            {
+                modnames::Mod mod{modnames::shortened(r.title.empty() ? r.name : r.title), 0};
+                bool counts = false;
+                for (const mods::ModDisc::FileReport &f : r.entries)
+                {
+                    using Status = mods::ModDisc::FileStatus;
+                    if (!r.enabled || (f.status != Status::Script && f.status != Status::Loaded && f.status != Status::Merged) || (f.status != Status::Script && f.ext != ".dat" && f.ext != ".ide" && f.ext != ".ipl" && f.ext != ".cfg" && f.ext != ".scm"))
+                        continue;
+                    counts = true;
+                    if (const std::vector<uint8_t> b = sa_util::readBytes(r.dir / sa_util::pathOf(f.rel)); !b.empty())
+                        mod.sum += sa_util::crc32(b.data(), b.size());
+                }
+                if (counts)
+                    all.push_back(std::move(mod));
+            }
+            return all;
+        }
+        struct OtherMods
+        {
+            bool map = false, rest = false;
+            double until = 0; // the names are on their way; 0: nothing to say
+        };
+        OtherMods g_otherMods[sa_net::kMaxPlayers];
+        void sayOtherMods(int p, double now)
+        {
+            OtherMods &o = g_otherMods[p];
+            if (!(o.until > 0) || (!modnames::g_theirs[p].known && now < o.until))
+                return;
+            const std::string who = playerName(p);
+            const modnames::Difference d = modnames::g_theirs[p].known ? modnames::compare(modnames::g_mine, modnames::g_theirs[p].mods) : modnames::Difference{};
+            std::string say;
+            const auto add = [&say](const std::string &s) { say += (say.empty() ? "" : "\n") + s; };
+            if (!d.there.empty())
+                add(ui::gametext::trf("Only {0} has: {1}", {who, d.there}));
+            if (!d.here.empty())
+                add(ui::gametext::trf("{0} does not have: {1}", {who, d.here}));
+            if (!d.other.empty())
+                add(ui::gametext::trf("{0} has another version of: {1}", {who, d.other}));
+            const bool named = !say.empty();
+            if (!named)
+                say = o.map && o.rest ? ui::gametext::trf("{0} has other mods: houses, roads, cars and scripts can differ", {who})
+                      : o.map         ? ui::gametext::trf("{0} has other map mods: houses and roads can differ", {who})
+                                      : ui::gametext::trf("{0} has other script or car mods: things can differ", {who});
+            netLog(fmt<512>("player %d: only there: %s; only here: %s; another version: %s", p, d.there.c_str(), d.here.c_str(), d.other.c_str()));
+            trainer::showToast(say, named ? 12.0f : 8.0f);
+            o = {};
+        }
         // who came has other mods: one notice
         void compareMods(const sa_net::ModEvent &e)
         {
@@ -1789,11 +1843,7 @@ namespace gtasa::net
             if (!map && !rest)
                 return;
             netLog(fmt<256>("player %d has other mods:%s%s", e.from, map ? " map" : "", rest ? " scripts or data" : ""));
-            const std::string who = playerName(e.from);
-            trainer::showToast(map && rest ? ui::gametext::trf("{0} has other mods: houses, roads, cars and scripts can differ", {who})
-                               : map       ? ui::gametext::trf("{0} has other map mods: houses and roads can differ", {who})
-                                           : ui::gametext::trf("{0} has other script or car mods: things can differ", {who}),
-                               8.0f);
+            g_otherMods[e.from] = {map, rest, sa_clock::nowMsF() + 4000.0}; // [sa fork] said with their names, sayOtherMods()
         }
 
         void logChanges()
@@ -1843,9 +1893,13 @@ namespace gtasa::net
                         map.to = static_cast<uint8_t>(p), map.id = crowd::kEventMap, map.count = 2, map.whole = 3;
                         map.value[0] = mapmods::mapSum(), map.value[1] = g_modSum;
                         g_session->sendEvent(map);
+                        for (const sa_net::ModEvent &named : coop::modNamesFor(static_cast<uint8_t>(p))) // [sa fork]
+                            g_session->sendEvent(named);
                     }
                 }
             g_lastPlayers = players;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p) // [sa fork]
+                in && players >> p & 1 ? sayOtherMods(p, sa_clock::nowMsF()) : void(g_otherMods[p] = {});
             for (int p = 0; p < sa_net::kMaxPlayers; ++p) // the name comes with the first Ping
                 if (g_welcome[p] && (!g_session->name(p).empty() || sa_clock::nowMsF() > g_welcome[p]))
                 {
@@ -2348,8 +2402,10 @@ namespace gtasa::net
             if (trainer::playerReady() && sa_guest::onMission() && !g_missionLock)
                 return "Finish or leave your mission first.";
             const uint32_t mods = modSum();
+            std::vector<modnames::Mod> named = namedMods(); // [sa fork]
             std::lock_guard<std::mutex> lock(g_mutex);
             g_waiting = false, g_modSum = mods;
+            modnames::g_mine = std::move(named); // [sa fork]
             if (!g_session)
                 g_session = std::make_unique<sa_net::Session>(g_gameVersion);
             std::string why;

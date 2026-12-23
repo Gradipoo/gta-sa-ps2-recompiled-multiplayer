@@ -2101,6 +2101,9 @@ In another network	Başka bir ağda
 In your VPN	VPN'inde
 {0} has other map mods: houses and roads can differ	{0} başka harita modları kullanıyor: evler ve yollar farklı olabilir
 {0} has set a marker on the map	{0} haritaya bir işaret koydu
+Only {0} has: {1}	Yalnızca {0} oyuncusunda var: {1}
+{0} does not have: {1}	{0} oyuncusunda yok: {1}
+{0} has another version of: {1}	{0} oyuncusunda başka sürümü var: {1}
 This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.	Bu cihaz birden fazla ağda. Arkadaşların, kendilerinin de olduğu ağın adresine ihtiyaç duyar, örneğin senin erişim noktan.
 For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	Tailscale gibi aynı VPN'deki arkadaşlar için. “Adresle katıl” altına yazarlar: VPN'deki oyunlar kendiliğinden bulunmaz.
 Not in the streets	Sokaklarda değil

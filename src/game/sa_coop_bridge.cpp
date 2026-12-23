@@ -9,6 +9,7 @@
 #include "game/sa_guest.h"
 #include "game/sa_net_carlook.h"
 #include "game/sa_net_marks.h"
+#include "game/sa_net_modnames.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
 #include "util/clock.h"
@@ -45,7 +46,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -222,6 +223,7 @@ namespace gtasa::net::coop
             case kRiders: riders::heard(from, body); break;
             case kSwing: swing::heard(from, body, sa_clock::nowMsF()); break;
             case kMark: marks::heard(from, body); break;
+            case kModNames: modnames::heard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
@@ -255,7 +257,7 @@ namespace gtasa::net::coop
         // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), marks::forget(p);
+            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), marks::forget(p), modnames::g_theirs[p] = {};
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -269,6 +271,7 @@ namespace gtasa::net::coop
                 send.push_back(e);
         }
     }
+    std::vector<sa_net::ModEvent> modNamesFor(uint8_t player) { return split(kModNames, g_seq++, modnames::body(), player); }
     int32_t ghostPedOf(int p) { return p >= 0 && p < sa_net::kMaxPlayers && p != g_own && g_seats[p].here ? g_seats[p].ped : 0; }
     const Seat &seatOf(int p)
     {
@@ -338,7 +341,7 @@ namespace gtasa::net::coop
                 g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_damage[p] = {}, g_matching[p] = {}, marks::forget(p);
+                g_damage[p] = {}, g_matching[p] = {}, marks::forget(p), modnames::g_theirs[p] = {};
             carlook::forget(-1), riders::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
