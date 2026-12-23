@@ -142,6 +142,8 @@ namespace gtasa::net::crowd
         // The host tells of them while the group plays its mission; a joiner makes a copy only once its own slot holds the same character
         // (sa_coopstory loads it by name). They are the mission's: never asked for or given back here.
         constexpr uint8_t kMadeByMission = 2;
+        constexpr uint32_t kVehConsidered = 0x436; // [sa] CVehicle's flags, the byte after the siren's (sirenOn): bConsideredByPlayer
+        constexpr uint8_t kConsidered = 0x20;
         // this player is on a mission or a side job (not the lock that only keeps missions away): the cars it made are not for the others
         bool onJob() { return coopstory::shareSpecials() || (freeroam::noStory() && sa_guest::onMission()); }
         // a car of the disc the others can show: of a mod's added car the one it is made from (as for the car a player drives); -1: none
@@ -507,6 +509,8 @@ namespace gtasa::net::crowd
                     placeCar(entity, s.pos, s.vel, s.quat), touch::wasPlaced(c.soft, entity);
                 if (const bool lock = c.is.flags & CrowdOne::Mission; lock != c.locked && tryRun(kLockDoors, {i(c.car), i(lock ? 2 : 1)}))
                     c.locked = lock;
+                if (c.locked == ((sa_guest::rd8(entity + kVehConsidered) & kConsidered) != 0)) // a bike has no doors to lock: "enter" does not see it
+                    sa_guest::wr8(entity + kVehConsidered, static_cast<uint8_t>(sa_guest::rd8(entity + kVehConsidered) ^ kConsidered));
                 if (const bool siren = c.is.flags & CrowdOne::Siren; siren != sirenOn(entity) && at.now >= c.nextSiren)
                     c.nextSiren = at.now + 1000.0, run(kSiren, {i(c.car), i(siren)});
                 return seatDriver(key, c, at.now);
