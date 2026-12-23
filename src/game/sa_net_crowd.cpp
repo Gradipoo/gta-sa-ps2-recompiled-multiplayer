@@ -101,6 +101,7 @@ namespace gtasa::net::crowd
             uint8_t weapon = 0, shots = 0; // [sa fork] in its hand here; how many of its owner's shots were seen here
             bool aims = false, counted = false;
             bool wreck = false; // [sa fork] a car that had blown up before this game had a copy of it
+            bool buried = false; // [sa fork] a body: this game has taken it away already
             double nextArm = 0, aimAgain = 0;
             Riders rider{}; // [sa fork] who sits in its other seats here, and as above for each
             struct
@@ -825,7 +826,8 @@ namespace gtasa::net::crowd
         }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
-            if (now < c.nextTry || g_making >= kMakingMost || (c.is.flags & CrowdOne::Dead && !(c.is.flags & CrowdOne::Car)))
+            // [sa fork] who comes later finds the bodies too, while there is room for people
+            if (now < c.nextTry || g_making >= kMakingMost || (c.is.flags & CrowdOne::Dead && !(c.is.flags & CrowdOne::Car) && (c.buried || g_roomPeople <= kRidersLeaveFree)))
                 return;
             c.nextTry = now + 150.0;
             const CrowdOne e = c.is;
@@ -1032,6 +1034,7 @@ namespace gtasa::net::crowd
             const bool isCar = c.is.flags & CrowdOne::Car, dead = c.is.flags & CrowdOne::Dead;
             const bool near = metresApart(s.pos, at.me.pos) < kShowWithin;
             const uint32_t entity = isCar ? carOf(c.car) : pedOf(c.ped);
+            c.buried = !isCar && dead && (c.buried || (c.made && c.dead && !entity)); // [sa fork]
             if (c.made && (!near || !entity) && !takeOut(c))
                 return;
             if (!c.made)
