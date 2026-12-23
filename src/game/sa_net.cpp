@@ -829,10 +829,12 @@ namespace gtasa::net
                 }))
                 g.asking[part] = false;
         }
+        // whether what this player does hurts player p
+        bool mayHurt(int p) { return (fight::fighting() ? fight::against(p) && !fight::shielded(p) : (g_rules & sa_net::PlayersHurt) != 0) && !g_ghosts[p].through; }
         // before its health is written again; false: it lies dead here although its player lives, nothing is written meanwhile
         bool hurtGhost(int p, Ghost &g, Body body, uint32_t ped, uint32_t car, double now)
         {
-            const bool open = (fight::fighting() ? fight::against(p) && !fight::shielded(p) : (g_rules & sa_net::PlayersHurt) != 0) && !g.through;
+            const bool open = mayHurt(p);
             if (g.open != open)
             {
                 const int safe = open ? 0 : 1;
@@ -2000,7 +2002,7 @@ namespace gtasa::net
                     seats[p] = {true, (s.flags & PlayerState::InVehicle) != 0, s.pos[0], s.pos[1], s.pos[2], static_cast<float>(s.health), (s.flags & PlayerState::Firing) != 0,
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
                                 p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area,
-                                p != own && (s.flags & PlayerState::Paused || stateAge[p] > 1500.0), (s.flags & PlayerState::Dead) != 0 || (p == own && arrested()),
+                                p != own && (s.flags & PlayerState::Paused || stateAge[p] > 1500.0), (s.flags & PlayerState::Dead) != 0 || (p == own && arrested()), p != own && mayHurt(p),
                                 p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);

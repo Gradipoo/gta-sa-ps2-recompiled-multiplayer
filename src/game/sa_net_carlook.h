@@ -40,8 +40,9 @@ namespace gtasa::net::carlook
     };
     // once a frame while connected; `out`: what to tell everybody
     void frame(int own, const Theirs (&theirs)[sa_net::kMaxPlayers], double now, std::vector<Body> &out);
-    // each frame, before match: a tyre of the car another player drives, shot on its copy here; its driver is told. `is`: what the driver last said
-    void shotDriven(int player, int32_t car, Damage &is, std::vector<Body> &out);
-    void heard(int from, const Body &b);
+    // each frame, before match: a tyre of the car another player drives, shot on its copy here; its driver is told. `is`: what the driver last said;
+    // `open`: the two can hurt each other, else the copy is mended and nobody is told
+    void shotDriven(int player, int32_t car, bool open, Damage &is, std::vector<Body> &out);
+    void heard(int from, const Body &b, bool open);
     void forget(int player); // -1: everybody
 }

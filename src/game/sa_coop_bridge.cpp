@@ -211,7 +211,7 @@ namespace gtasa::net::coop
             case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
-            case kCarLook: carlook::heard(from, body); break;
+            case kCarLook: carlook::heard(from, body, g_seats[from].open); break;
             case kRiders: riders::heard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
@@ -424,7 +424,7 @@ namespace gtasa::net::coop
             std::vector<carlook::Body> looks;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own)
-                    carlook::shotDriven(p, seats[p].car, g_damage[p], looks);
+                    carlook::shotDriven(p, seats[p].car, seats[p].open, g_damage[p], looks);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own && seats[p].car && g_damage[p].known)
                     carlook::match(g_matching[p], seats[p].car, g_damage[p], t);

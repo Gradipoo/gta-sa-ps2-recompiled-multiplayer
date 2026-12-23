@@ -295,7 +295,7 @@ namespace gtasa::net::carlook
             }
         });
     }
-    void shotDriven(int player, int32_t handle, Damage &is, std::vector<Body> &out)
+    void shotDriven(int player, int32_t handle, bool open, Damage &is, std::vector<Body> &out)
     {
         static struct { int32_t car; uint8_t flat; } last[sa_net::kMaxPlayers] = {};
         auto &l = last[player];
@@ -305,7 +305,7 @@ namespace gtasa::net::carlook
         uint8_t flat = 0;
         for (uint32_t w = 0; w < 4; ++w)
             flat = static_cast<uint8_t>(flat | (sa_guest::rd8(car + kDmgWheels + w) ? 1u << w : 0u));
-        for (uint32_t w = 0; w < 4 && l.car == handle && is.known; ++w)
+        for (uint32_t w = 0; w < 4 && open && l.car == handle && is.known; ++w) // not open: match() mends the copy
             if (flat >> w & 1 && !(l.flat >> w & 1) && !is.wheels[w])
             {
                 Body b{kTyre};
@@ -315,13 +315,15 @@ namespace gtasa::net::carlook
             }
         l = {handle, flat};
     }
-    void heard(int from, const Body &b)
+    void heard(int from, const Body &b, bool open)
     {
         if (from < 0 || from >= sa_net::kMaxPlayers || b.empty())
             return;
         if (b[0] == kTyre && b.size() == 6 && b[5] < 4)
         {
             const uint32_t which = get32(&b[1]); // everybody hears of it, and every game counts its cars from the same number
+            if ((which & 0xFFFFu) == 0xFFFFu && !open)
+                return;
             const uint32_t me = rd32(a::kPlayersPed), mine = vehicleOf(me);
             const uint32_t car = static_cast<int>(which >> 16) != g_own ? 0 : (which & 0xFFFFu) != 0xFFFFu ? crowd::ownCar(which) : mine && rd32(mine + n::kVehDriver) == me ? mine : 0;
             if (car && hasDamage(car) && !sa_guest::rd8(car + kDmgWheels + b[5]))
