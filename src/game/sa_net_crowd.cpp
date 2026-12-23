@@ -487,6 +487,8 @@ namespace gtasa::net::crowd
                     describeArms(e, w.entity, at);
                     if (safe(w.entity))
                         e.flags |= CrowdOne::Mission;
+                    if (job && sa_guest::rd8(w.entity + a::kPedMadeBy) == kMadeByMission)
+                        e.flags |= CrowdOne::OfScript; // can be hurt, but nobody else's (recruited, or inherited in a long pause)
                 }
                 send.push_back(e);
             }
@@ -1196,7 +1198,7 @@ namespace gtasa::net::crowd
             static double until = 0, next = 0;
             if (const uint32_t whom = rd32(rd32(a::kPlayersPed) + kPedAimsAt))
                 for (const auto &[key, c] : g_copies)
-                    if (const uint32_t type = pedOf(c.ped) == whom && !(c.is.flags & (CrowdOne::Car | CrowdOne::Dead | CrowdOne::Mission)) ? rd32(whom + n::kPedType) : 0; type >= 7 && type <= 16) // the gangs
+                    if (const uint32_t type = pedOf(c.ped) == whom && !(c.is.flags & (CrowdOne::Car | CrowdOne::Dead | CrowdOne::Mission | CrowdOne::OfScript)) ? rd32(whom + n::kPedType) : 0; type >= 7 && type <= 16) // the gangs
                         aimed = key, until = at.now + 2500.0;
             const auto it = g_copies.find(recruited ? recruited : aimed);
             if (it == g_copies.end() || !pedOf(it->second.ped) || at.now > until || until - at.now > 3000.0)
@@ -1232,7 +1234,7 @@ namespace gtasa::net::crowd
         {
             const int from = static_cast<int>(key >> 16);
             const uint32_t ped = pedOf(c.ped), car = carOf(c.car);
-            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || g_held.count(key) || !(ped || car) ||
+            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || (!car && c.is.flags & CrowdOne::OfScript) || g_held.count(key) || !(ped || car) ||
                 metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !(rdf(ped + n::kPedHealth) > 0.0f)))
                 return false;
             if (ped)

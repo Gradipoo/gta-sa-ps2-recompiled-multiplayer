@@ -179,7 +179,7 @@ namespace sa_net
     // A car or person of the game's own around the player who looks after it (src/game/sa_net_crowd.h)
     struct CrowdOne
     {
-        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, Mission = 8, DriverDead = 16, Braking = 32, Locked = 32, Left = 64, Right = 128, AllFlags = 255 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it; Locked: a car's with nobody at the wheel (else that bit is Braking)
+        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, OfScript = 4, Mission = 8, DriverDead = 16, Braking = 32, Locked = 32, Left = 64, Right = 128, AllFlags = 255 }; // [sa fork] DriverDead: a car's; Mission: a car of the story mission the group plays, nobody else takes it, or a person whom it protects; OfScript: a person whom that mission made (a car: its Siren); Locked: a car's with nobody at the wheel (else that bit is Braking)
         uint16_t id = 0;    // the sender's number for it
         uint8_t flags = 0;
         uint16_t model = 0; // a person's, or a car's 400..611

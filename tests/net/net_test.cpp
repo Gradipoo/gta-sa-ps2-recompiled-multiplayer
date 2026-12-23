@@ -130,6 +130,7 @@ static void packets()
             x[at + byte] = v;
             return decodeMessage(x.data(), x.size(), b) == Decoded::Ok;
         };
+        check(with(2, CrowdOne::OfScript) && b.crowd.all[0].flags == CrowdOne::OfScript, "a person whom the mission made: the flag arrives");
         check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20) && !with(2, 0x40) && !with(2, 0x80) && !with(kCrowdOneBytes + 2, 0xC1) && with(kCrowdOneBytes + 2, 0x61), "a target, weapon, type or flag there is none of: refused");
     }
     bool named = true;
