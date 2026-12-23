@@ -549,7 +549,7 @@ namespace gtasa::net::crowd
                 else if (hurtPerson(handle, entity, lost))
                     minds(handle, entity, at, e.from);
             }
-            else if (e.id == kEventTaken && !vehicleOf(entity)) // recruited over there, unless this player was first
+            else if (e.id == kEventTaken && !isCar && !vehicleOf(entity)) // recruited over there, unless this player was first
                 askRecruit(handle, [e, handle, key = it->first](bool mine) {
                     if (mine)
                         return refuse(e);
