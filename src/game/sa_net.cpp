@@ -334,7 +334,7 @@ namespace gtasa::net
                 lastAmmo = ammo;
                 if (s.weapon && now < until)
                     s.flags |= PlayerState::Firing;
-                if (controls::driveByRunning() || (!vehicleOf(ped) && s.weapon >= kFirstGun && s.weapon <= kLastGun && taskOf(ped, a::kUseGunVtbl)))
+                if (controls::driveByRunning() || (!vehicleOf(ped) && shots::canAim(s.weapon) && (taskOf(ped, a::kUseGunVtbl) || (s.weapon > kLastGun && sa_guest::rd16(a::kPad0 + n::kPadR1))))) // [sa fork] through a scope the game runs no such task
                     s.flags |= PlayerState::Aiming;
             }
             // the way up takes a moment, and the game says "crouched" until it is done: the others' copy of this player begins with the button
@@ -642,7 +642,7 @@ namespace gtasa::net
         // The shots are seen and heard here, whom they hit is for the shooter's own game to say (sa_net_shots.h).
         void shootGhost(Ghost &g, const PlayerState &s, Body body, double now)
         {
-            const bool gun = g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && s.flags & PlayerState::Firing;
+            const bool gun = body == Body::Foot ? shots::canAim(g.weapon) : g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && shots::isGun(g.weapon) && s.flags & PlayerState::Firing; // [sa fork] a rocket or a flame is never made by a copy
             const uint32_t ped = pedOf(g.ped);
             float point[3];
             aimPoint(ped, s, point);
@@ -1384,6 +1384,7 @@ namespace gtasa::net
                 t += fmt<256>(" p%d=%s,%.3f,%.3f,%.3f,%d,%d,%d", p, !e ? "away" : g.body == Body::Car ? "car" : g.body == Body::Ride ? "ride" : "foot", at[0], at[1], at[2], g.gait.now,
                               others[p].weapon, others[p].health);
                 t += fmt<128>(" g%d=%d,%d,%d,%d", p, g.ped, g.car, g.weapon, (others[p].flags & PlayerState::Firing ? 1 : 0) + (others[p].flags & PlayerState::Aiming ? 2 : 0));
+                t += fmt<64>(" a%d=%d", p, g.aims ? 1 : 0); // [sa fork] the copy holds its weapon up
                 // how the copy is led: being made, let go after a touch, gliding back; where the owner's news have it
                 t += fmt<128>(" s%d=%d,%d,%d,%.3f,%.3f,%.3f,%.4f", p, g.busy ? 1 : 0, g.soft.loose ? 1 : 0, g.soft.blendFor > 0 ? 1 : 0, others[p].pos[0], others[p].pos[1], others[p].pos[2], others[p].heading);
             }
