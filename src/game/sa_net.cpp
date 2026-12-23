@@ -2814,7 +2814,7 @@ namespace gtasa::net
         if (!g_on.load(std::memory_order_relaxed))
             return;
         lockMissions(false);
-        coopstory::props::beforeSave(); // [sa fork]
+        coopstory::props::beforeSave(), coopstory::hud::beforeSave(); // [sa fork]
         for (const Blip *all : {g_blips, g_flags})
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (const uint32_t t = traceOf(all[p]))
