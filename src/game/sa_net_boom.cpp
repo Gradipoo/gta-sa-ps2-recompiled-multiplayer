@@ -4,6 +4,7 @@
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/strfmt.h"
@@ -43,6 +44,7 @@ namespace gtasa::net::boom
         uint32_t g_own = 0, g_nextNumber = 1, g_launch = 0, g_picture = 0;
         uint32_t g_silent = 0; // [sa fork] silent()
         bool g_harmless = false; // the explosion being made is a picture
+        uint8_t g_hurts = 0;     // [sa fork] the players it hurts although it is not one of them who made it (harm::blastFor)
         double g_nextPath = 0;
         std::vector<ModEvent> g_out;
         Budget g_throws[sa_net::kMaxPlayers], g_booms[sa_net::kMaxPlayers];
@@ -169,13 +171,24 @@ namespace gtasa::net::boom
                         g_slots[k].number = 0; // said
                 }
             }
+            const uint8_t was = g_hurts; // [sa fork] it may set off another one before it is done
+            float place[3];
+            readVec(at, place);
+            g_hurts = g_harmless ? uint8_t{0} : harm::blastFor(getRegU32(ctx, 4), getRegU32(ctx, 5), place);
             g_explode(rdram, ctx, runtime);
+            g_hurts = was;
         }
         PS2_GUEST_CC void blastHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t from = getRegU32(ctx, 31);
             if (ctx->pc == n::kFnBlast && g_harmless && from > n::kFnAddExplosion && from < n::kFnExplosions)
                 return leaveOut(ctx);
+            if (ctx->pc == n::kFnBlast && g_hurts && from > n::kFnAddExplosion && from < n::kFnExplosions) // [sa fork]
+            {
+                float at[3];
+                readVec(getRegU32(ctx, 4), at);
+                return harm::blast(g_hurts, at, [&] { g_blast(rdram, ctx, runtime); });
+            }
             g_blast(rdram, ctx, runtime);
         }
         PS2_GUEST_CC void gasHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)

@@ -52,7 +52,9 @@ namespace gtasa::coopstory
         int32_t passNumber;   // its number (the cash or the respect)
         int32_t passTime;     // its time in ms
         uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
-        uint8_t reserved2[3];
+        uint8_t wantedSeq;    // [sa fork] +1 for each time the mission sets or clears the wanted level
+        uint8_t wanted;       // what the last one made of it: 0 to 6, | kAtLeast: only when it is less
+        uint8_t reserved2;
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
     };
     struct VoteMsg // joiner -> host
@@ -95,6 +97,13 @@ namespace gtasa::coopstory
     constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4, kLoadsCutscene = 8; // [sa fork] kLoadsCutscene: the next one (cutSeq + 1), with its name, its start is still to come
     // [sa fork] the number of the cutscene the host plays or loads, 0: none
     inline uint32_t sceneOf(const StateMsg &s) { return (s.flags & kInCutscene) ? s.cutSeq : (s.flags & kLoadsCutscene) ? s.cutSeq + 1 : 0u; }
+
+    // [sa fork] The mission's word on the wanted level (0110 clears it, 010D sets it, 010E sets it unless it is higher). Two that come before the
+    // friends have heard of the first (`before`: that one) are told as one.
+    constexpr uint8_t kAtLeast = 8;
+    inline uint8_t wantedWord(int32_t level, bool atLeast) { return (uint8_t)(std::clamp(level, 0, 6) | (atLeast ? kAtLeast : 0)); }
+    inline uint8_t wantedBoth(uint8_t before, uint8_t now) { return now & kAtLeast ? (uint8_t)((before & kAtLeast) | std::max(before & 7, now & 7)) : now; }
+    inline int wantedLevel(uint8_t word) { return std::min(word & 7, 6); }
 
     // more than half of the players in the game (the host counts)
     inline int votesNeeded(int players) { return std::max(1, players) / 2 + 1; }

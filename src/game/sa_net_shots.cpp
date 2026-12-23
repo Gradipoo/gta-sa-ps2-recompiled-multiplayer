@@ -4,6 +4,7 @@
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/clock.h"
@@ -59,6 +60,8 @@ namespace gtasa::net::shots
                         g_people.clear();
                     if (Count &c = g_people[by]; sa_clock::nowMsF() - c.at > 5.0) // a shotgun's pellets are one
                         ++c.shots, c.at = sa_clock::nowMsF();
+                    if (harm::carHit(by, victim, [&] { g_impact(rdram, ctx, runtime); })) // [sa fork] at the car a player drives
+                        return;
                 }
                 return g_impact(rdram, ctx, runtime);
             }
@@ -71,6 +74,8 @@ namespace gtasa::net::shots
             if (const uint32_t weapon = rd32(getRegU32(ctx, 4)); p == g_own && !pellet && isGun(weapon) && g_mine.size() < 32)
                 g_mine.push_back({static_cast<uint8_t>(weapon), {s.to[0], s.to[1], s.to[2]}});
             const uint32_t kind = victim ? static_cast<uint32_t>(sa_guest::rd8(victim + n::kEntType)) & n::kEntTypeMask : 0;
+            if (p == g_own && kind == n::kEntVehicle) // [sa fork]
+                crowd::hurtBy(victim, p);
             if (p != g_own && (kind == n::kEntVehicle || kind == n::kEntPed))
             {
                 ctx->pc = getRegU32(ctx, 31);
@@ -96,6 +101,12 @@ namespace gtasa::net::shots
                 SET_GPR_U32(ctx, 9, g_shown + 0x10u);
                 SET_GPR_U32(ctx, 10, g_shown + 0x20u);
                 g_shown = 0;
+            }
+            if (ctx->pc == n::kFnWeaponFire && p >= 0 && p == g_own && rd32(getRegU32(ctx, 4)) == 37u) // [sa fork] the flamethrower: the cars it may set alight
+            {
+                float at[3];
+                entityPosition(g_peds[p], at);
+                crowd::hurtNear(at, p);
             }
             g_fire(rdram, ctx, runtime);
         }

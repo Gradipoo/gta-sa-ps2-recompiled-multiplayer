@@ -20,7 +20,8 @@ namespace gtasa::net::crowd
 {
     constexpr uint32_t kOwnEvents = sa_net::kAnyOrderBelow; // event numbers below this are the game's own, a mod cannot send or see them
     enum : uint32_t { kEventHurt = 1, kEventTaken = 2, kEventMap = 3, kEventHit = 4, kEventKilled = 5, kEventShot = 6, kEventPush = 7, kEventThrown = 8, kEventBoom = 9, kEventPath = 10, kEventStuck = 11, kEventGone = 12, kEventHarm = 13, kEventRefused = 14, kEventBusted = 15 }; // value 0: the owner's number for it (hurt: value 1 how much); map: mapmods::mapSum(), value 1 the other mods' (modSum() in sa_net.cpp);
-    // hurt with a value 2 of 1: not the car, who sits at its wheel. [sa fork] harm: people of the sender's game hit this player, value 0 how much, whole (sa_net_harm.h)
+    // hurt with a value 2 of 1: not the car, who sits at its wheel. [sa fork] harm: people of the sender's game hit this player, value 0 how much, whole, value 1 (or none) how much their car lost (sa_net_harm.h)
+    // [sa fork] taken with a value 1: to those whose it was not, value 1 is the player whose it was
     // hit: this player's own body lost value 0 and their car value 1 (kCarGone: it blew up); killed: to all, by player value 0
     // push: value 0 the owner's number for a car or kPlayersCar, then the twelve floats of a touch::Push
     // thrown, boom, path, stuck, gone: in the order of sa_net::things::Say (src/net/things.h)
@@ -88,5 +89,11 @@ bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another 
     // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod
     // (Emotes, Wingman) has it fight or dance here. Game thread.
     void hold(uint32_t which, bool on);        // the world they stood in is gone
+    // [sa fork] Which player hurt a car of this game's streets lately: when it blows up it is their doing (sa_net_harm.h blastFor).
+    constexpr int kNobody = -1, kNotOurs = -2;
+    void hurtBy(uint32_t car, int player);
+    void hurtNear(const float at[3], int player); // every car around that place
+    int whoHurt(uint32_t car, int own); // kNobody, or kNotOurs: another game's, no car, or one that blows up here because it has over there
+    bool isStreetCar(uint32_t car);     // this game's own and not one that this player drives or has driven lately
     std::string report(); // for `net`: " streets=own|shared mine=N copies=N"
 }

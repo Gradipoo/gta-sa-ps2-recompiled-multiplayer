@@ -41,6 +41,7 @@ namespace gtasa::coopstory
         // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
         constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpAddScore = 0x0109, kOpCharArea = 0x0860;
         constexpr uint16_t kOpWarpOut = 0x0362; // [sa fork] WARP_CHAR_FROM_CAR_TO_COORD
+        constexpr uint16_t kOpWantedClear = 0x0110, kOpWantedSet = 0x010D, kOpWantedAtLeast = 0x010E; // [sa fork]
         constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's: addr::kMissionLocals
         constexpr int kSameTextMs = 250; // [sa fork] a script that shows its text again every frame
 
@@ -125,11 +126,14 @@ namespace gtasa::coopstory
             int32_t passNumber = 0, passTime = 5000;
             int16_t passStyle = 1;
             bool passHasNumber = false;
+            uint8_t wantedSeq = 0, wanted = 0; // [sa fork]
+            Clock::time_point wantedAt{};
             float at[3] = {};     // where its CJ was at the last tick (netTick), and in which interior
             uint8_t atArea = 0, jumps = 0;
             bool atValid = false;
         } L;
         std::atomic<bool> g_shareSpecials{false};  // the host: on a shared mission
+        std::atomic<bool> g_followsA{false};       // [sa fork] a joiner: the host is on one and this game follows it
         std::atomic<uint16_t> g_specialReady{0};   // a joiner: bit k-1: slot k holds the host's character
         SkipVote g_vote; // the host's
         bool g_dirty = false;
@@ -156,7 +160,7 @@ namespace gtasa::coopstory
         struct Applied
         {
             uint32_t missionSeq = 0, frozenCut = 0, textSeq = 0, passSeq = 0;
-            uint8_t ended = 0, votes = 0xFF;
+            uint8_t ended = 0, votes = 0xFF, wantedSeq = 0; // wantedSeq: [sa fork]
             bool passedShown = false; // the host's current mission showed "mission passed" here (no "mission is over" toast after it)
             bool first = true;
             char missionText[9] = {};
@@ -430,6 +434,7 @@ namespace gtasa::coopstory
             // a joiner: follow the host's story
             restLocked();
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            g_followsA.store(hostThere && (H.flags & kOnMission) && L.mission < 0, std::memory_order_relaxed);
             hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
             if (!hostThere)
             {
@@ -448,7 +453,7 @@ namespace gtasa::coopstory
             hostStandsLocked(); // keeps its time
             if (A.first || H.missionSeq < A.missionSeq) // what the host did before this game joined (its offline opening missions too) is not news
             {
-                A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq, A.passSeq = H.passSeq, A.jumpSeq = H.jumpSeq;
+                A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq, A.passSeq = H.passSeq, A.jumpSeq = H.jumpSeq, A.wantedSeq = H.wantedSeq;
                 if (H.flags & kOnMission) // but the mission the group is on is: beside the host, with its latest text
                     --A.missionSeq, A.textSeq -= H.textSeq ? 1u : 0u;
             }
@@ -499,6 +504,20 @@ namespace gtasa::coopstory
                     std::fprintf(stderr, "[coopstory] the host's text %s (%04X)\n", label, t.op);
                 }
                 A.textSeq = H.textSeq;
+            }
+            if (H.wantedSeq != A.wantedSeq) // [sa fork] the mission's word on the wanted level, once for each
+            {
+                A.wantedSeq = H.wantedSeq;
+                if (((H.flags & kOnMission) || H.ended != A.ended) && L.mission < 0)
+                {
+                    const int level = wantedLevel(H.wanted);
+                    const auto me = script::Arg::integer(0);
+                    if (level || (H.wanted & kAtLeast))
+                        script::call(H.wanted & kAtLeast ? kOpWantedAtLeast : kOpWantedSet, {me, script::Arg::integer(level)}, [](const script::Result &) {});
+                    else
+                        script::call(kOpWantedClear, {me}, [](const script::Result &) {});
+                    std::fprintf(stderr, "[coopstory] the host's mission makes the wanted level %s%d\n", H.wanted & kAtLeast ? "at least " : "", level);
+                }
             }
             if (H.missionSeq != A.missionSeq)
             {
@@ -673,7 +692,7 @@ namespace gtasa::coopstory
         }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
             op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpPrint && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
-            op != kOpPrintNumberBig)
+            op != kOpPrintNumberBig && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -772,6 +791,25 @@ namespace gtasa::coopstory
             std::fprintf(stderr, "[coopstory] mission %d passed: %s %d%s\n", L.mission, label, number, known ? "" : " (a variable this game cannot read: not shared)");
             break;
         }
+        case kOpWantedClear: // [sa fork]
+        case kOpWantedSet:
+        case kOpWantedAtLeast:
+        {
+            if (L.mission < 0 || !L.shared || !ram()[script + kScriptIsMission])
+                return;
+            int32_t player = 0, level = 0;
+            size_t len = 0, l2 = 0;
+            bool k1 = true, k2 = true;
+            if (op != kOpWantedClear && (!numberOf(script, p, 20, player, len, k1) || !numberOf(script, p + len, 20 - len, level, l2, k2) || !k2))
+                return;
+            const auto now = Clock::now();
+            const bool soon = L.wantedSeq && now - L.wantedAt < std::chrono::milliseconds(kEveryMs);
+            const uint8_t was = L.wanted, word = wantedWord(level, op == kOpWantedAtLeast);
+            L.wanted = soon ? wantedBoth(was, word) : word;
+            ++L.wantedSeq, g_dirty = g_dirty || !soon || L.wanted != was; // one that says the same every frame goes along with the next state
+            L.wantedAt = now;
+            break;
+        }
         case kOpSelectInterior:
         {
             int32_t area = 0;
@@ -837,6 +875,7 @@ namespace gtasa::coopstory
 
     bool holdOwnStory() { return g_joinedA.load(std::memory_order_relaxed); }
     bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
+    bool followsMission() { return g_followsA.load(std::memory_order_relaxed) && g_joinedA.load(std::memory_order_relaxed); }
     bool specialReady(int model)
     {
         const int k = model - kSpecialModel0;
@@ -910,7 +949,7 @@ namespace gtasa::coopstory
             std::memcpy(s.before, L.before, sizeof s.before);
             for (int k = 0; k < 10; ++k)
                 std::memcpy(s.specials[k], L.specials[k], 8);
-            s.area = area, s.jumpSeq = L.jumps;
+            s.area = area, s.jumpSeq = L.jumps, s.wantedSeq = L.wantedSeq, s.wanted = L.wanted;
             s.passSeq = L.passSeq, s.passNumber = L.passNumber, s.passTime = L.passTime, s.passStyle = L.passStyle;
             s.passHasNumber = L.passHasNumber ? 1 : 0;
             std::memcpy(s.passLabel, L.passLabel, 8);
