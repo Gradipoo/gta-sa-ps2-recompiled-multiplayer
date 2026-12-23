@@ -30,7 +30,7 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 - **Heavy weapons.** The others also see a sniper rifle, rocket launcher, flamethrower or minigun held up to aim. A copy never fires a rocket of its own. The flamethrower's flame, the extinguisher's and the spray can's cloud show on the copy and harm nobody there (`sa_net_spray.h`); who holds two guns at once is seen with both.
 - **Markers on the map.** The marker a player sets on the map shows on the others' radar and map in that player's colour, with a notice (`sa_net_marks.h`).
 - **Traffic and pedestrians** follow the host's density settings in every game (`population::setHostDensity`). When the host's mission clears the streets, they are clear for guests within 400 m too.
-- **Clerks.** A shop's staff is there once when friends are in the same shop: every game's own script makes them, and the copies of the others' are left out.
+- **Clerks.** A shop's staff is there once when friends are in the same shop: every game's own script makes them, and the copies of the others' are left out. Somebody who walks with a player is not one of them.
 - **Other mods.** The notice about a player with other mods names those that differ (`sa_net_modnames.h`): only there, only here, another version.
 - **Phones.** A player's phone out shows on their ghost.
 - **Street people** are numbered by their script handle (cars: numbers with bit 7 set), the names the co-op mods use.

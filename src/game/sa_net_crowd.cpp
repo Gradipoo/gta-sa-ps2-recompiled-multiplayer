@@ -95,7 +95,7 @@ namespace gtasa::net::crowd
             int32_t ped = 0, car = 0; // the person, or the one at the wheel
             bool busy = false, made = false, dead = false, locked = false;
             double nextSiren = 0;
-            bool twin = false; // [sa fork] this game has the same one of its own (ownTwin)
+            int32_t twin = 0; // [sa fork] this game's own person who is the same one (ownTwin), 0: none
             double waits = 0; // [sa fork] since when its place has been taken by another car like it (placeTaken)
             float drivers = 0, owedDriver = 0; // [sa fork] as written and owed, of who sits at the wheel
             double nextDriver = 0, driverDead = 0;
@@ -855,18 +855,38 @@ namespace gtasa::net::crowd
             return taken && now - c.waits < kWaitMost;
         }
         // [sa fork] A shop's clerk, a club's dancers: the building's script makes them in the game of everybody who is in there, on the same spot. (Not
-        // left out by the teller: a friend's wingman is made by a script as well, and only in the friend's game.)
-        bool ownTwin(const Copy &c, uint8_t area)
+        // left out by the teller: a friend's companion is made by a script as well, and only in the friend's game.) A companion of this player's
+        // is nobody's twin: both may have the same one. `wait`: that is not known yet.
+        struct Walks
         {
+            double asked = 0;
+            int with = -1; // this player: 1 yes, 0 no, -1 not known
+        };
+        std::unordered_map<int32_t, Walks> g_walks; // the people of this game's scripts, by handle
+        int32_t ownTwin(const Copy &c, uint8_t area, double now, bool &wait)
+        {
+            constexpr float kLeaves = 8.0f; // metres: a clerk walks about behind the counter, somebody's companion goes away with them
             if (!area || c.is.flags & CrowdOne::Car || onJob())
-                return false;
-            bool is = false;
+                return 0;
+            float pos[3];
+            if (const uint32_t was = pedOf(c.twin))
+                if (entityPosition(was, pos); metresApart(pos, c.is.pos) < kLeaves)
+                    return c.twin;
+            int32_t is = 0;
             eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
                 if (is || static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex)) != c.is.model || sa_guest::rd8(ped + a::kPedMadeBy) != kMadeByMission || g_foreignPeds.count(h) || ped == rd32(a::kPlayersPed))
                     return;
-                float pos[3];
-                entityPosition(ped, pos);
-                is = metresApart(pos, c.is.pos) < 1.5f;
+                if (entityPosition(ped, pos); metresApart(pos, c.is.pos) >= 1.5f)
+                    return;
+                if (g_walks.size() > 100)
+                    g_walks.clear();
+                Walks &w = g_walks[h];
+                if (!w.asked || now - w.asked > 2000.0 || w.asked > now)
+                    w.asked = now, askRecruit(h, [h](bool mine) { g_walks[h].with = mine; });
+                if (w.with < 0)
+                    wait = true;
+                else if (!w.with)
+                    is = h;
             });
             return is;
         }
@@ -1462,11 +1482,17 @@ namespace gtasa::net::crowd
                     ++it;
                 continue;
             }
-            if (!c.busy && (c.twin || ownTwin(c, at.me.area))) // [sa fork] once found it stays so: they need not stand still together
+            if (!c.busy) // [sa fork]
             {
-                c.twin = !c.made || takeOut(c);
-                ++it;
-                continue;
+                bool wait = false;
+                c.twin = ownTwin(c, at.me.area, at.now, wait);
+                if (c.twin && c.made)
+                    takeOut(c); // the command list is full: the next frame asks again
+                if (c.twin || (wait && !c.made))
+                {
+                    ++it;
+                    continue;
+                }
             }
             if (!c.busy && drivenByOwner(it->first, c, at))
             {
@@ -1742,7 +1768,7 @@ namespace gtasa::net::crowd
         ++g_world;
         std::fill(std::begin(g_behind), std::end(g_behind), Behind{});
         g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_answers.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
-        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear();
+        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear(), g_walks.clear();
         g_making = 0, g_told = 0;
         g_makesOwn = true;
     }
