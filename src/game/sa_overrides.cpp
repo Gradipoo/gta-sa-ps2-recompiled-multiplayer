@@ -543,6 +543,21 @@ namespace
         ctx->pc = GPR_U32(ctx, 31);
     }
 
+    // [sa fork] CLEAR_CUTSCENE calls into CUTSCENE.NM even when no cutscene is loaded (it looks at the load state there and does nothing):
+    // Zero's "Air Raid" clears its scene twice. Another player's look rebuilt between the two (sa_lookgate.h) has put CLOTHES.NM in its
+    // place, and the call ran that instead: the game thread stopped. Nothing is loaded and the module is gone: nothing to clear.
+    PS2Runtime::RecompiledFunction g_origClearCutscene = nullptr;
+    PS2_GUEST_CC void clearCutscene(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == ::gtasa::addr::kFnClearCutscene && sa_guest::rd32(::gtasa::addr::kCutsceneLoadStatus) == 0u && sa_overlays::activeName() != "cutscene.nm")
+        {
+            std::fprintf(stderr, "[sa] a cutscene cleared twice, its code already unloaded: skipped\n");
+            ctx->pc = GPR_U32(ctx, 31);
+            return;
+        }
+        g_origClearCutscene(rdram, ctx, runtime);
+    }
+
     void applySa(PS2Runtime &runtime)
     {
         std::fprintf(stderr, "[sa] San Andreas bring-up bindings\n");
@@ -592,6 +607,9 @@ namespace
         // [sa] car door task guard (ALLOCBISECT, see PATCHES): SA_CAR_DOOR_GUARD=0 = the game's code as it is
         if (sa_env::defaultOn("SA_CAR_DOOR_GUARD"))
             core::hook::replace(runtime, kFnCarDoorTaskStartAnim, &carDoorTaskStartAnim, g_origCarDoorStartAnim, "overrides");
+#ifdef SA_HAVE_SA_OVERLAYS
+        core::hook::replace(runtime, ::gtasa::addr::kFnClearCutscene, &clearCutscene, g_origClearCutscene, "overrides");
+#endif
         sa::hleworld::install();
     }
 }

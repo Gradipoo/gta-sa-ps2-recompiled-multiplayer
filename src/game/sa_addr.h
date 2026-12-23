@@ -331,6 +331,7 @@ namespace gtasa::addr
     // Several globals are written as kGp +/- an offset (CDraw aspect +0xFC, CStreaming bytes -0x42E8 / +0xD1C).
     constexpr uint32_t kGp = 0x0066B0F0u;
     constexpr uint32_t kCutsceneLoadStatus = kGp + 0xF80u; // 0 none, 2 a cutscene is loaded (CUTSCENE.NM is the overlay). disassembly 0x27DD9C, 0x304838
+    constexpr uint32_t kFnClearCutscene = 0x00304510u; // CLEAR_CUTSCENE (02EA) and the manager's own: calls 0x88EDF0 in CUTSCENE.NM, whatever is loaded there. guestfn: function start; disassembly 2026-12-23
     // The entity pools: CPool* at $gp + off (+0 elements, +4 flag bytes with bit 7 = free, +8 size). The element size of the
     // building and the dummy pool is 0x38 (56) bytes, NOT 64: read live (vtable pattern of the elements at a 56-byte step, ~10100
     // used of 16000 buildings); sa_rwcheck, sa_lodlights, sa_lodcheck and sa_foliage index them with this one constant.
