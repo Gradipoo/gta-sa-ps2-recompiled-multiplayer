@@ -653,6 +653,9 @@ namespace gtasa::net::crowd
                     minds(handle, entity, at, e.from);
             }
             else if (e.id == kEventTaken && !isCar && !vehicleOf(entity)) // recruited over there, unless this player was first
+            {
+                if (onJob() && sa_guest::rd8(entity + a::kPedMadeBy) == kMadeByMission)
+                    return refuse(e); // [sa fork] the script would take them for dead
                 askRecruit(handle, [e, handle, key = it->first](bool mine) {
                     if (mine)
                         return refuse(e);
@@ -660,6 +663,7 @@ namespace gtasa::net::crowd
                     g_handed[e.value[0]] = {e.from, sa_clock::nowMsF() + kAnswerMs};
                     g_mine.erase(key);
                 });
+            }
             else if (e.id == kEventTaken && isCar)
             {
                 if (vehicleOf(me) == entity || (g_reachFor == handle && at.now < g_reachUntil))
@@ -1192,7 +1196,7 @@ namespace gtasa::net::crowd
             static double until = 0, next = 0;
             if (const uint32_t whom = rd32(rd32(a::kPlayersPed) + kPedAimsAt))
                 for (const auto &[key, c] : g_copies)
-                    if (const uint32_t type = pedOf(c.ped) == whom && !(c.is.flags & (CrowdOne::Car | CrowdOne::Dead)) ? rd32(whom + n::kPedType) : 0; type >= 7 && type <= 16) // the gangs
+                    if (const uint32_t type = pedOf(c.ped) == whom && !(c.is.flags & (CrowdOne::Car | CrowdOne::Dead | CrowdOne::Mission)) ? rd32(whom + n::kPedType) : 0; type >= 7 && type <= 16) // the gangs
                         aimed = key, until = at.now + 2500.0;
             const auto it = g_copies.find(recruited ? recruited : aimed);
             if (it == g_copies.end() || !pedOf(it->second.ped) || at.now > until || until - at.now > 3000.0)
