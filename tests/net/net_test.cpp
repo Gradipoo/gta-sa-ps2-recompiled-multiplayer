@@ -961,10 +961,28 @@ static void fullLine()
         w.run(2000);
         return static_cast<int>(a.counters().received - from) / 2;
     };
+    // both tell of a street of two datagrams for two seconds: how often it came to each, and whether always whole
+    bool whole = true;
+    const auto streets = [&] {
+        int came[2] = {};
+        for (int i = 0; i < 40; ++i)
+        {
+            if (i < 30)
+                h.sendCrowd(street(40), w.now), a.sendCrowd(street(40), w.now);
+            w.run(66);
+            for (Session *to : {&h, &a})
+                for (CrowdPart c; to->takeCrowd(c);)
+                    ++came[to == &a];
+        }
+        whole = whole && came[0] % 2 == 0 && came[1] % 2 == 0;
+        return std::pair(came[0] / 2, came[1] / 2);
+    };
     waits(10), w.run(5000);
     const int good = rate();
+    const auto all = streets();
     waits(200), w.run(6000);
     const int full = rate();
+    const auto some = streets();
     waits(10), w.run(12000);
     const int again = rate();
     waits(200), w.run(30000);
@@ -972,6 +990,8 @@ static void fullLine()
     PlayerState s;
     const double off = a.remote(0, w.now, s) ? std::fabs(5.0 * (w.now - 100000) / 1000.0 - s.pos[0]) : 1e9;
     std::printf("       datagrams a second: %d on a good line, %d on a full one, %d after it, %d on a way that stays longer\n", good, full, again, longer);
+    std::printf("       streets of 30: %d and %d on a good line, %d and %d on a full one\n", all.first, all.second, some.first, some.second);
+    check(whole && all == std::pair(30, 30) && some.first >= 14 && some.first <= 16 && some.second >= 14 && some.second <= 16, "every second street while the line is full, each of them whole");
     check(good > 58 && full < 40 && again > 58 && longer > 58 && off < 1.5, "half the States while the line is full, all of them after it");
 }
 

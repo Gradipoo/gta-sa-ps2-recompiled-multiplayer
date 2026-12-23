@@ -181,6 +181,7 @@ namespace sa_net
             double heard = 0, freeAt = 0, allowance = 0, allowedAt = 0, crowds = 0, crowdsAt = 0;
             Line line;
             std::array<uint32_t, kMaxPlayers> passed{}; // [sa fork] of each player: the number of the last State this guest got
+            std::array<uint32_t, kMaxPlayers> crowdAt{}; // [sa fork] of each player: the time of the last Crowd this guest got
             Message welcome; // sent again when it got lost
         };
         // the events between this side and one other, both ways
@@ -219,6 +220,16 @@ namespace sa_net
         void takeState(const PlayerState &s, double now);
         void dropGuest(int seat, Reason r, double now);
         static uint32_t statesEvery(const Link &l, bool less, double now) { return (less ? 2u : 1u) * (now < l.fullUntil ? 2u : 1u); } // [sa fork]
+        // [sa fork] the street on a full line: every second time it is told of, all parts of one time or none. By the teller's clock, so that it
+        // does not matter how often it tells
+        static bool crowdDue(const Link &l, uint32_t &last, uint32_t time, double now)
+        {
+            constexpr uint32_t kFullEveryMs = 120;
+            if (now < l.fullUntil && time != last && time - last < kFullEveryMs)
+                return false;
+            last = time;
+            return true;
+        }
         // host: to every guest but `from` (0: this player's own), less for those who are far away from it
         void passState(const Message &m, int from, double now);
         void passCrowd(const CrowdPart &c, int from, double now);
@@ -316,6 +327,7 @@ namespace sa_net
         double m_clockAt = 0; // [sa fork] when it came
         uint8_t m_rules = 0;
         std::deque<CrowdPart> m_crowd;
+        uint32_t m_crowdAt = 0; // [sa fork] a guest: the time of the last Crowd that went to the host
         uint8_t m_ways[kMaxPlayers] = {}; // [sa fork] a guest: the host's way to each player (Message::way)
         uint8_t m_present = 0; // guest: the host's last word on who is here
         bool m_renew = false; // the host slept: its socket is made again
