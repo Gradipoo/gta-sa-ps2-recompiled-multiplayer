@@ -173,14 +173,16 @@ namespace gtasa::net::crowd
                 g_leads[p] = seats[p].here && !seats[p].still && g_with[p] < 0;
             g_makesOwn = (at.own < 0 || at.own >= sa_net::kMaxPlayers || g_with[at.own] < 0) && !g_empty;
         }
-        // of the players who lead where this one is, the nearest to that place (the lowest number of two as near)
+        // of the players who lead where this one is, the nearest to that place; of two about as near the lowest number: each game knows the
+        // others' places a little late
         bool nearestLeader(const Around &at, const float pos[3])
         {
+            constexpr float kAsNear = 2.0f;
             int best = -1;
             float near = 0;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (const PlayerState &s = p == at.own ? at.me : at.others[p]; g_leads[p] && s.area == at.me.area)
-                    if (const float d = metresApart(pos, s.pos); best < 0 || d < near)
+                    if (const float d = metresApart(pos, s.pos); best < 0 || d < near - kAsNear)
                         best = p, near = d;
             return best == at.own;
         }
