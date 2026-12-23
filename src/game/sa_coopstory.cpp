@@ -95,7 +95,16 @@ namespace gtasa::coopstory
         // a joiner: the host's last state, and what this game did about it
         StateMsg H{};
         bool g_heard = false;
-        Clock::time_point g_heardAt{};
+        Clock::time_point g_heardAt{}, g_fellAt{}; // g_fellAt: this player was dead or arrested
+        // This game stood still (its pause menu): nothing was heard meanwhile, and that is not the host going away
+        void restLocked()
+        {
+            static Clock::time_point last{};
+            const auto now = Clock::now();
+            if (g_heard && last != Clock::time_point{} && now - last > std::chrono::milliseconds(500))
+                g_heardAt += now - last;
+            last = now;
+        }
         uint32_t g_myVoteCut = 0;
         struct Applied
         {
@@ -315,6 +324,7 @@ namespace gtasa::coopstory
                 return;
             }
             // a joiner: follow the host's story
+            restLocked();
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
             if (!hostThere)
             {
@@ -694,9 +704,14 @@ namespace gtasa::coopstory
         return k >= 1 && k <= 10 && g_joinedA.load(std::memory_order_relaxed) && (g_specialReady.load() & (1u << (k - 1)));
     }
 
-    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, uint8_t area, std::vector<Packet> &out)
+    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, uint8_t area, std::vector<Packet> &out, bool hostStill, bool down)
     {
         std::lock_guard<std::mutex> lock(g_mu);
+        restLocked();
+        if (hostStill && !host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs))
+            g_heardAt = Clock::now(); // the host's game stands still (its pause menu, a loading screen): it is there all the same
+        if (down)
+            g_fellAt = Clock::now();
         if (L.here != area && host)
             g_dirty = true; // walked in or out: joiners know at once (a mission's jump check looks at both)
         L.here = area;
@@ -722,8 +737,8 @@ namespace gtasa::coopstory
                 ++L.jumps, g_dirty = true;
         }
         else if (L.atValid && g_heard && (H.flags & kOnMission) && !A.frozenCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM &&
-                 std::hypot(x - H.x, y - H.y) > 60.0f)
-            // this player was put somewhere else, away from the host: the hospital or the police station. Back to the group in a moment (frame()'s regroup)
+                 std::hypot(x - H.x, y - H.y) > 60.0f && g_fellAt != Clock::time_point{} && Clock::now() - g_fellAt < std::chrono::seconds(30))
+            // this player was put somewhere else, away from the host: the hospital or the police station (not "Go to this player"). Back to the group in a moment (frame()'s regroup)
             A.cutEndedAt = Clock::now(), A.regroups = 0;
         L.at[0] = x, L.at[1] = y, L.at[2] = z, L.atArea = area, L.atValid = true;
         const auto now = Clock::now();

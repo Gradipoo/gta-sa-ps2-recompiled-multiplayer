@@ -374,7 +374,7 @@ namespace gtasa::net::coop
             const Seat &me = g_lastOwn; // in a train: where it was before, not the middle of the map
             const bool share = !host || g_storyHosting;
             std::vector<coopstory::Packet> st;
-            coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st);
+            coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st, !host && seats[0].still, me.down);
             for (const auto &b : st)
                 put(kStory, b, host ? toAll : toHost, send);
         }

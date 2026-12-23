@@ -867,12 +867,15 @@ namespace gtasa::net
                     trainer::showToast(ui::gametext::trf("{0} died", {playerName(p)}));
             }
         }
+        bool arrested()
+        {
+            const uint32_t ped = ownPed();
+            return ped && rd32(ped + a::byfile::cleoext::kPedState) == 63; // ePedState
+        }
         void tellArrest()
         {
-            constexpr uint32_t kArrested = 63; // ePedState
             static bool was = false;
-            const uint32_t ped = ownPed();
-            const bool is = ped && rd32(ped + a::byfile::cleoext::kPedState) == kArrested;
+            const bool is = arrested();
             if (is && !was)
             {
                 sa_net::ModEvent e;
@@ -1854,6 +1857,7 @@ namespace gtasa::net
                     seats[p] = {true, (s.flags & PlayerState::InVehicle) != 0, s.pos[0], s.pos[1], s.pos[2], static_cast<float>(s.health), (s.flags & PlayerState::Firing) != 0,
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
                                 p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area,
+                                p != own && (s.flags & PlayerState::Paused || stateAge[p] > 1500.0), (s.flags & PlayerState::Dead) != 0 || (p == own && arrested()),
                                 p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);

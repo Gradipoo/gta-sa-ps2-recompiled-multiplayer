@@ -45,6 +45,7 @@ namespace gtasa::coopstory
     // every tick: `players` the seats in the game (this one included); x, y, z this game's CJ. Out: what to send (a joiner's go
     // to the host, the host's to every joiner).
     // `area`: the interior this game's CJ is in (0: outside).
-    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, uint8_t area, std::vector<Packet> &out);
+    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, uint8_t area, std::vector<Packet> &out,
+                 bool hostStill = false, bool down = false); // the host's game stands still; this player is dead or arrested
     void netReceived(int from, const uint8_t *body, size_t n);
 }
