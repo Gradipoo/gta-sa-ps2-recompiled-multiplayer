@@ -151,9 +151,19 @@ def main():
         spawned.clear()
         time.sleep(1.0)
 
+    def quiet(on=True):
+        """nobody of the streets near the spot: the mod takes the nearest person in front of the star, and a passer-by (or a cop, who waves
+        you off) in the way got the pair's lines instead of the bum the step looks at"""
+        x, y, z = SPOT
+        for g in games:
+            g.send("native 03DE %s" % ("0.0f" if on else "1.0f"))  # SET_PED_DENSITY_MULTIPLIER
+            if on:
+                g.send("native 042B %.1ff %.1ff %.1ff %.1ff %.1ff %.1ff" % (x - 40, y - 40, z - 5, x + 40, y + 40, z + 10))  # CLEAR_AREA_OF_CHARS
+
     def stage(wing, star, dx=0.0):
         """the star at the spot facing north, the wingman beside him, a bum 2.2 m in front of the star (the host's)"""
         x, y, z = SPOT[0] + dx, SPOT[1], SPOT[2]
+        quiet()
         games[star].send("trainer tp %.1f %.1f %.1f 0" % (x, y, z))
         games[wing].send("trainer tp %.1f %.1f %.1f 0" % (x + 1.0, y - 0.6, z))
         for i, g in enumerate(games):
@@ -285,6 +295,7 @@ def main():
             g.send("wingman press auto")
             g.send("wingman health 100")
         x, y, z = SPOT
+        quiet()
         games[1].send("trainer tp %.1f %.1f %.1f 0" % (x, y, z))
         games[0].send("trainer tp %.1f %.1f %.1f 0" % (x, y - 1.6, z))  # behind him, facing him (north)
         for i, g in enumerate(games[2:], 2):
