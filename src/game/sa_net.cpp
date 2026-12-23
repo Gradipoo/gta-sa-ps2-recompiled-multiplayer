@@ -21,6 +21,7 @@
 #include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_radio.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_watch.h"
 #include "game/sa_net_world.h"
@@ -251,7 +252,7 @@ namespace gtasa::net
         std::vector<sa_net::ModEvent> g_pushes; // to send this frame
         double g_answerMs[sa_net::kMaxPlayers] = {}, g_lateMs[sa_net::kMaxPlayers] = {}; // there and back; how far in the past they are shown
         Ghost g_ghosts[sa_net::kMaxPlayers];
-        sa_net::things::Budget g_shotsOf[sa_net::kMaxPlayers], g_noticesOf[sa_net::kMaxPlayers]; // a changed game sends any number of them
+        sa_net::things::Budget g_shotsOf[sa_net::kMaxPlayers], g_noticesOf[sa_net::kMaxPlayers], g_harmOf[sa_net::kMaxPlayers]; // a changed game sends any number of them
         Blip g_blips[sa_net::kMaxPlayers];
         PlayerView g_views[sa_net::kMaxPlayers];
         uint32_t g_world = 0; // +1 when a game ends or another is loaded: what is asked for before is not ours any more
@@ -820,6 +821,15 @@ namespace gtasa::net
                 run(kExplodeCar, {i(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car))});
             else // below 250 the game sets it on fire by itself
                 wrf(car + n::kVehHealth, std::fmax(1.0f, rdf(car + n::kVehHealth) - static_cast<float>(metal)));
+        }
+        // [sa fork] people of another player's game (its police, a gang) hit this player's copy there: it is this player who is hurt
+        void takeHarm(const sa_net::ModEvent &e, const PlayerState &me, const PlayerState &from, double now)
+        {
+            const uint32_t ped = ownPed();
+            if (fight::fighting() || !ped || e.count != 1 || e.whole != 1 || from.area != me.area || !(rdf(ped + n::kPedHealth) > 0.0f) || !g_harmOf[e.from].take(now, 10, 12) ||
+                std::hypot(from.pos[0] - me.pos[0], from.pos[1] - me.pos[1], from.pos[2] - me.pos[2]) > 300.0f || (sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll)
+                return;
+            run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}); // 1: the armour first
         }
         // another player drove into this one's car
         void takePush(const sa_net::ModEvent &e, const PlayerState &me, double now)
@@ -1633,7 +1643,7 @@ namespace gtasa::net
                         if (g_noticesOf[e.from].take(now, 4, 0.5))
                             compareMods(e);
                     }
-                    else if (e.id == crowd::kEventHit)
+                    else if (e.id == crowd::kEventHit || e.id == crowd::kEventHarm)
                         hits.push_back(e);
                     else if (e.id == crowd::kEventShot)
                         shown.push_back(e);
@@ -1664,7 +1674,7 @@ namespace gtasa::net
                     if (e.id == crowd::kEventPush)
                         takePush(e, me, now);
                     else if (sendable && seen[e.from])
-                        takeHit(e, me, others[e.from], now);
+                        e.id == crowd::kEventHarm ? takeHarm(e, me, others[e.from], now) : takeHit(e, me, others[e.from], now);
                 tellDeath(sendable && me.flags & PlayerState::Dead, now);
                 if (!sendable) // in a train: the others are still shown around this player
                     entityPosition(rd32(a::kPlayersPed), me.pos), me.area = static_cast<uint8_t>(rd32(a::kCurrArea));
@@ -1693,6 +1703,17 @@ namespace gtasa::net
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         peds[p] = p == own ? ownPed() : pedOf(g_ghosts[p].ped);
                     shots::watch(peds, own);
+                    bool fair[sa_net::kMaxPlayers] = {}; // [sa fork]
+                    for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                        fair[p] = seen[p] && ((others[p].flags & PlayerState::Wanted) || crowd::provoked(p, now));
+                    harm::watch(peds, own, fair);
+                    for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                        if (const uint32_t lost = p != own && seen[p] ? harm::take(p, now) : 0)
+                        {
+                            sa_net::ModEvent e;
+                            e.to = static_cast<uint8_t>(p), e.id = crowd::kEventHarm, e.count = 1, e.whole = 1, e.value[0] = lost;
+                            g_pushes.push_back(e);
+                        }
                     boom::Thrower from[sa_net::kMaxPlayers];
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         if (p != own && seen[p] && !(others[p].flags & PlayerState::Through) && others[p].area == me.area)
@@ -2276,7 +2297,7 @@ namespace gtasa::net
     void install(PS2Runtime &runtime, const std::string &version)
     {
         wholemap::install(runtime);
-        shots::install(runtime);
+        shots::install(runtime), harm::install(runtime);
         boom::install(runtime);
         radio::install(runtime);
         legs::install(runtime);
@@ -2337,10 +2358,13 @@ namespace gtasa::net
             if (here)
                 clockGoesOn(now);
             g_session->poll(now, here && g_lastMeGood ? &still : nullptr);
+            if (here)
+                if (const std::vector<sa_net::CrowdOne> crowd = crowd::stillCrowd(now); !crowd.empty()) // [sa fork]
+                    g_session->sendCrowd(crowd, now);
             for (sa_net::ModEvent e; g_session->takeEvent(e);) // [sa fork] net/standing.h
             {
                 bool first = true;
-                const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventPush;
+                const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventHarm || e.id == crowd::kEventPush;
                 const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
                 g_standing.add(e, kind, first);
             }

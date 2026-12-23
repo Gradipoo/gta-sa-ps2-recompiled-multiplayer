@@ -101,6 +101,28 @@ static void packets()
     check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
+    { // [sa fork] what a person of the streets holds, whom it aims at, what it fired; a car has its colours there
+        Message m = stateMessage(driver());
+        m.type = Type::Crowd, m.crowd.from = 1;
+        CrowdOne man, car;
+        man.id = 3, man.model = 280, man.type = 6, man.weapon = 22, man.target = kMaxPlayers, man.shots = 15;
+        car.id = 4, car.model = 596, car.flags = CrowdOne::Car | CrowdOne::DriverDead, car.type = 6, car.colour[0] = 250, car.colour[1] = 251;
+        m.crowd.all = {man, car};
+        std::vector<uint8_t> c = encodeMessage(m);
+        Message b;
+        const bool read = decodeMessage(c.data(), c.size(), b) == Decoded::Ok && b.crowd.all.size() == 2;
+        const CrowdOne one = read ? b.crowd.all[0] : CrowdOne{}, two = read ? b.crowd.all[1] : CrowdOne{};
+        check(one.type == 6 && one.weapon == 22 && one.target == kMaxPlayers && one.shots == 15 && one.colour[0] == 0 && two.type == 6 && two.colour[0] == 250 && two.colour[1] == 251 &&
+                  two.weapon == 0 && two.flags == car.flags,
+              "a person of the streets: weapon, target and shots survive; a car: its colours");
+        const size_t at = c.size() - 2 * kCrowdOneBytes;
+        const auto with = [&](size_t byte, uint8_t v) {
+            std::vector<uint8_t> x = c;
+            x[at + byte] = v;
+            return decodeMessage(x.data(), x.size(), b) == Decoded::Ok;
+        };
+        check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20), "a target, weapon, type or flag there is none of: refused");
+    }
     bool named = true;
     for (uint32_t pick = 0; pick < 100000; ++pick)
         named = named && !randomName(pick * 43691u).empty() && playerNameFrom(randomName(pick * 43691u)) == randomName(pick * 43691u);

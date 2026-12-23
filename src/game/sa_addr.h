@@ -1251,13 +1251,17 @@ namespace gtasa::addr::net
     // The use-gun task (kUseGunVtbl; disassembly 0x404720 ProcessPed, 0x405910, kFnGunSetMoveAnim): "a move command came this frame" (a byte), the
     // command (to the right, backwards; 1 = full steps), the point it aims at, its weapon's entry of the weapon table: flags (2: one hand, the
     // legs stay free), how fast it walks with the gun up
-    constexpr uint32_t kGunMoves = 0xAu, kGunMove = 0x14u, kGunPoint = 0x20u, kGunInfo = 0x30u, kGunInfoFlags = 0x18u, kGunOneHand = 2u, kGunInfoSpeed = 0x3Cu;
+    constexpr uint32_t kGunMoves = 0xAu, kGunMove = 0x14u, kGunTarget = 0x1Cu, kGunPoint = 0x20u, kGunInfo = 0x30u, kGunInfoFlags = 0x18u, kGunOneHand = 2u, kGunInfoSpeed = 0x3Cu;
     // In kPedFlags (the ped's +0x4A6 bit 5): stays where it is. The gun task of persons (disassembly 0x40890C) then does not step back when something is
     // in the way of its shot or the point is nearer than 6 m
     constexpr uint32_t kPedStays = 0x200000u;
     constexpr uint32_t kClumpAnimsOfs = 0xC8u; // $gp + this: where a clump keeps its list of animations (disassembly 0x1024D0)
     // CWeapon::DoBulletImpact (its four calls in FireInstantHit 0x1346E0): a0 weapon, a1 shooter, a2 victim or 0, a3 start, t0 end, t1 point of the hit
     constexpr uint32_t kFnBulletImpact = 0x00136AF0u;
+    // CWeapon::GenerateDamageEvent (disassembly 2026-12-22; its callers are the bullet 0x137174, the fists 0x4010BC, the blast 0x282D6C, a car's
+    // bodywork 0x1A7FDC and the script's 0x0851): a0 the person, a1 who did it, a2 weapon, a3 how much (whole), t0 which part, t1 from which side.
+    // The health is less when it returns (0x3E1990 works it out).
+    constexpr uint32_t kFnDamagePed = 0x00136640u;
     // CWeapon::TargetWeaponRangeMultiplier(target, shooter) (0x13F140): x3 on the range when the target ped's vehicle pointer (+0x5CC) is set, in a car or not
     constexpr uint32_t kFnTargetRangeMult = 0x0013F140u;
     // CWeapon::Fire (its call in 0x411BC0): a0 weapon, a1 shooter, a2 and a3 the muzzle, t0 whom, t1 the point it goes to, t2 where a bullet out of

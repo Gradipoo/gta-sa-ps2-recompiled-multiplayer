@@ -18,7 +18,8 @@
 namespace gtasa::net::crowd
 {
     constexpr uint32_t kOwnEvents = sa_net::kAnyOrderBelow; // event numbers below this are the game's own, a mod cannot send or see them
-    enum : uint32_t { kEventHurt = 1, kEventTaken = 2, kEventMap = 3, kEventHit = 4, kEventKilled = 5, kEventShot = 6, kEventPush = 7, kEventThrown = 8, kEventBoom = 9, kEventPath = 10, kEventStuck = 11, kEventGone = 12 }; // value 0: the owner's number for it (hurt: value 1 how much); map: mapmods::mapSum(), value 1 the other mods' (modSum() in sa_net.cpp);
+    enum : uint32_t { kEventHurt = 1, kEventTaken = 2, kEventMap = 3, kEventHit = 4, kEventKilled = 5, kEventShot = 6, kEventPush = 7, kEventThrown = 8, kEventBoom = 9, kEventPath = 10, kEventStuck = 11, kEventGone = 12, kEventHarm = 13 }; // value 0: the owner's number for it (hurt: value 1 how much); map: mapmods::mapSum(), value 1 the other mods' (modSum() in sa_net.cpp);
+    // hurt with a value 2 of 1: not the car, who sits at its wheel. [sa fork] harm: people of the sender's game hit this player, value 0 how much, whole (sa_net_harm.h)
     // hit: this player's own body lost value 0 and their car value 1 (kCarGone: it blew up); killed: to all, by player value 0
     // push: value 0 the owner's number for a car or kPlayersCar, then the twelve floats of a touch::Push
     // thrown, boom, path, stuck, gone: in the order of sa_net::things::Say (src/net/things.h)
@@ -49,6 +50,12 @@ namespace gtasa::net::crowd
     bool copiesLeft();          // copies are still in the world or being made
     // a car or person of the streets, ours or a copy: the player who looks after it << 16 | that player's number for it; false: none of them
     bool sharedName(uint32_t entity, int own, uint32_t &which);
+    std::vector<sa_net::CrowdOne> stillCrowd(double now); // [sa fork] this game stands (the pause menu): what the others are told of its people meanwhile, for a moment
+    bool provoked(int player, double now); // [sa fork] that player has hurt somebody of this game's a moment ago
+    int policeCopies();                    // [sa fork] the others' policemen here: the game counts them as its own (sa_population.cpp)
+    bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
+    bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
+    bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's
     uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there
     void worldGone();
     // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod
