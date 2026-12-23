@@ -4,6 +4,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
+#include "game/sa_net.h"
 #include "game/sa_script.h"
 #include "game/sa_storyhud.h"
 #include "game/sa_storyprops.h"
@@ -34,10 +35,12 @@ namespace gtasa::coopstory
                            kOpPrint = 0x00BB; // [sa fork] PRINT: as PRINT_NOW, but behind the texts that wait
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
+        constexpr float kNearM = 20.0f; // [sa fork] together
         constexpr float kHostJumpM = 30.0f; // the host's CJ, between two frames of the host's own game: nothing that drives or flies does that
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
         // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
         constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpAddScore = 0x0109, kOpCharArea = 0x0860;
+        constexpr uint16_t kOpWarpOut = 0x0362; // [sa fork] WARP_CHAR_FROM_CAR_TO_COORD
         constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's: addr::kMissionLocals
         constexpr int kSameTextMs = 250; // [sa fork] a script that shows its text again every frame
 
@@ -148,6 +151,7 @@ namespace gtasa::coopstory
             last = now;
         }
         uint32_t g_myVoteCut = 0;
+        Clock::time_point g_hostStoodAt{}; // [sa fork] the host was on the ground, or in a cutscene, for the last time
         struct Applied
         {
             uint32_t missionSeq = 0, frozenCut = 0, textSeq = 0, passSeq = 0;
@@ -163,6 +167,7 @@ namespace gtasa::coopstory
             uint8_t areaBefore = 0; // the interior this player was in when the host's cutscene took the screen
             Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
             int regroups = 0;
+            bool fell = false; // they follow the hospital or the police station here, not a cutscene
             Clock::time_point cutAt{};
             int poll = 0;
         } A;
@@ -219,43 +224,86 @@ namespace gtasa::coopstory
         }
         std::string cutLabel(const char *name) { return name[0] ? std::string(name) : std::string("the cutscene"); }
 
-        // this game's CJ to (x, y, z) (game thread jobs)
-        void teleport(float x, float y, float z)
-        {
-            script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [=](const script::Result &r) {
-                if (!r.ok || r.out.empty())
-                    return;
-                script::call(0x00A1, {script::Arg::integer(r.out[0].asInt()), script::Arg::real(x), script::Arg::real(y), script::Arg::real(z)},
-                             [](const script::Result &) {});
-            });
-        }
         void control(bool on)
         {
             script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
         }
         uint8_t myArea() { return (uint8_t)(r32(addr::kCurrArea) & 0xFFu); }
+        // [sa fork] The host stands somewhere another player can be put: on foot, with ground under them. A jump or a step off a kerb is nothing.
+        bool hostStandsLocked()
+        {
+            const net::PlayerView &h = net::playerView(0);
+            using State = sa_net::PlayerState;
+            if (!h.known)
+                return true;
+            if (!(h.state.flags & State::InAir) || (H.flags & kInCutscene))
+                g_hostStoodAt = Clock::now();
+            return !(h.state.flags & State::InVehicle) && h.state.pose() == State::NoPose &&
+                   (!(h.state.flags & State::InAir) || (std::fabs(h.state.vel[2]) < 4.0f && Clock::now() - g_hostStoodAt < std::chrono::seconds(1)));
+        }
+        bool ridesHereLocked()
+        {
+            const net::PlayerView &me = net::playerView(g_myId);
+            return me.known && (me.state.flags & sa_net::PlayerState::InVehicle);
+        }
+        // this game's CJ to (x, y, z), out of a vehicle and out of a room first
+        void bringTo(float x, float y, float z, bool rides, bool fromRoom)
+        {
+            if (fromRoom)
+                script::call(kOpSelectInterior, {script::Arg::integer(0)}, [](const script::Result &) {});
+            script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [=](const script::Result &r) {
+                if (!r.ok || r.out.empty())
+                    return;
+                const script::Arg cj = script::Arg::integer(r.out[0].asInt());
+                if (fromRoom)
+                    script::call(kOpCharArea, {cj, script::Arg::integer(0)}, [](const script::Result &) {});
+                script::call(rides ? kOpWarpOut : (uint16_t)0x00A1, {cj, script::Arg::real(x), script::Arg::real(y), script::Arg::real(z)}, [](const script::Result &) {});
+            });
+        }
+        // The host drives, flies or swims: on the path near them (as freeroam::placeBeside), each player on a spot of their own and not where
+        // the host's vehicle is. Without a path there (in the air, at sea) this player stays where they are.
+        void toPathLocked(bool rides, bool fromRoom)
+        {
+            constexpr float kPathAway = 60.0f, kLevelAway = 25.0f, kClear = 4.0f;
+            const float x = H.x, y = H.y, z = H.z;
+            float sx = 0, sy = 0; // this seat's side, 2 m long
+            besideHost(g_myId, 0.0f, 0.0f, sx, sy);
+            script::call(0x04E4, {script::Arg::real(x), script::Arg::real(y)}, [](const script::Result &) {});                       // REQUEST_COLLISION
+            script::call(0x03CB, {script::Arg::real(x), script::Arg::real(y), script::Arg::real(z)}, [](const script::Result &) {}); // LOAD_SCENE
+            script::call(0x02C0, {script::Arg::real(x + 4.0f * sx), script::Arg::real(y + 4.0f * sy), script::Arg::real(z), script::Arg::out(), script::Arg::out(), script::Arg::out()},
+                         [=](const script::Result &r) { // GET_CLOSEST_CHAR_NODE
+                             if (!r.ok || r.out.size() < 3)
+                                 return;
+                             float tx = r.out[0].asFloat() + 0.5f * sx, ty = r.out[1].asFloat() + 0.5f * sy;
+                             const float tz = r.out[2].asFloat();
+                             if (std::hypot(tx - x, ty - y) > kPathAway || std::fabs(tz - z) > kLevelAway)
+                                 return void(std::fprintf(stderr, "[coopstory] no path near the host (in the air, at sea): staying here\n"));
+                             if (std::hypot(tx - x, ty - y) < kClear)
+                                 tx = x + 0.5f * kClear * sx, ty = y + 0.5f * kClear * sy;
+                             bringTo(tx, ty, tz, rides, fromRoom);
+                         });
+        }
         // [sa] Beside the host, outside: a joiner is never put into an interior (the entrance takes each player in by itself, with the
         // interior loaded; a teleport there left it unselected and CJ fell under the map: Ryder's barber, the pizza place). One that is
         // in an interior itself is brought out properly (back to the outside world first). False: the host is inside, nothing done.
-        bool besideHostLocked()
+        // [sa fork] `sceneOver`: the host's cutscene has just ended here: the interior the game shows is still the scene's, not this player's
+        bool besideHostLocked(bool sceneOver = false)
         {
             if (H.area != 0)
             {
                 std::fprintf(stderr, "[coopstory] the host is in interior %u: not following inside (walk in through the entrance)\n", H.area);
                 return false;
             }
+            const bool fromRoom = myArea() != 0 || A.areaBefore != 0, rides = ridesHereLocked(), stands = hostStandsLocked();
+            // [sa fork] near enough, and one of the two rides (perhaps both in one car) or the host is in the air: nobody is pulled about
+            if (A.areaBefore == 0 && (sceneOver || myArea() == 0) && (rides || !stands) && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) < kNearM)
+                return true;
+            A.areaBefore = 0;
+            if (!stands)
+                return toPathLocked(rides, fromRoom), true;
             float x = H.x, y = H.y;
             besideHost(g_myId, H.x, H.y, x, y);
-            if (myArea() != 0 || A.areaBefore != 0)
-            {
-                script::call(kOpSelectInterior, {script::Arg::integer(0)}, [](const script::Result &) {});
-                script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [](const script::Result &r) {
-                    if (r.ok && !r.out.empty())
-                        script::call(kOpCharArea, {script::Arg::integer(r.out[0].asInt()), script::Arg::integer(0)}, [](const script::Result &) {});
-                });
-                A.areaBefore = 0;
-            }
-            teleport(x, y, H.z + 0.5f);
+            bringTo(x, y, H.z + 0.5f, rides, fromRoom);
             return true;
         }
 
@@ -386,6 +434,7 @@ namespace gtasa::coopstory
                     A = Applied{}, g_heard = false, g_specialReady.store(0);
                 return;
             }
+            hostStandsLocked(); // keeps its time
             if (A.first || H.missionSeq < A.missionSeq) // what the host did before this game joined (its offline opening missions too) is not news
             {
                 A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq, A.passSeq = H.passSeq, A.jumpSeq = H.jumpSeq;
@@ -518,10 +567,17 @@ namespace gtasa::coopstory
                 ++A.regroups;
                 const float dx = H.x - g_pos[0], dy = H.y - g_pos[1];
                 // [sa] not while either is inside somewhere: a player who walked into a shop stays there
-                if (dx * dx + dy * dy > 20.0f * 20.0f && H.area == 0 && myArea() == 0)
+                if (dx * dx + dy * dy > kNearM * kNearM && H.area == 0 && myArea() == 0)
                 {
-                    std::fprintf(stderr, "[coopstory] %.0f m behind the host (its cutscene, or the hospital here): beside the host\n", std::sqrt(dx * dx + dy * dy));
-                    besideHostLocked();
+                    // [sa fork] who drives after the host, or was left behind by a host who drives or flies on, is not pulled along; only who comes from
+                    // the hospital is, to the path near the host
+                    if (ridesHereLocked() || (!hostStandsLocked() && !A.fell))
+                        std::fprintf(stderr, "[coopstory] %.0f m behind the host, on the way: left alone\n", std::sqrt(dx * dx + dy * dy));
+                    else
+                    {
+                        std::fprintf(stderr, "[coopstory] %.0f m behind the host (its cutscene, or the hospital here): beside the host\n", std::sqrt(dx * dx + dy * dy));
+                        besideHostLocked();
+                    }
                 }
             }
             if (A.cut != Applied::kNone)
@@ -531,8 +587,8 @@ namespace gtasa::coopstory
                 std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, beside the host\n");
                 control(true);
                 A.frozenCut = 0;
-                besideHostLocked();
-                A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0;
+                besideHostLocked(true);
+                A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false;
             }
             if (A.frozenCut && H.votes != A.votes)
             {
@@ -804,7 +860,7 @@ namespace gtasa::coopstory
         else if (L.atValid && g_heard && (H.flags & kOnMission) && !A.frozenCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM &&
                  std::hypot(x - H.x, y - H.y) > 60.0f && g_fellAt != Clock::time_point{} && Clock::now() - g_fellAt < std::chrono::seconds(30))
             // this player was put somewhere else, away from the host: the hospital or the police station (not "Go to this player"). Back to the group in a moment (frame()'s regroup)
-            A.cutEndedAt = Clock::now(), A.regroups = 0;
+            A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = true;
         L.at[0] = x, L.at[1] = y, L.at[2] = z, L.atArea = area, L.atValid = true;
         const auto now = Clock::now();
         const bool due = now - g_sentAt >= std::chrono::milliseconds(kEveryMs);
