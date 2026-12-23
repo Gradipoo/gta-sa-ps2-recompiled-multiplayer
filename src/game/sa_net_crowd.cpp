@@ -101,6 +101,8 @@ namespace gtasa::net::crowd
             double nextDriver = 0, driverDead = 0;
             uint8_t weapon = 0, shots = 0; // [sa fork] in its hand here; how many of its owner's shots were seen here
             bool aims = false, counted = false;
+            int taker = -1;     // [sa fork] the player who has taken it from its owner, and when that was heard
+            double takenAt = 0;
             bool wreck = false; // [sa fork] a car that had blown up before this game had a copy of it
             double nextArm = 0, aimAgain = 0;
             Riders rider{}; // [sa fork] who sits in its other seats here, and as above for each
@@ -553,6 +555,20 @@ namespace gtasa::net::crowd
             else
                 run(kFleePoint, {i(handle), f(from[0]), f(from[1]), f(from[2]), f(40.0f), i(10000)});
         }
+        // [sa fork] A third player has two of it for a moment: the one its owner has not taken away yet and the one that player tells of now. True: that
+        // one is known here, so this one goes
+        bool toldByTaker(const Copy &c, const Around &at)
+        {
+            constexpr float kAsNear = 10.0f;
+            if (c.taker < 0 || c.taker == at.own || c.busy || at.now - c.takenAt > 5000.0)
+                return false;
+            const auto same = [&](uint16_t model, const float pos[3]) { return model == c.is.model && metresApart(pos, c.is.pos) < kAsNear; };
+            if (const PlayerState &s = at.others[c.taker]; at.seen[c.taker] && c.is.flags & CrowdOne::Car && s.flags & PlayerState::InVehicle && !s.rides() && same(s.model, s.pos))
+                return true;
+            return std::any_of(g_copies.begin(), g_copies.end(), [&](const auto &o) {
+                return static_cast<int>(o.first >> 16) == c.taker && !((o.second.is.flags ^ c.is.flags) & CrowdOne::Car) && o.second.heard >= c.takenAt && same(o.second.is.model, o.second.is.pos);
+            });
+        }
         constexpr double kAnswerMs = 60000.0, kReachMs = 3000.0;
         constexpr double kGiveUpMs = 10000.0; // a no that comes later (its owner stood in the pause menu) throws nobody out of a car they drive
         void sayTaken(uint32_t key, double now)
@@ -637,6 +653,12 @@ namespace gtasa::net::crowd
                 return;
             if (e.id == kEventRefused)
                 return giveUp(static_cast<uint32_t>(e.from) << 16 | (e.value[0] & 0xFFFFu));
+            if (e.id == kEventTaken && e.count == 2) // [sa fork] from somebody else than this player
+            {
+                if (const auto c = g_copies.find((e.value[1] & 0xFFFFu) << 16 | (e.value[0] & 0xFFFFu)); c != g_copies.end() && e.value[1] != e.from)
+                    c->second.taker = e.from, c->second.takenAt = at.now;
+                return;
+            }
             const auto it = std::find_if(g_mine.begin(), g_mine.end(), [&](const auto &m) { return m.second.id == e.value[0]; });
             if (it == g_mine.end())
             {
@@ -1431,6 +1453,15 @@ namespace gtasa::net::crowd
                     if (tryRun(kDeleteChar, {i(c.ped)}))
                         c.ped = 0;
                 }
+            if (toldByTaker(c, at)) // [sa fork]
+            {
+                const uint32_t key = it->first;
+                if (takeOut(c))
+                    it = g_copies.erase(it), g_gone[key] = at.now + 1500.0; // its owner says no: then it is told of again
+                else
+                    ++it;
+                continue;
+            }
             if (!c.busy && (c.twin || ownTwin(c, at.me.area))) // [sa fork] once found it stays so: they need not stand still together
             {
                 c.twin = !c.made || takeOut(c);
@@ -1459,6 +1490,15 @@ namespace gtasa::net::crowd
             if (const uint32_t ped = pedOf(c.ped))
                 police += rd32(ped + n::kPedType) == 6;
         g_policeCopies = police;
+        for (size_t k = 0, many = out.size(); k < many; ++k) // [sa fork] the others have a copy of it as well
+            if (const ModEvent e = out[k]; e.id == kEventTaken && e.count == 1)
+                for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                    if (p != at.own && p != e.to && at.seen[p])
+                    {
+                        ModEvent t = e;
+                        t.to = static_cast<uint8_t>(p), t.count = 2, t.whole = 3, t.value[1] = e.to;
+                        out.push_back(t);
+                    }
         return out;
     }
 
