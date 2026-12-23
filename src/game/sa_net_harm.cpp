@@ -4,6 +4,7 @@
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_world.h"
+#include "game/sa_trainer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,7 @@ namespace gtasa::net::harm
         bool g_fair[sa_net::kMaxPlayers] = {}, g_all = false;
         float g_lost[sa_net::kMaxPlayers] = {}, g_lostCar[sa_net::kMaxPlayers] = {};
         double g_next[sa_net::kMaxPlayers] = {};
+        uint32_t g_feels = 0; // who is to feel a hit in the call that comes (feel)
         PS2Runtime::RecompiledFunction g_damage = nullptr;
 
         // a hit by hand or by a gun: not what is thrown, burns or explodes, nor a car
@@ -56,6 +58,17 @@ namespace gtasa::net::harm
         {
             constexpr float kWhole = 1000.0f; // more than any hit takes: the copy never dies of it
             const uint32_t victim = getRegU32(ctx, 4), by = getRegU32(ctx, 5), damage = getRegU32(ctx, 7);
+            if (ctx->pc == n::kFnDamagePed && g_feels && victim == g_feels)
+            {
+                g_feels = 0; // a job of the trainer's queue can only give four arguments
+                SET_GPR_U32(ctx, 8, 3); // the body
+                SET_GPR_U32(ctx, 9, 0);
+                const float health = rdf(victim + n::kPedHealth), armour = rdf(victim + n::kPedArmour);
+                wrf(victim + n::kPedHealth, kWhole);
+                g_damage(rdram, ctx, runtime);
+                wrf(victim + n::kPedHealth, health), wrf(victim + n::kPedArmour, armour);
+                return;
+            }
             int p = -1;
             if (ctx->pc == n::kFnDamagePed && g_own >= 0 && victim && byHand(getRegU32(ctx, 6))) // another pc: it goes on after a pause
                 for (int k = 0; k < sa_net::kMaxPlayers; ++k)
@@ -105,6 +118,19 @@ namespace gtasa::net::harm
             return false;
         g_lostCar[p] += measure(victim, n::kVehHealth, kWholeCar, hit);
         return true;
+    }
+    void feel(int32_t ped, int32_t by, uint32_t weapon)
+    {
+        trainer::postGuest([ped, by, weapon](uint32_t, uint32_t, int stage) {
+            trainer::GuestStep s;
+            const uint32_t who = stage ? 0 : pedOf(ped), from = who ? pedOf(by) : 0;
+            g_feels = 0;
+            if (!from || !(rdf(who + n::kPedHealth) > 0.0f))
+                return s;
+            g_feels = who;
+            s.done = false, s.addr = n::kFnDamagePed, s.a[0] = who, s.a[1] = from, s.a[2] = byHand(weapon) ? weapon : 22u, s.a[3] = 5; // 22: a pistol, for what is thrown or burns
+            return s;
+        });
     }
     uint8_t blastFor(uint32_t car, uint32_t who, const float at[3])
     {

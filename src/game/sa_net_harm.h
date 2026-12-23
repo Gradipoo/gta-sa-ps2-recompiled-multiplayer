@@ -26,6 +26,9 @@ namespace gtasa::net::harm
     // sa_net_shots.cpp: a bullet of `by` hits `victim`; `hit` is the game's own way to deal with it. False: not one of this game's people at a
     // player's car, nothing was done
     bool carHit(uint32_t by, uint32_t victim, const std::function<void()> &hit);
+    // `ped`, a mission's, was hit by player `by` (their person here; script handles) in that player's game: it feels a hit from them, and does what
+    // its script has it do about hits, then goes on with its task. Its health stays: what the hit cost was told and taken already.
+    void feel(int32_t ped, int32_t by, uint32_t weapon);
     // sa_net_boom.cpp: `car` blows up here, `who` is who did it as the game has it. The players (a bit each) it hurts through blast(); 0: none that
     // way. A player's doing hurts the others only when players can, and then this player's goes the usual way (hurtGhost in sa_net.cpp).
     uint8_t blastFor(uint32_t car, uint32_t who, const float at[3]);

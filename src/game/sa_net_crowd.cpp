@@ -4,6 +4,7 @@
 #include "game/sa_coopstory.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
@@ -522,7 +523,9 @@ namespace gtasa::net::crowd
             return false;
         }
         // [sa fork] Hurt by another player: here only the health went down, nobody would look up. The police and the gangs go for that player's
-        // copy, anybody else runs from it. A mission's people do what the mission tells them.
+        // copy, anybody else runs from it. A mission's people keep the task their script gave them: they feel the hit as one from that copy, and their
+        // script's own rules for that say what they do about it. Not who walks with this player.
+        void askRecruit(int32_t handle, std::function<void(bool)> then);
         void minds(int32_t handle, uint32_t ped, const Around &at, int player)
         {
             static std::unordered_map<int32_t, double> next;
@@ -530,8 +533,17 @@ namespace gtasa::net::crowd
             g_provoked[player] = at.now;
             const size_t k = 2 * static_cast<size_t>(player);
             const int32_t ghost = k < at.ghostCount ? at.ghosts[k] : 0;
-            if (!pedOf(ghost) || sa_guest::rd8(ped + a::kPedMadeBy) != 1 || next.count(handle))
+            if (!pedOf(ghost) || next.count(handle))
                 return;
+            if (sa_guest::rd8(ped + a::kPedMadeBy) != 1)
+            {
+                if (sa_guest::rd8(ped + a::kPedMadeBy) == kMadeByMission && onJob() && !safe(ped))
+                    next[handle] = at.now + 1000.0, askRecruit(handle, [handle, ghost, weapon = static_cast<uint32_t>(at.others[player].weapon)](bool mine) {
+                        if (!mine)
+                            harm::feel(handle, ghost, weapon);
+                    });
+                return;
+            }
             next[handle] = at.now + 3000.0;
             constexpr uint32_t kCop = 6, kLastGang = 16; // ePedType: the gangs are 7 to 16
             const uint32_t type = rd32(ped + n::kPedType);
