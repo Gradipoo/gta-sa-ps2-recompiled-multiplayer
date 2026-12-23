@@ -8,6 +8,7 @@
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
 #include "game/sa_net_carlook.h"
+#include "game/sa_net_riders.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_world.h"
@@ -41,7 +42,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -211,6 +212,7 @@ namespace gtasa::net::coop
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
             case kCarLook: carlook::heard(from, body); break;
+            case kRiders: riders::heard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
@@ -244,7 +246,7 @@ namespace gtasa::net::coop
         // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p);
+            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p);
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -326,7 +328,7 @@ namespace gtasa::net::coop
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_damage[p] = {}, g_matching[p] = {};
-            carlook::forget(-1);
+            carlook::forget(-1), riders::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
@@ -374,7 +376,7 @@ namespace gtasa::net::coop
             const Seat &me = g_lastOwn; // in a train: where it was before, not the middle of the map
             const bool share = !host || g_storyHosting;
             std::vector<coopstory::Packet> st;
-            coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st);
+            coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st, !host && seats[0].still, me.down);
             for (const auto &b : st)
                 put(kStory, b, host ? toAll : toHost, send);
         }
@@ -419,16 +421,30 @@ namespace gtasa::net::coop
             }
             else
                 g_myDamage = {};
+            std::vector<carlook::Body> looks;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own)
+                    carlook::shotDriven(p, seats[p].car, g_damage[p], looks);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own && seats[p].car && g_damage[p].known)
                     carlook::match(g_matching[p], seats[p].car, g_damage[p], t);
             carlook::Theirs cars[sa_net::kMaxPlayers]; // colours, paint job and parts, and all of it for the cars of the streets
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 cars[p].car = p == own ? 0 : seats[p].car;
-            std::vector<carlook::Body> looks;
             carlook::frame(own, cars, t, looks);
             for (const auto &b : looks)
                 put(kCarLook, b, toAll, send);
+        }
+        { // the game's own people in the players' cars
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            int32_t bodies[sa_net::kMaxPlayers] = {}, cars[sa_net::kMaxPlayers] = {};
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own)
+                    bodies[p] = seats[p].body, cars[p] = seats[p].car;
+            std::vector<riders::Body> in;
+            riders::frame(own, bodies, cars, t, in);
+            for (const auto &b : in)
+                put(kRiders, b, toAll, send);
         }
         { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());

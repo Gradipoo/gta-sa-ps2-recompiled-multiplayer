@@ -33,6 +33,8 @@ namespace gtasa::net::coop
         bool firing = false;    // their attack button (a punch on foot)
         int32_t ped = 0, car = 0; // the ghost's script handles on this game (0: none, or this game's own player)
         uint8_t area = 0;       // the interior (0: outside)
+        bool still = false;     // their game stands still: the pause menu, a loading screen
+        bool down = false;      // dead or arrested: the hospital or the police station comes next
         int32_t body = 0;       // their person here, also at the wheel (`ped` is 0 then): it wears their clothes
     };
     // `in`: hosting or joined; `own`: this game's player id. `arrived`: the coop events that came this frame. `send`: what to send.

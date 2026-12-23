@@ -110,7 +110,8 @@ namespace sa_net
         uint16_t carHealth = 0; // 0..1000 and a little more
         uint8_t colour[2] = {};
         uint8_t seat = 0;       // 0 = driver, 1..8: a passenger in the car of player `ride`; pos, model ... are that car's then
-        uint8_t ride = 0;       // meaningful with seat > 0 only
+        uint8_t ride = 0;       // meaningful with seat > 0 only; [sa fork] their own number: beside somebody of their game's (or nobody) at the wheel, `model` ... are told as a driver's
+        bool rides() const { return seat && ride != id; } // in another player's car
         uint8_t radio = 0;      // a driver's: the station, 1 to 11, kRadioOff; 0: nothing to share
         uint8_t taken = 0;      // a driver's: bit n = the game's own people sit in passenger seat n + 1
         uint8_t follows = 0;    // [sa fork] whose streets this player shares, that player + 1; 0: their own game makes them (net/streets.h)
@@ -296,7 +297,7 @@ namespace sa_net
             return false;
         if (!(s.flags & PlayerState::InVehicle))
             return true;
-        if (s.seat && (s.ride >= kMaxPlayers || s.ride == s.id))
+        if (s.seat && s.ride >= kMaxPlayers)
             return false;
         float len = 0;
         for (float q : s.quat)

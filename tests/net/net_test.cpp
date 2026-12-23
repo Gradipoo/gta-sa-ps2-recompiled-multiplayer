@@ -161,7 +161,8 @@ static void packets()
     for (float &q : x.quat)
         q = 0;
     x.flags = PlayerState::InVehicle, ok = ok && refused(x);
-    x = driver(), x.seat = 1, x.ride = 0, ok = ok && refused(x); // in its own car as a passenger
+    x = driver(), x.seat = 1, x.ride = kMaxPlayers, ok = ok && refused(x);
+        x = driver(), x.seat = 1, x.ride = x.id, ok = ok && !refused(x) && !x.rides(); // in its own car as a passenger: somebody of that game's drives
     x = driver(), x.aim[0] = 9, ok = ok && !refused(x);          // the aim is cut to its range before it leaves
     x = driver(), x.flags |= PlayerState::Through, ok = ok && !refused(x); // has finished a race and drives on
     x.flags |= PlayerState::Watching, ok = ok && refused(x);               // who watches has no car
