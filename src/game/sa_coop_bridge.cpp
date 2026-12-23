@@ -8,6 +8,7 @@
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_freeroam.h"
 #include "game/sa_net_world.h"
 #include "game/sa_overlays.h"
 #include "game/sa_networld.h"
@@ -160,6 +161,8 @@ namespace gtasa::net::coop
         constexpr uint32_t kVehHornCounter = 0x51Cu, kVehHornPattern = 0x520u;
         bool g_horn[sa_net::kMaxPlayers] = {}, g_myHorn = false;
         double g_hornSentAt = -1e9;
+        bool g_siren[sa_net::kMaxPlayers] = {}, g_mySiren = false; // in the horn's message, bit 1
+        double g_sirenNext[sa_net::kMaxPlayers] = {};
 
         // ---- the game's hospital hints (script HELP, after CJ's first hospital stay) give the camera and the controls back when they
         // end (02EB, 01B4), whatever runs then: a story cutscene that began meanwhile loses its camera and never ends. That needs a
@@ -226,8 +229,8 @@ namespace gtasa::net::coop
         bool g_onCoopCard = false;
         void useCoopCard(bool host)
         {
-            if (g_onCoopCard || g_normalCard.empty() || sa_env::off("SA_COOP_CARD"))
-                return;
+            if (g_onCoopCard || g_normalCard.empty() || sa_env::off("SA_COOP_CARD") || freeroam::freeroamChosen())
+                return; // free roam has a card of its own already, and the next free roam starts from that one
             const std::string name = g_normalCard.filename().string();
             const fs::path card = g_normalCard.parent_path() / "coop" / ((host ? "card-host" : "card-guest") + (name == "mc0" ? std::string{} : "-" + name));
             std::error_code ec;
@@ -276,7 +279,7 @@ namespace gtasa::net::coop
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
-            case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0; break;
+            case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
             }
         }
@@ -305,6 +308,15 @@ namespace gtasa::net::coop
                 p = Partial{};
             }
         }
+        // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
+        void forgetPlayer(int p)
+        {
+            g_looks[p] = {}, g_damage[p] = {}, g_damageCar[p] = 0, g_damageNext[p] = 0;
+            g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
+            g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
+            std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
+        }
+        Seat g_lastOwn; // this player when last sendable (not in a train)
         void put(uint8_t type, const std::vector<uint8_t> &body, uint8_t to, std::vector<sa_net::ModEvent> &send)
         {
             if (body.empty() || body.size() > kMostBytes)
@@ -318,6 +330,12 @@ namespace gtasa::net::coop
     {
         static const Seat none;
         return p >= 0 && p < sa_net::kMaxPlayers && p != g_own ? g_seats[p] : none;
+    }
+    sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart)
+    {
+        firstPart = e.count > 0 && (e.value[0] >> 8 & 0xFFu) == 0;
+        const uint32_t type = e.id - kEventBase;
+        return type == kTalk || type == kEmotes || type == kWingman || (type == kStory && e.from != 0) ? sa_net::Standing::Kind::Chat : sa_net::Standing::Kind::Latest;
     }
     int ownId() { return g_in ? g_own : -1; }
 
@@ -343,6 +361,9 @@ namespace gtasa::net::coop
 
     void frame(bool in, int own, const Seat (&seats)[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &arrived, std::vector<sa_net::ModEvent> &send)
     {
+        for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            if (g_seats[p].here && !seats[p].here)
+                forgetPlayer(p);
         std::copy(std::begin(seats), std::end(seats), g_seats);
         if (!in)
         {
@@ -375,6 +396,7 @@ namespace gtasa::net::coop
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
             g_myPhone = false, g_phoneSentAt = -1e9;
             std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
+            std::fill(std::begin(g_siren), std::end(g_siren), false), g_mySiren = false, g_lastOwn = {};
             g_in = false, g_own = -1, g_storyHosting = false;
             g_partial.clear();
             return;
@@ -411,10 +433,12 @@ namespace gtasa::net::coop
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (seats[p].here)
                     players.insert(p);
-            const Seat &me = own >= 0 && own < sa_net::kMaxPlayers ? seats[own] : Seat{};
+            if (own >= 0 && own < sa_net::kMaxPlayers && seats[own].here)
+                g_lastOwn = seats[own];
+            const Seat &me = g_lastOwn; // in a train: where it was before, not the middle of the map
             const bool share = !host || g_storyHosting;
             std::vector<coopstory::Packet> st;
-            coopstory::netTick(share, host, share ? own : -1, players, me.x, me.y, me.z, me.area, st);
+            coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st);
             for (const auto &b : st)
                 put(kStory, b, host ? toAll : toHost, send);
         }
@@ -433,7 +457,7 @@ namespace gtasa::net::coop
             }
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             {
-                const int32_t ped = p == own ? 0 : seats[p].ped;
+                const int32_t ped = p == own ? 0 : seats[p].body;
                 if (!ped || !g_looks[p].known)
                 {
                     if (!ped && g_dressedPed[p])
@@ -467,8 +491,13 @@ namespace gtasa::net::coop
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             puppet::LocalState ls;
             const bool horn = puppet::localState(ls) && ls.inVehicle && ls.car.driver && (ls.in.buttons & puppet::kL3);
-            if (horn != g_myHorn || (horn && t - g_hornSentAt > 1000.0))
-                g_myHorn = horn, g_hornSentAt = t, put(kHorn, std::vector<uint8_t>{static_cast<uint8_t>(horn ? 1 : 0)}, toAll, send);
+            const uint32_t mine = ls.inVehicle && ls.car.driver ? net::world::vehicleOf(sa_guest::rd32(a::kPlayersPed)) : 0;
+            const bool siren = mine && net::world::sirenOn(mine);
+            if (horn != g_myHorn || siren != g_mySiren || ((horn || siren) && t - g_hornSentAt > (horn ? 1000.0 : 3000.0)))
+                g_myHorn = horn, g_mySiren = siren, g_hornSentAt = t, put(kHorn, std::vector<uint8_t>{static_cast<uint8_t>((horn ? 1 : 0) | (siren ? 2 : 0))}, toAll, send);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p) // the siren and the flashing lights
+                if (const uint32_t veh = p != own && seats[p].car ? net::world::carOf(seats[p].car) : 0; veh && net::world::sirenOn(veh) != g_siren[p] && t >= g_sirenNext[p])
+                    g_sirenNext[p] = t + 1000.0, net::world::run(net::world::kSiren, {net::world::i(seats[p].car), net::world::i(g_siren[p])});
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own && g_horn[p] && seats[p].car)
                     if (const uint32_t veh = net::world::carOf(seats[p].car))

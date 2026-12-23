@@ -43,7 +43,8 @@ namespace gtasa::coopstory
         char passLabel[8];    // its key: M_PASS (cash), M_PASSR (respect) ...
         int32_t passNumber;   // its number (the cash or the respect)
         int32_t passTime;     // its time in ms
-        uint8_t reserved2[4];
+        uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
+        uint8_t reserved2[3];
     };
     struct VoteMsg // joiner -> host
     {

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "net/protocol.h"
+#include "net/standing.h"
 
 #include <cstdint>
 
@@ -19,6 +20,8 @@ class PS2Runtime;
 namespace gtasa::net::coop
 {
     constexpr uint32_t kEventBase = 0x53464300u; // "SFC" << 8: + our old message type (12 Trash Talk, 13 Emotes, 14 Wingman, 15 the mod list)
+    // how an event waits while this game stands still (net/standing.h)
+    sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart);
     inline bool isCoopEvent(uint32_t id) { return id >= kEventBase + 1 && id <= kEventBase + 31; }
 
     // a player as this frame knows them (index = player id; this game's own included)
@@ -30,6 +33,7 @@ namespace gtasa::net::coop
         bool firing = false;    // their attack button (a punch on foot)
         int32_t ped = 0, car = 0; // the ghost's script handles on this game (0: none, or this game's own player)
         uint8_t area = 0;       // the interior (0: outside)
+        int32_t body = 0;       // their person here, also at the wheel (`ped` is 0 then): it wears their clothes
     };
     // `in`: hosting or joined; `own`: this game's player id. `arrived`: the coop events that came this frame. `send`: what to send.
     void frame(bool in, int own, const Seat (&seats)[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &arrived, std::vector<sa_net::ModEvent> &send);

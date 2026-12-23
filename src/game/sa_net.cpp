@@ -132,10 +132,13 @@ namespace gtasa::net
             int32_t handle = -1;
             bool busy = false;
             uint32_t colour = 0; // as the game has it
+            float door[3] = {};  // [sa fork] where they were last outside: their dot stays there while they are in a building
+            bool doorKnown = false;
         };
 
         std::mutex g_mutex; // the session, the finder and the copies below: the game thread, the main thread and the control command
         std::atomic<bool> g_on{false};
+        sa_net::Standing g_standing; // [sa fork] what came in the pause menu (under g_mutex)
         std::atomic<double> g_lastLoop{0.0};      // when one of the game's two loops last served the session
         std::atomic<double> g_awayUntil{0.0};     // tests (`net away`): until then both loops stand, as on a phone with another app in front
         std::atomic<bool> g_keeping{false};
@@ -1197,6 +1200,8 @@ namespace gtasa::net
         void updateBlip(int p, const PlayerState *s, const PlayerState &me)
         {
             Blip &b = g_blips[p];
+            if (s && s->area == 0)
+                std::copy(s->pos, s->pos + 3, b.door), b.doorKnown = true;
             if (b.busy)
                 return;
             const uint32_t trace = traceOf(b);
@@ -1231,8 +1236,9 @@ namespace gtasa::net
             }
             if (b.colour != playerColour(p))
                 b.colour = playerColour(p), run(kBlipColour, {i(b.handle), i(static_cast<int32_t>(b.colour << 8 | 0xFFu))});
-            writeVec(trace + n::kTracePos, s->pos);
-            showBlip(trace, s->area == me.area);
+            const bool inside = s->area != 0 && me.area == 0 && b.doorKnown;
+            writeVec(trace + n::kTracePos, inside ? b.door : s->pos);
+            showBlip(trace, inside || s->area == me.area);
         }
 
         // ---- no missions while connected ----
@@ -1593,7 +1599,9 @@ namespace gtasa::net
                 }
                 for (sa_net::CrowdPart c; g_session->takeCrowd(c);)
                     parts.push_back(std::move(c));
-                for (sa_net::ModEvent e; g_session->takeEvent(e);)
+                if (!in)
+                    g_standing.clear();
+                for (sa_net::ModEvent e; g_standing.take(e) || g_session->takeEvent(e);) // first what came while this game stood still
                     if (coop::isCoopEvent(e.id))
                         coopIn.push_back(e);
                     else if (e.id == crowd::kEventMap)
@@ -1724,7 +1732,8 @@ namespace gtasa::net
                     const Ghost &g = g_ghosts[p];
                     seats[p] = {true, (s.flags & PlayerState::InVehicle) != 0, s.pos[0], s.pos[1], s.pos[2], static_cast<float>(s.health), (s.flags & PlayerState::Firing) != 0,
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
-                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area};
+                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area,
+                                p != own && !g.busy && !g.dead && pedOf(g.ped) ? g.ped : 0};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);
             }
@@ -2302,6 +2311,13 @@ namespace gtasa::net
             std::fill(std::begin(still.vel), std::end(still.vel), 0.0f);
             still.flags = static_cast<uint16_t>((still.flags & ~(PlayerState::Firing | PlayerState::Aiming)) | PlayerState::Paused);
             g_session->poll(now, here && g_lastMeGood ? &still : nullptr);
+            for (sa_net::ModEvent e; g_session->takeEvent(e);) // [sa fork] net/standing.h
+            {
+                bool first = true;
+                const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventPush;
+                const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
+                g_standing.add(e, kind, first);
+            }
             serveMeeting(now);
             tellVotes(), serveCode(now), tellAsking(), tellWaiting();
         }
@@ -2347,7 +2363,7 @@ namespace gtasa::net
         if (here)
             for (int p = 0; p < sa_net::kMaxPlayers; ++p) // the dots on the pause menu's map go on
                 if (PlayerState s; const uint32_t t = g_session->remote(p, now, s) ? traceOf(g_blips[p]) : 0)
-                    writeVec(t + n::kTracePos, s.pos);
+                    writeVec(t + n::kTracePos, s.area != 0 && g_lastMe.area == 0 && g_blips[p].doorKnown ? g_blips[p].door : s.pos);
         logChanges();
     }
 

@@ -57,7 +57,7 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 9;
+    constexpr uint16_t kProtocol = 110; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 68;
@@ -131,7 +131,7 @@ namespace sa_net
     // A car or person of the game's own around the player who looks after it (src/game/sa_net_crowd.h)
     struct CrowdOne
     {
-        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, AllFlags = 7 };
+        enum : uint8_t { Car = 1, Dead = 2, Siren = 4, Mission = 8, AllFlags = 15 }; // [sa fork] Mission: a car of the story mission the group plays, nobody else takes it
         uint16_t id = 0;    // the sender's number for it
         uint8_t flags = 0;
         uint16_t model = 0; // a person's, or a car's 400..611

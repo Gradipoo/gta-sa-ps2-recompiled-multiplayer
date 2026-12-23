@@ -12,14 +12,19 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 
 - **No meeting point.** The game never contacts a server. Hosting asks your router to open the port (UPnP, NAT-PMP or PCP; `SA_NET_NO_PORTMAP=1` stops it), and the page shows an **Internet join code** such as `ABCDE-FGH23-K7M2-PQRS`: the router's public address plus the game's secret code in one. Friends type it under **Join with a code**.
 - **Story together** (the host's rules, `coop.story_together`, `SA_NET_STORY=1`, off by default): the host's story missions stay open and the group plays them. Joiners are put beside the host when a mission starts, cutscenes hold everyone, and skipping one is a vote (`coopstory`, `coopstory vote`). A joiner's own story stays locked. Without it, upstream's rule stands: no missions while connected.
-- **The co-op card.** Online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card.
+- **The co-op card.** With a story save online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card. Free roam keeps its own card (`mc0_freeroam`), online and off.
 - **Each player's own CJ.** Every game sends its CJ's clothes, haircut and body (and the **Your CJ** look picker under More, `coop.character`); a ghost of CJ's model wears them (`puppet::dressPed`).
-- **Co-op mods**: Emotes, CJ Trash Talk and Wingman (F5 > Add-ons > Mods; the host's switches count for everyone). Their messages ride in mod events `0x53464300 + type` (`src/game/sa_coop_bridge.h`): 12 Trash Talk, 13 Emotes, 14 Wingman, 15 the host's mod list, 18 the story, 19 the phone, 20 a look, 24 car damage.
+- **Co-op mods**: Emotes, CJ Trash Talk and Wingman (F5 > Add-ons > Mods; the host's switches count for everyone). Their messages ride in mod events `0x53464300 + type` (`src/game/sa_coop_bridge.h`): 12 Trash Talk, 13 Emotes, 14 Wingman, 15 the host's mod list, 18 the story, 19 the phone, 20 a look, 21 the horn and the siren, 24 car damage.
 - **Shared police.** A wanted player carries the `Wanted` state flag; the streets near them are made by their game, so everyone sees the same police.
 - **Car damage and phones.** A driver's tyres, doors, lights and panels show on the others' copy of the car; a player's phone out shows on their ghost.
 - **Street people** are numbered by their script handle (cars: numbers with bit 7 set), the names the co-op mods use.
 - Hidden from upstream until checked: races, fights and Lua modes (`SA_FORK_EXTRAS=1` shows them), the online mod catalogue and mod packs.
-- Not yet back: the horn of another player's car.
+- **Horn and siren** of another player's car sound (and flash) on the others' copy; so do the sirens of street cars.
+- **Story characters and mission cars.** With Story together, joiners see the mission's special characters (Smoke, Sweet, ...) once their own game has loaded them, and cannot take a car the mission made (its doors are locked for them).
+- **The pause menu** does not hold up the others: what they send meanwhile is sorted (`src/net/standing.h`), old shots and hits are dropped.
+- A friend in a building keeps a dot on the map, where they went in.
+- Our own network number (`kProtocol` 110 and up): never mixes with upstream's games.
+- Below this section the text is upstream's. Where the two differ, this section counts.
 
 ## Play
 
@@ -270,14 +275,13 @@ mission for the game, so some things wait until you leave:
 | casinos, clubs, bars | go in; not everything in them works (not tried) |
 | rooms that only appear in missions | closed, as always |
 
-What you do to CJ is yours and stays: hair, clothes, tattoos, muscles and fat are still there after you leave, and in your next save. The others do
-not see it yet: in their game you look like their own CJ. A skin picked with F5 they do see.
+What you do to CJ is yours and stays: hair, clothes, tattoos, muscles and fat are still there after you leave, and in your next save. The others see
+it too, and a skin picked with F5.
 
 ### Not there yet
 
-- Missions together, and the host's progress for everybody.
-- The others' real clothes: whoever plays CJ looks like your own CJ. Pick a skin to look different (F5 > Player > Skin).
-- Swimming and climbing (they glide), steering wheels, opening doors, visible damage, trains.
+- The host's progress for everybody (missions together: *Story together*, above).
+- Swimming and climbing (they glide), punches, steering wheels, opening doors, tuning parts, damage of cars nobody drives, trains.
 - Chat.
 - Tear gas and Molotovs against another player: they see the cloud and the flames, which do nothing to them or to the persons of their game.
 - The others' flamethrower, fire extinguisher and spray can, and the weapons of tanks, helicopters and planes: each player sees only their own.
@@ -480,7 +484,7 @@ ordinary walk and run, and steps only to the side and back.
 (`sa_net_shots.cpp`); whom it hit is for the shooter's game to say. A car or person you drive into moves in your game at once, by the game's own
 physics. Its owner's game gets the push as an event, does the same, and your copy is led back to what the owner says (`sa_net_touch.cpp`).
 
-**The streets.** Two players within 80 m share one traffic. The one with the lower number makes new cars and people, the other's
+**The streets.** Two players within 80 m share one traffic. The one with the lower number (a wanted player first) makes new cars and people, the other's
 generators pause. Each car and person belongs to the game that made it; about 15 times a second that game sends the ones near the other
 player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first. Beyond 110 m both make their own again; what is
 already there stays visible to the other player up to about 180 m.

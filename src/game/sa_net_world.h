@@ -39,7 +39,7 @@ namespace gtasa::net::world
         kRequestModel = 0x0247, kModelLoaded = 0x0248, kModelDone = 0x0249,
         kWarpPassenger = 0x0430, kWarpOut = 0x0362, kSetTime = 0x00C0, kBlipForCoord = 0x018A, kRemoveBlip = 0x0164, kBlipColour = 0x0165,
         kBlipDisplay = 0x018B, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kAimAt = 0x0667, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
-        kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E,
+        kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E, kSiren = 0x0397,
     };
 
     // the address of a live person's / vehicle's data; 0 when the handle is gone
@@ -194,6 +194,8 @@ namespace gtasa::net::world
         wrf(ped + n::kPedHeading, heading);
         wrf(ped + n::kPedTargetHeading, heading);
     }
+    // siren and flashing lights (sa_vehfeat.cpp; SWITCH_CAR_SIREN 0397 sets it)
+    inline bool sirenOn(uint32_t car) { return (sa_guest::rd8(car + 0x435u) & 0x80u) != 0; }
     // the car this person sits in, 0: none
     inline uint32_t vehicleOf(uint32_t ped)
     {

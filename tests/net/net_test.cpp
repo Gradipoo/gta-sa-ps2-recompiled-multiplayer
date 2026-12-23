@@ -5,6 +5,8 @@
 #include "net/invite.h"
 #include "net/reach.h"
 #include "net/session.h"
+#include "net/standing.h"
+#include "net/streets.h"
 #include "net/things.h"
 
 #include <chrono>
@@ -1380,6 +1382,57 @@ static void whoMayPlay()
     check(!h.keptOut(), "nobody from outside has been here");
 }
 
+// [sa fork] who fills the streets: every game must come to the same answer, also when they have not seen the same past
+static void whoseStreets()
+{
+    std::printf("whose streets\n");
+    using streets::Seat;
+    const auto at = [](float x) { Seat s; s.here = true, s.pos[0] = x; return s; };
+    int with[kMaxPlayers];
+    std::fill(std::begin(with), std::end(with), -1);
+    Seat s[kMaxPlayers];
+    s[0] = at(0), s[1] = at(70), s[2] = at(175);
+    streets::choose(s, with);
+    check(with[0] == -1 && with[1] == 0 && with[2] == -1, "near share, the third is on its own");
+    s[1] = at(100);
+    streets::choose(s, with);
+    check(with[1] == 0 && with[2] == -1, "a convoy: the middle one still follows the first, so the last one fills its own streets");
+    s[1] = at(115);
+    streets::choose(s, with);
+    check(with[1] == -1 && with[2] == 1, "too far from the first: the middle one leads, the last one follows it");
+    s[2].wanted = true;
+    streets::choose(s, with);
+    check(with[2] == -1 && with[1] == 2, "a wanted player leads");
+    s[2].still = true;
+    streets::choose(s, with);
+    check(with[2] == -1 && with[1] == -1, "one in the pause menu does not");
+    s[2] = at(115), s[2].area = 3;
+    streets::choose(s, with);
+    check(with[2] == -1, "nor is anybody shared with a room");
+}
+
+// [sa fork] what arrives in the pause menu
+static void whileStanding()
+{
+    std::printf("while standing\n");
+    using Kind = Standing::Kind;
+    Standing w;
+    const auto ev = [](uint8_t from, uint32_t id, uint32_t v) { ModEvent e; e.from = from, e.id = id, e.count = 1, e.value[0] = v; return e; };
+    for (uint32_t k = 0; k < 5000; ++k) // a look in two parts, again and again
+        w.add(ev(1, 20, 2 * k), Kind::Latest, true), w.add(ev(1, 20, 2 * k + 1), Kind::Latest, false);
+    w.add(ev(2, 20, 7), Kind::Latest, true);
+    w.add(ev(1, 6, 0), Kind::Stale, true);
+    ModEvent e;
+    check(w.size() == 3, "of a state only the newest is kept, per sender; an old shot is not");
+    check(w.take(e) && e.value[0] == 9998 && w.take(e) && e.value[0] == 9999, "with all its parts, in order");
+    w.clear();
+    w.add(ev(1, 2, 42), Kind::Keep, true);
+    for (uint32_t k = 0; k < 3000; ++k)
+        w.add(ev(1, 13, k), Kind::Chat, true);
+    check(w.size() == Standing::kMost && w.take(e) && e.id == 2 && e.value[0] == 42, "a taken car outlives any amount of chatter");
+    check(w.take(e) && e.value[0] == 3000 - (Standing::kMost - 1), "the oldest chatter went first");
+}
+
 // a guest without a game, for a check with real ones (tools/net_meet_live_check.py): `guest ADDRESS CODE NAME VERSION [SEAT]`. With SEAT it asks
 // for a vote about that player once it is in. It prints why it ends
 static int guestAlone(int argc, char **argv)
@@ -1431,6 +1484,8 @@ int main(int argc, char **argv)
     reachLive();
     firewallRules();
     thrownThings();
+    whoseStreets();
+    whileStanding();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
