@@ -1,7 +1,7 @@
 // [sa] The multiplayer protocol (docs/MULTIPLAYER.md): THE one place that says what is on the wire. Header-only standard C++, no
 // sockets, no game: tests/net/net_test.cpp includes it alone.
 //
-// UDP, one datagram = one message. All numbers are little endian, floats are IEEE 754 single, sizes are fixed: a datagram whose
+// UDP, one datagram = one message. All numbers are little endian, floats are IEEE 754 single, sizes are fixed (but for 11 and 13): a datagram whose
 // length is not exactly the length of its type is dropped. Every field is checked in decodeMessage(); a message is used whole or not at all.
 //
 //   header (12 bytes)   u32 magic "SAnt" | u16 kProtocol | u8 type | u8 0 | u32 token (0 until the host gave one)
@@ -18,9 +18,9 @@
 //   8 Leave       both    u8 reason, 3 x u8 0
 //   9 Look        anyone  u32 nonce, zeros up to kHelloBytes: "is there a game?", sent to the whole home network while the page is open
 //  10 Here        host    u32 nonce, u32 gameVersion, u8 players (how many), u8 maxPlayers, u8 1 when it asks for a code, u8 0, name[16] (the host's)
-//  11 Event       both    ModEvent: numbers from one mod to the same mod on the other side, see encodeEvent()
+//  11 Event       both    ModEvent: numbers from one mod to the same mod on the other side, see encodeEvent(). [sa fork] As long as its values need
 //  12 EventAck    both    u32 the Event number this side waits for next, 4 x u8 0
-//  13 Crowd       both    cars and people around a player, see encodeCrowd(); the one message whose length varies
+//  13 Crowd       both    cars and people around a player, see encodeCrowd(); its length varies too
 //
 // A name is 16 bytes: letters A-Z a-z, digits, space and . _ - ; the rest zeros. Anything else and the datagram is dropped.
 //
@@ -247,7 +247,7 @@ namespace sa_net
         case Type::Leave: return kHeaderBytes + 4;
         case Type::Look: return kHelloBytes;
         case Type::Here: return kHeaderBytes + 12 + kNameBytes;
-        case Type::Event: return kHeaderBytes + 16 + 4 * kMaxEventValues;
+        case Type::Event: return kHeaderBytes + 16; // [sa fork] and 4 for each value
         case Type::EventAck: return kHeaderBytes + 8;
         case Type::Crowd: return kHeaderBytes + 8; // and kCrowdOneBytes for each
         }
@@ -484,15 +484,19 @@ namespace sa_net
             sa_util::putLe32(o, e.id);
             sa_util::putLe16(o, e.whole);
             sa_util::putLe16(o, 0);
-            for (uint32_t v : e.value)
-                sa_util::putLe32(o, v);
+            for (int i = 0; i < std::min<int>(e.count, kMaxEventValues); ++i) // [sa fork] the used ones only
+                sa_util::putLe32(o, e.value[i]);
         }
-        inline void decodeEvent(const uint8_t *p, ModEvent &e)
+        // false: more values than there can be, or not exactly the bytes they need
+        inline bool decodeEvent(const uint8_t *p, size_t n, ModEvent &e)
         {
             e.from = p[0], e.to = p[1], e.count = p[2];
+            if (e.count > kMaxEventValues || n != 12 + size_t{4} * e.count)
+                return false;
             e.id = sa_util::le32(p + 4), e.whole = sa_util::le16(p + 8);
-            for (int i = 0; i < kMaxEventValues; ++i)
+            for (int i = 0; i < e.count; ++i)
                 e.value[i] = sa_util::le32(p + 12 + 4 * i);
+            return true;
         }
     }
 
@@ -538,7 +542,7 @@ namespace sa_net
             o.push_back(m.players), o.push_back(m.maxPlayers), o.push_back(m.code ? 1 : 0), o.push_back(0);
             o.insert(o.end(), m.names[0], m.names[0] + kNameBytes);
             break;
-        case Type::Event: sa_util::putLe32(o, m.seq), detail::encodeEvent(o, m.event); break;
+        case Type::Event: sa_util::putLe32(o, m.seq), detail::encodeEvent(o, m.event); return o;
         case Type::EventAck: sa_util::putLe32(o, m.seq); break;
         case Type::Crowd: detail::encodeCrowd(o, m.crowd); return o;
         }
@@ -565,7 +569,7 @@ namespace sa_net
             out.nonce = sa_util::le32(b);
             return Decoded::OtherProtocol;
         }
-        if (messageBytes(out.type) == 0 || (out.type == Type::Crowd ? n < messageBytes(out.type) : n != messageBytes(out.type)))
+        if (messageBytes(out.type) == 0 || (out.type == Type::Crowd || out.type == Type::Event ? n < messageBytes(out.type) : n != messageBytes(out.type)))
             return Decoded::Bad;
         auto reason = [&](uint8_t v) {
             out.reason = static_cast<Reason>(v);
@@ -613,8 +617,7 @@ namespace sa_net
             break;
         case Type::Event:
             out.seq = sa_util::le32(b);
-            detail::decodeEvent(b + 4, out.event);
-            return validEvent(out.event) ? Decoded::Ok : Decoded::Bad;
+            return detail::decodeEvent(b + 4, n - kHeaderBytes - 4, out.event) && validEvent(out.event) ? Decoded::Ok : Decoded::Bad;
         case Type::EventAck: out.seq = sa_util::le32(b); break;
         case Type::Crowd: return detail::decodeCrowd(b, n - kHeaderBytes, out.crowd) ? Decoded::Ok : Decoded::Bad;
         }

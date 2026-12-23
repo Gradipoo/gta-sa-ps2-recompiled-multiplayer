@@ -81,7 +81,7 @@ static void packets()
             }
         const std::vector<uint8_t> d = encodeMessage(m);
         Message r;
-        sizes = sizes && d.size() == messageBytes(m.type) + m.crowd.all.size() * kCrowdOneBytes && d.size() <= kMaxBytes && decodeMessage(d.data(), d.size(), r) == Decoded::Ok && r.type == m.type &&
+        sizes = sizes && d.size() == messageBytes(m.type) + m.crowd.all.size() * kCrowdOneBytes + (m.type == Type::Event ? 4 * m.event.count : 0) && d.size() <= kMaxBytes && decodeMessage(d.data(), d.size(), r) == Decoded::Ok && r.type == m.type &&
                 encodeMessage(r) == d;
         for (size_t n = 0; n < d.size(); ++n)
             cut = cut && decodeMessage(d.data(), n, r) == Decoded::Bad;
@@ -90,7 +90,7 @@ static void packets()
         cut = cut && decodeMessage(longer.data(), longer.size(), r) == Decoded::Bad;
         all.push_back(d);
     }
-    check(sizes, "every message: its fixed length, and the same bytes after decode + encode");
+    check(sizes, "every message: its length, and the same bytes after decode + encode");
     check(cut, "every shorter length and one byte more: refused");
     check(all[0].size() > all[1].size() && all[0].size() > all[2].size() && all[8].size() > all[9].size(), "the answer to a stranger is smaller than its question");
 
@@ -101,6 +101,24 @@ static void packets()
     check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.follows == 8 && r.state.how == PlayerState::OnFire && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
+    { // [sa fork] an Event is as long as its values need
+        Message m;
+        m.type = Type::Event, m.seq = 5, m.event.from = 1, m.event.id = 6;
+        bool fits = true;
+        for (int count = 0; count <= kMaxEventValues; ++count)
+        {
+            m.event.count = static_cast<uint8_t>(count), m.event.whole = static_cast<uint16_t>((1u << count) - 1);
+            for (int k = 0; k < count; ++k)
+                m.event.value[k] = 0xFFFFFF00u + static_cast<uint32_t>(k);
+            std::vector<uint8_t> e = encodeMessage(m);
+            Message got;
+            fits = fits && e.size() == kHeaderBytes + 16 + 4u * static_cast<size_t>(count) && decodeMessage(e.data(), e.size(), got) == Decoded::Ok && std::equal(m.event.value, m.event.value + kMaxEventValues, got.event.value);
+            for (int says = 0; says < 256; ++says) // a count that is not the one of its length
+                if (e[kHeaderBytes + 6] = static_cast<uint8_t>(says); says != count)
+                    fits = fits && decodeMessage(e.data(), e.size(), got) == Decoded::Bad;
+        }
+        check(fits, "an event carries the values it uses and no more; another count than its length says is refused");
+    }
     { // [sa fork] on foot on another player's vehicle: the place on it instead of the car's fields
         PlayerState on = s;
         on.flags = PlayerState::Aiming, on.how = PlayerState::Upon | PlayerState::Jetpack << 2, on.ride = 5, on.on[0] = -1.5f, on.on[1] = -9.25f, on.on[2] = 2.75f;
