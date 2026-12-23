@@ -77,7 +77,10 @@ namespace gtasa::net::crowd
     void ridersHeard(int from, const std::vector<uint8_t> &b);
     int32_t copyCar(uint32_t which); // 0: no copy of it here
     uint32_t ownCar(uint32_t which); // the address of this game's car the others know by that number, 0: none
-    bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
+    // [sa fork] the trainer puts this player at the wheel of a car it found: may it be had (not a mission's, a locked one, a player's), and it is this game's now
+bool mayTake(uint32_t car);
+void take(uint32_t car, double now);
+bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
     bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
     bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's
     uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there

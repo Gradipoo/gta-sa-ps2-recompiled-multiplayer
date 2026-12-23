@@ -23,6 +23,7 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
+#include "game/sa_net_crowd.h" // [sa fork] a car of another player's streets
 #include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
 #include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
 #include "core/input/prompt_device.h"

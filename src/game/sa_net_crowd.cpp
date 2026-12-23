@@ -276,6 +276,10 @@ namespace gtasa::net::crowd
         // The host tells of them while the group plays its mission; a joiner makes a copy only once its own slot holds the same character
         // (sa_coopstory loads it by name). They are the mission's: never asked for or given back here.
         constexpr uint8_t kMadeByMission = 2;
+        // [sa fork] nobody else gets in: the mission's, or locked with nobody in it
+        constexpr uint32_t kVehDoorLock = 0x500u; // 020A's: 1 open, 2 locked
+        bool isLocked(uint32_t car) { return rd32(car + kVehDoorLock) == 2u; }
+        bool shut(const CrowdOne &c) { return c.flags & CrowdOne::Mission || (!c.driver && c.flags & CrowdOne::Locked); }
         constexpr uint32_t kVehConsidered = 0x436; // [sa] CVehicle's flags, the byte after the siren's (sirenOn): bConsideredByPlayer
         constexpr uint8_t kConsidered = 0x20;
         // this player is on a mission or a side job (not the lock that only keeps missions away): the cars it made are not for the others
@@ -454,6 +458,8 @@ namespace gtasa::net::crowd
                         const float steer = rdf(w.entity + n::kVehSteer);
                         e.flags |= static_cast<uint8_t>((rdf(w.entity + n::kVehBrake) > kBrakes ? CrowdOne::Braking : 0) | (steer > kTurns / 2 ? CrowdOne::Left : steer < -kTurns / 2 ? CrowdOne::Right : 0));
                     }
+                    else if (!sa_guest::inRam(rd32(w.entity + n::kVehDriver), 4) && isLocked(w.entity))
+                        e.flags |= CrowdOne::Locked;
                     if (job && carOfJob(w.entity))
                         e.flags |= CrowdOne::Mission;
                     noteRiders(w.entity, e.id, at.now);
@@ -642,6 +648,8 @@ namespace gtasa::net::crowd
             {
                 if (vehicleOf(me) == entity || (g_reachFor == handle && at.now < g_reachUntil))
                     return refuse(e); // [sa fork] this player sits in it, or was at its door first
+                if (isLocked(entity) && !sa_guest::inRam(rd32(entity + n::kVehDriver), 4))
+                    return refuse(e);
                 if (onJob() && carOfJob(entity))
                     return refuse(e); // [sa fork] the mission needs it, and whoever sits in it (the others' copies are locked: only pressed just before)
                 // the other player sits in it now: theirs. Whoever sat in it here goes with it.
@@ -1028,7 +1036,7 @@ namespace gtasa::net::crowd
                     placeCar(entity, s.pos, s.vel, s.quat), touch::wasPlaced(c.soft, entity);
                 if (c.is.driver)
                     wheels::show(entity, c.is.flags & CrowdOne::Left ? kTurns : c.is.flags & CrowdOne::Right ? -kTurns : 0.0f, c.is.flags & CrowdOne::Braking);
-                if (const bool lock = c.is.flags & CrowdOne::Mission; lock != c.locked && tryRun(kLockDoors, {i(c.car), i(lock ? 2 : 1)}))
+                if (const bool lock = shut(c.is); lock != c.locked && tryRun(kLockDoors, {i(c.car), i(lock ? 2 : 1)}))
                     c.locked = lock;
                 if (c.locked == ((sa_guest::rd8(entity + kVehConsidered) & kConsidered) != 0)) // a bike has no doors to lock: "enter" does not see it
                     sa_guest::wr8(entity + kVehConsidered, static_cast<uint8_t>(sa_guest::rd8(entity + kVehConsidered) ^ kConsidered));
@@ -1081,8 +1089,21 @@ namespace gtasa::net::crowd
             });
         }
 
+        // [sa fork] the copy is this game's from now on; its owner hears so and may say no (giveUp)
+        void takeCopy(std::unordered_map<uint32_t, Copy>::iterator it, double now)
+        {
+            const uint32_t key = it->first;
+            const Copy &c = it->second;
+            g_foreignPeds.erase(c.ped), g_foreignCars.erase(c.car);
+            for (const int32_t r : c.rider)
+                g_foreignPeds.erase(r);
+            g_adopted.push_back({c.ped, c.car, now + 15000.0, c.rider});
+            g_took[key] = {c.ped, c.car, now + kGiveUpMs, c.rider};
+            g_copies.erase(it);
+            sayTaken(key, now);
+        }
         // "Enter a car" next to a copy: it is this game's from now on, so the game's own way into it - and the driver's out of it - works
-        void takeOver(const Around &at, std::vector<ModEvent> &out)
+        void takeOver(const Around &at)
         {
             const uint32_t me = rd32(a::kPlayersPed);
             if (!at.enterPressed || rd32(me + n::kPedFlags) & n::kPedInVehicle)
@@ -1090,7 +1111,7 @@ namespace gtasa::net::crowd
             auto best = g_copies.end();
             float near = 7.0f;
             for (auto it = g_copies.begin(); it != g_copies.end(); ++it)
-                if (const uint32_t car = it->second.busy || it->second.dead || it->second.is.flags & CrowdOne::Mission ? 0 : carOf(it->second.car))
+                if (const uint32_t car = it->second.busy || it->second.dead || shut(it->second.is) ? 0 : carOf(it->second.car))
                 {
                     float pos[3];
                     entityPosition(car, pos);
@@ -1099,17 +1120,7 @@ namespace gtasa::net::crowd
                 }
             if (best == g_copies.end())
                 return;
-            ModEvent e;
-            e.to = static_cast<uint8_t>(best->first >> 16), e.id = kEventTaken, e.count = 1, e.whole = 1;
-            e.value[0] = best->first & 0xFFFFu;
-            out.push_back(e);
-            g_foreignPeds.erase(best->second.ped), g_foreignCars.erase(best->second.car);
-            for (const int32_t r : best->second.rider)
-                g_foreignPeds.erase(r);
-            g_adopted.push_back({best->second.ped, best->second.car, at.now + 15000.0, best->second.rider});
-            g_took[best->first] = {best->second.ped, best->second.car, at.now + kGiveUpMs, best->second.rider};
-            g_gone[best->first] = at.now + 5000.0;
-            g_copies.erase(best);
+            takeCopy(best, at.now);
         }
         // [sa fork] A copy this player recruits (aims at it and says so) walks with them from then on: it is this game's, as a car that is taken
         void takeRecruit(const Around &at, std::vector<ModEvent> &out)
@@ -1281,7 +1292,7 @@ namespace gtasa::net::crowd
                 c.is = e, c.heard = at.now, c.area = at.me.area;
             }
         if (at.connected)
-            takeOver(at, out), takeRecruit(at, out), clearDoubles(at);
+            takeOver(at), takeRecruit(at, out), clearDoubles(at);
         if (!g_copies.empty())
         {
             const bool many = 1 + std::count(at.seen, at.seen + sa_net::kMaxPlayers, true) >= kManyPlayers;
@@ -1485,6 +1496,23 @@ namespace gtasa::net::crowd
             if (key & kCarBit && m.id == (which & 0xFFFFu))
                 return carOf(static_cast<int32_t>(key & ~kCarBit));
         return 0;
+    }
+    bool mayTake(uint32_t car)
+    {
+        const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+        if (!h || !g_foreignCars.count(h))
+            return true; // this game's own
+        for (const auto &[key, c] : g_copies)
+            if (c.car == h)
+                return c.made && !c.busy && !c.dead && !shut(c.is);
+        return false; // a player's
+    }
+    void take(uint32_t car, double now)
+    {
+        const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+        for (auto it = g_copies.begin(); h && it != g_copies.end(); ++it)
+            if (it->second.car == h)
+                return takeCopy(it, now);
     }
     bool isCopyCar(uint32_t car) { return g_foreignCars.count(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car)) != 0; }
     void emptyStreets(bool on) { g_empty = on; }
