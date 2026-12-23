@@ -24,6 +24,7 @@
 #include "game/sa_net_upon.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
+#include "game/sa_net_marks.h"
 #include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_radio.h"
@@ -271,6 +272,7 @@ namespace gtasa::net
         Ghost g_ghosts[sa_net::kMaxPlayers];
         sa_net::things::Budget g_shotsOf[sa_net::kMaxPlayers], g_noticesOf[sa_net::kMaxPlayers], g_harmOf[sa_net::kMaxPlayers]; // a changed game sends any number of them
         Blip g_blips[sa_net::kMaxPlayers];
+        Blip g_flags[sa_net::kMaxPlayers]; // [sa fork] the others' markers on the map (sa_net_marks.h)
         PlayerView g_views[sa_net::kMaxPlayers];
         uint32_t g_world = 0; // +1 when a game ends or another is loaded: what is asked for before is not ours any more
         std::atomic<bool> g_hadPlayer{false};
@@ -1509,6 +1511,44 @@ namespace gtasa::net
             showBlip(trace, inside || s->area == me.area);
         }
 
+        // [sa fork] the marker player p has set on the map: a larger dot in their colour
+        void updateFlag(int p)
+        {
+            Blip &b = g_flags[p];
+            if (b.busy)
+                return;
+            const marks::Place &m = marks::g_theirs[p];
+            const uint32_t trace = traceOf(b);
+            if (!m.on)
+            {
+                if (trace)
+                    showBlip(trace, true), run(kRemoveBlip, {i(b.handle)});
+                b = {};
+                return;
+            }
+            if (!trace)
+            {
+                const uint32_t world = g_world;
+                b.busy = script::call(kBlipForCoord, {f(m.x), f(m.y), f(0.0f), Arg::out()}, [p, world](const script::Result &r) {
+                    if (world != g_world)
+                        return;
+                    Blip &made = g_flags[p];
+                    made.busy = false;
+                    if (!r.ok)
+                        return;
+                    made.handle = r.out[0].asInt(), made.colour = playerColour(p);
+                    run(kBlipColour, {i(made.handle), i(static_cast<int32_t>(made.colour << 8 | 0xFFu))});
+                    run(kBlipDisplay, {i(made.handle), i(2)});
+                    run(kBlipScale, {i(made.handle), i(4)});
+                });
+                return;
+            }
+            if (b.colour != playerColour(p))
+                b.colour = playerColour(p), run(kBlipColour, {i(b.handle), i(static_cast<int32_t>(b.colour << 8 | 0xFFu))});
+            wrf(trace + n::kTracePos, m.x), wrf(trace + n::kTracePos + 4, m.y);
+            showBlip(trace, true);
+        }
+
         // ---- no missions while connected ----
         // The game's own switch: while ONMISSION is set the main script starts none and takes its markers off the map.
         uint32_t onMissionVar()
@@ -1597,6 +1637,8 @@ namespace gtasa::net
             for (Ghost &g : g_ghosts)
                 g = {}; // they went with the world they stood in
             for (Blip &b : g_blips)
+                b = {};
+            for (Blip &b : g_flags)
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
@@ -1961,6 +2003,9 @@ namespace gtasa::net
                     update(p, s, me, own, now);
                     updateBlip(p, s && !(s->flags & PlayerState::Through) ? s : nullptr, me); // who has finished a race is not there for the others
                     busy = busy || g_ghosts[p].busy || g_blips[p].busy;
+                    if (std::exchange(marks::g_news[p], false) && !ui::mppage::multiplayerShown()) // [sa fork]
+                        trainer::showToast(ui::gametext::trf("{0} has set a marker on the map", {g_views[p].name.empty() ? std::to_string(p + 1) : g_views[p].name}));
+                    updateFlag(p);
                 }
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p) // [sa fork] now that every vehicle is where it belongs
                     if (const Ghost &g = g_ghosts[p]; seen[p] && others[p].how & PlayerState::Upon && g.body == Body::Foot && !g.busy && !g.dead)
@@ -2712,9 +2757,10 @@ namespace gtasa::net
         if (!g_on.load(std::memory_order_relaxed))
             return;
         lockMissions(false);
-        for (const Blip &b : g_blips)
-            if (const uint32_t t = traceOf(b))
-                showBlip(t, false);
+        for (const Blip *all : {g_blips, g_flags})
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (const uint32_t t = traceOf(all[p]))
+                    showBlip(t, false);
     }
 
     void shutdown()

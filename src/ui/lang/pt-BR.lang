@@ -2100,6 +2100,7 @@ No network	Sem rede
 In another network	Em outra rede
 In your VPN	Na sua VPN
 {0} has other map mods: houses and roads can differ	{0} tem outros mods de mapa: casas e ruas podem ser diferentes
+{0} has set a marker on the map	{0} colocou um marcador no mapa
 This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.	Este aparelho está em mais de uma rede. Seus amigos precisam do endereço da rede em que eles também estão, como o seu ponto de acesso.
 For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	Para amigos na mesma VPN, como o Tailscale. Eles digitam em “Entrar pelo endereço”: jogos em uma VPN não aparecem sozinhos.
 Not in the streets	Não está nas ruas

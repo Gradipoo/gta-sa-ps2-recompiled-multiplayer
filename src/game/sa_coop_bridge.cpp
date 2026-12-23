@@ -8,6 +8,7 @@
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
 #include "game/sa_net_carlook.h"
+#include "game/sa_net_marks.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
 #include "util/clock.h"
@@ -44,7 +45,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -220,6 +221,7 @@ namespace gtasa::net::coop
             case kCarLook: carlook::heard(from, body, g_seats[from].open); break;
             case kRiders: riders::heard(from, body); break;
             case kSwing: swing::heard(from, body, sa_clock::nowMsF()); break;
+            case kMark: marks::heard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
@@ -253,7 +255,7 @@ namespace gtasa::net::coop
         // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p);
+            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), marks::forget(p);
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -279,7 +281,7 @@ namespace gtasa::net::coop
         const uint32_t type = e.id - kEventBase;
         if (type == kCarLook) // one car each, and told again every few seconds; a tyre someone shot is told once
             return (e.value[0] & 0xFFu) == 1u && e.count > 2 && (e.value[2] & 0xFFu) == carlook::kTyre ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Stale;
-        if (type == kSwing)
+        if (type == kSwing || type == kMark)
             return sa_net::Standing::Kind::Stale;
         return type == kTalk || type == kEmotes || type == kWingman || (type == kStory && e.from != 0) ? sa_net::Standing::Kind::Chat : sa_net::Standing::Kind::Latest;
     }
@@ -336,7 +338,7 @@ namespace gtasa::net::coop
                 g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_damage[p] = {}, g_matching[p] = {};
+                g_damage[p] = {}, g_matching[p] = {}, marks::forget(p);
             carlook::forget(-1), riders::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
@@ -454,6 +456,7 @@ namespace gtasa::net::coop
                 put(kRiders, b, toAll, send);
         }
         put(kSwing, swing::tell(), toAll, send);
+        put(kMark, marks::tell(sa_clock::nowMsF()), toAll, send);
         { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             puppet::LocalState ls;
