@@ -91,6 +91,7 @@ namespace sa_net
     {
         m_id = -1;
         m_token = 0, m_seq = 0, m_present = 0;
+        std::memset(m_ways, 0, sizeof m_ways);
         m_line = {};
         m_clock = {};
         m_rules = 0;
@@ -342,8 +343,46 @@ namespace sa_net
     }
     double Session::answerMs(int player) const
     {
-        const double own = m_links[m_phase == Phase::Joined ? 0 : std::clamp(player, 0, kMaxPlayers - 1)].wayMs;
-        return (own < 0 ? 80.0 : std::min(own, 400.0)) * (m_phase == Phase::Joined && player != 0 ? 2.0 : 1.0); // another guest's go through the host
+        const int to = std::clamp(player, 0, kMaxPlayers - 1);
+        const auto leg = [](double ms) { return ms < 0 ? 80.0 : std::min(ms, 400.0); };
+        if (m_phase != Phase::Joined)
+            return leg(m_links[to].wayMs);
+        return leg(m_links[0].wayMs) + (to ? leg(m_ways[to] ? m_ways[to] * kWayStep : -1.0) : 0.0); // another guest's go through the host
+    }
+    void Session::answerPing(int partner, const Message &m, double now)
+    {
+        Line &l = m_phase == Phase::Hosting ? m_guests[partner].line : m_line;
+        const uint64_t top = l.seen.top(), all = top - l.topThen;
+        if (all >= 30) // fewer say nothing. Some are still on their way and make up for it the next time: so it may be below 0 for once
+        {
+            const double lost = 1.0 - static_cast<double>(l.came - l.cameThen) / static_cast<double>(all);
+            l.lost += (lost - l.lost) * 0.25, l.cameThen = l.came, l.topThen = top;
+        }
+        Message a;
+        a.type = Type::Pong;
+        a.time = m.time, a.lost = static_cast<uint8_t>(std::lround(std::clamp(l.lost, 0.0, 1.0) * 100.0));
+        sendTo(partner, a, now);
+    }
+    void Session::takePong(Link &l, const Message &m, double now)
+    {
+        const double took = static_cast<double>(static_cast<uint32_t>(std::fmod(now, 4294967296.0)) - m.time);
+        if (took > kTimeoutMs) // none of ours
+            return;
+        if (m_phase == Phase::Joined)
+            m_pingMs = took;
+        l.lost = m.lost / 100.0;
+        tookSoLong(l, took);
+    }
+    void Session::tookSoLong(Link &l, double ms)
+    {
+        if (l.wayMs < 0)
+        {
+            l.wayMs = std::min(ms, 1000.0), l.wayOff = l.wayMs / 4;
+            return;
+        }
+        ms = std::min(ms, l.wayMs + 150.0); // a game that stood still for a moment is no slow line
+        l.wayOff += (std::fabs(ms - l.wayMs) - l.wayOff) * 0.25;
+        l.wayMs += (ms - l.wayMs) * 0.25;
     }
     bool Session::takeEvent(ModEvent &out)
     {
@@ -360,9 +399,10 @@ namespace sa_net
             const uint32_t done = m.seq - l.first;
             if (done == 0 || done > std::min(l.out.size(), kEventWindow))
                 return;
-            if (const Waiting &w = l.out[done - 1]; w.tries == 1) // sent twice: which one is answered is not known
-                l.wayMs = l.wayMs < 0 ? m_now - w.left : l.wayMs + (m_now - w.left - l.wayMs) * 0.25;
-            l.out.erase(l.out.begin(), l.out.begin() + static_cast<std::ptrdiff_t>(done));
+            const auto end = l.out.begin() + static_cast<std::ptrdiff_t>(done);
+            if (std::all_of(l.out.begin(), end, [](const Waiting &w) { return w.tries == 1; })) // sent twice: which one is answered is not known, and the later ones waited for it
+                tookSoLong(l, m_now - l.out[done - 1].left);
+            l.out.erase(l.out.begin(), end);
             l.first = m.seq;
             return;
         }
@@ -877,12 +917,11 @@ namespace sa_net
         else if (m.type == Type::Ping)
         {
             g.heard = now;
-            Message a;
-            a.type = Type::Pong;
-            a.time = m.time;
             std::memcpy(m_names[seat], m.names[seat], kNameBytes);
-            sendTo(seat, a, now);
+            answerPing(seat, m, now);
         }
+        else if (m.type == Type::Pong)
+            takePong(m_links[seat], m, now);
         else if (m.type == Type::Leave)
             dropGuest(seat, Reason::Bye, now);
     }
@@ -940,6 +979,8 @@ namespace sa_net
             m_present = m.players;
             std::memcpy(m_names, m.names, sizeof m_names);
             m_clock = m.clock, m_rules = m.rules;
+            std::memcpy(m_ways, m.way, sizeof m_ways);
+            answerPing(0, m, now);
         }
         else if (m.type == Type::Crowd)
         {
@@ -949,7 +990,7 @@ namespace sa_net
         else if (m.type == Type::Event || m.type == Type::EventAck)
             eventMessage(m_links[0], m, 0);
         else if (m.type == Type::Pong)
-            m_pingMs = std::fmod(now, 4294967296.0) - m.time;
+            takePong(m_links[0], m, now);
         else if (m.type == Type::Leave)
             m.reason == Reason::Timeout ? lineLost(now) : end(reasonLine(m.reason)); // Timeout: the host heard nothing of us
     }
@@ -1005,6 +1046,7 @@ namespace sa_net
                     ++m_count.strange;
                     continue;
                 }
+                ++l->came;
                 data = plain.data(), bytes = plain.size();
             }
             const Decoded d = decodeMessage(data, bytes, m);
@@ -1099,7 +1141,12 @@ namespace sa_net
             m.time = clock;
             m.players = m_phase == Phase::Hosting ? players() : 0;
             if (m_phase == Phase::Hosting)
+            {
                 std::memcpy(m.names, m_names, sizeof m_names), m.clock = m_clock, m.rules = m_rules;
+                for (int i = 1; i < kMaxPlayers; ++i)
+                    if (m_guests[i].here && m_links[i].wayMs >= 0)
+                        m.way[i] = static_cast<uint8_t>(std::clamp<long>(std::lround(m_links[i].wayMs / kWayStep), 1, 255));
+            }
             std::memcpy(m.names[m_id], m_own, kNameBytes);
             toAll(m);
         }

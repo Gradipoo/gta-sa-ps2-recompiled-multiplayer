@@ -12,8 +12,9 @@
 //   3 Welcome     host    u32 nonce, u32 token, u8 playerId, u8 maxPlayers, u16 0, u64 hostNonce, proof[16]
 //   4 Refuse      host    u32 nonce, u8 reason, 3 x u8 0
 //   5 Ping        both    u32 time (ms, the sender's clock), u8 players (host: bit n = player n is here), 3 x u8 0, 8 x name[16]
-//                         (the host sends everybody's, a guest only its own, in its own place), Clock (the host's), u8 rules (the host's, Rules), 2 x u8 0
-//   6 Pong        both    u32 time (copied from the Ping), 4 x u8 0
+//                         (the host sends everybody's, a guest only its own, in its own place), Clock (the host's), u8 rules (the host's, Rules), 2 x u8 0,
+//                         [sa fork] 8 x u8 way (the host's: how long there and back to each player, in kWayStep ms; 0: not known)
+//   6 Pong        both    u32 time (copied from the Ping), [sa fork] u8 how many of a hundred datagrams from there got lost lately, 3 x u8 0
 //   7 State       both    PlayerState, see encodeState(); the host passes every guest's on to the other guests
 //   8 Leave       both    u8 reason, 3 x u8 0
 //   9 Look        anyone  u32 nonce, zeros up to kHelloBytes: "is there a game?", sent to the whole home network while the page is open
@@ -62,6 +63,7 @@ namespace sa_net
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
     constexpr size_t kNameBytes = 16;
+    constexpr double kWayStep = 4.0; // [sa fork] Ping's `way`
     constexpr int kMaxEventValues = 16;
     constexpr uint32_t kEventVote = 255; // a vote to kick (net/vote.h): the session's own, the game never sees it
     constexpr uint32_t kAnyOrderBelow = 256; // events with a lower number are the game's own: they do not wait for a lost one before them
@@ -222,6 +224,8 @@ namespace sa_net
         bool code = false;                   // Here
         Clock clock;                         // Ping
         uint8_t rules = 0;                   // Ping: Rules
+        uint8_t way[kMaxPlayers] = {};       // Ping: see above
+        uint8_t lost = 0;                    // Pong: 0..100
         CrowdPart crowd;                     // Crowd
         PlayerState state;                   // State
     };
@@ -241,7 +245,7 @@ namespace sa_net
         case Type::Challenge: return kHeaderBytes + 36;
         case Type::Welcome: return kHeaderBytes + 36;
         case Type::Refuse: return kHeaderBytes + 8;
-        case Type::Ping: return kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8;
+        case Type::Ping: return kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + kMaxPlayers;
         case Type::Pong: return kHeaderBytes + 8;
         case Type::State: return kStateBytes;
         case Type::Leave: return kHeaderBytes + 4;
@@ -255,7 +259,7 @@ namespace sa_net
     }
 
     static_assert(kMaxPlayers <= 8, "Ping's players, Session::players(): a bit for each player in one byte");
-    static_assert(kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + 24 <= kMaxBytes && kHeaderBytes + 8 + kCrowdMax * kCrowdOneBytes + 24 <= kMaxBytes,
+    static_assert(kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + kMaxPlayers + 24 <= kMaxBytes && kHeaderBytes + 8 + kCrowdMax * kCrowdOneBytes + 24 <= kMaxBytes,
                   "a Ping and a full Crowd, sealed, fit into one datagram");
 
     inline bool nameLetter(char c)
@@ -530,10 +534,11 @@ namespace sa_net
             o.push_back(m.players), o.push_back(0), o.push_back(0), o.push_back(0);
             for (const char(&n)[kNameBytes] : m.names)
                 o.insert(o.end(), n, n + kNameBytes);
-            for (uint8_t v : {m.clock.set, m.clock.hour, m.clock.minute, m.clock.weather, m.clock.nextWeather, m.rules})
+            for (uint8_t v : {m.clock.set, m.clock.hour, m.clock.minute, m.clock.weather, m.clock.nextWeather, m.rules, uint8_t{0}, uint8_t{0}})
                 o.push_back(v);
+            o.insert(o.end(), m.way, m.way + kMaxPlayers);
             break;
-        case Type::Pong: sa_util::putLe32(o, m.time); break;
+        case Type::Pong: sa_util::putLe32(o, m.time), o.push_back(m.lost); break;
         case Type::State: detail::encodeState(o, m.state); break;
         case Type::Leave: o.push_back(static_cast<uint8_t>(m.reason)); break;
         case Type::Look: sa_util::putLe32(o, m.nonce); break;
@@ -598,11 +603,16 @@ namespace sa_net
                 const uint8_t *c = b + 8 + kMaxPlayers * kNameBytes;
                 out.clock = {c[0], c[1], c[2], c[3], c[4]};
                 out.rules = c[5];
+                std::memcpy(out.way, c + 8, kMaxPlayers);
                 if (c[5] & ~AllRules || c[0] > 1 || c[1] > 23 || c[2] > 59 || c[3] > kLastWeather || c[4] > kLastWeather)
                     return Decoded::Bad;
             }
             break;
-        case Type::Pong: out.time = sa_util::le32(b); break;
+        case Type::Pong:
+            out.time = sa_util::le32(b), out.lost = b[4];
+            if (out.lost > 100)
+                return Decoded::Bad;
+            break;
         case Type::State:
             detail::decodeState(b, out.state);
             return validState(out.state) ? Decoded::Ok : Decoded::Bad;

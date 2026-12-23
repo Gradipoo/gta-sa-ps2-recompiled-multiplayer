@@ -153,6 +153,9 @@ namespace sa_net
             Key out{}, in{};
             uint64_t sent = 0;
             Replay seen;
+            // [sa fork] what of the other side's does not arrive, said in every Pong: datagrams that came and the highest number, at the last count
+            uint64_t came = 0, cameThen = 0, topThen = 0;
+            double lost = 0; // 0..1
         };
         struct Guest // host: one seat
         {
@@ -178,6 +181,8 @@ namespace sa_net
             uint32_t first = 1, expect = 1;
             bool ack = false;
             double wayMs = -1; // there and back, with the time both games need for a frame
+            double wayOff = 0;  // [sa fork] how far one time there and back is from the next, about
+            double lost = 0;    // [sa fork] what the other side says that got lost on the way there, 0..1
         };
         struct Remote
         {
@@ -212,6 +217,10 @@ namespace sa_net
                 serveLink(partner, m_now);
         }
         void deliver(const ModEvent &e, int seat);
+        // [sa fork] how good a line is: every Ping is answered, and both sides learn from the answer
+        void answerPing(int partner, const Message &m, double now);
+        void takePong(Link &l, const Message &m, double now);
+        static void tookSoLong(Link &l, double ms);
         void eventMessage(Link &l, const Message &m, int seat); // seat: the guest it came from, 0: the host
         void strangerAsks(const Address &from, const Message &m, double now);
         void sendOut(int player, Reason why);
@@ -284,6 +293,7 @@ namespace sa_net
         Clock m_clock;
         uint8_t m_rules = 0;
         std::deque<CrowdPart> m_crowd;
+        uint8_t m_ways[kMaxPlayers] = {}; // [sa fork] a guest: the host's way to each player (Message::way)
         uint8_t m_present = 0; // guest: the host's last word on who is here
         bool m_renew = false; // the host slept: its socket is made again
         double m_heard = 0, m_nextHello = 0, m_nextState = 0, m_nextPing = 0, m_pingMs = -1, m_now = 0;

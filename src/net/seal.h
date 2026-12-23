@@ -241,6 +241,8 @@ namespace sa_net
             return true;
         }
 
+        uint64_t top() const { return m_top; } // [sa fork]
+
     private:
         uint64_t m_top = 0, m_seen = 0;
     };
