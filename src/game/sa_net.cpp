@@ -764,8 +764,10 @@ namespace gtasa::net
             float at[3];
             entityPosition(me, at);
             const float apart = std::fabs(s.pos[2] - at[2]) < 1.5f ? std::hypot(s.pos[0] - at[0], s.pos[1] - at[1]) : kBodiesApart;
-            if (const bool thin = g.through || apart < (g.thin ? kBodiesApart : kBodiesMeet); thin != g.thin)
+            if (const bool thin = g.through || coopstory::scene::arriving() || apart < (g.thin ? kBodiesApart : kBodiesMeet); thin != g.thin)
                 g.thin = thin, run(kCharCollision, {i(g.ped), i(!thin)});
+            if (const uint32_t ped = g.thin ? pedOf(g.ped) : 0) // [sa fork] now: one frame inside each other throws somebody through a wall
+                sa_guest::wr8(ped + n::kEntFlags, static_cast<uint8_t>(sa_guest::rd8(ped + n::kEntFlags) & ~n::kEntCollides));
         }
 
         // where a person aims, a little way off

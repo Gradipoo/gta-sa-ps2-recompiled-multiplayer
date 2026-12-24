@@ -31,6 +31,7 @@ namespace gtasa::coopstory::scene
     // at: the host, in `area`; true: this player has to be put beside the host outside
     enum class Host : uint8_t { Gone, Silent, Idle, Cutscene, Mission }; // Gone: this game is on its own; Idle: on no mission; Cutscene: one plays here, which holds the controls itself
     bool frame(Host host, const float at[3], uint8_t area);
+    bool arriving(); // this player is being put where the host stands
     bool leaving(); // on the way into a room, or just turned back: this player belongs outside, whatever the game shows yet
     bool camera(float src[3], float front[3], float up[3], float &fov); // false: the game's own
     void worldGone();

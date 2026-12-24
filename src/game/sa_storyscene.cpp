@@ -49,8 +49,9 @@ namespace gtasa::coopstory::scene
         enum class Way { Out, Loading, In } g_way = Way::Out;
         uint8_t g_room = 0;
         float g_back[3] = {}, g_goal[3] = {};
-        double g_wayAt = 0, g_outAt = -1e9, g_silentFrom = 0, g_roomSince = 0, g_nextLook = 0, g_notBefore = 0;
+        double g_hostOut = 0, g_wayAt = 0, g_outAt = -1e9, g_silentFrom = 0, g_roomSince = 0, g_nextLook = 0, g_notBefore = 0;
         std::atomic<int> g_ground{0};
+        std::atomic<double> g_arrives{-1e9}; // until when
         int g_rooms = 0, g_refused = 0;
 
         int32_t me() { return scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, rd32(a::kPlayersPed)); }
@@ -94,14 +95,21 @@ namespace gtasa::coopstory::scene
         void backOut(double now, const char *why)
         {
             std::fprintf(stderr, "[coopstory] out of room %u again: %s\n", g_room, why);
-            g_way = Way::Out, g_outAt = now, g_notBefore = now + 60000.0, ++g_refused;
+            g_way = Way::Out, g_arrives = -1e9, g_outAt = now, g_notBefore = now + 60000.0, ++g_refused;
             place(g_back, 0, false);
         }
         // In the room, whose door may be shut for this player: out again with the host, also when the mission is over by then.
-        bool inside(const float mine[3], uint8_t area, uint8_t here, double now)
+        bool inside(const float mine[3], const float at[3], uint8_t area, uint8_t here, double now)
         {
+            if (area != 0 || here != g_room)
+                g_hostOut = 0;
+            else if (g_hostOut == 0)
+                g_hostOut = now;
+            // the host is told outside before its new place is: not yet to where it stood in here
+            if (g_hostOut != 0 && now - g_hostOut < 5000.0 && metresApart(at, g_goal) < 100.0f)
+                return false;
             if (area == 0 && here == g_room)
-                return g_way = Way::Out, g_roomSince = 0, true;
+                return g_way = Way::Out, g_roomSince = g_hostOut = 0, true;
             if (here != g_room)
                 g_way = Way::Out; // out by its own feet
             else if (mine[2] < g_goal[2] - 25.0f && area == g_room)
@@ -109,7 +117,7 @@ namespace gtasa::coopstory::scene
             return false;
         }
         // Nobody to follow now. In a room without the host for good: back to where this player stood.
-        bool alone(Host host, uint8_t area, double now)
+        bool alone(Host host, const float at[3], uint8_t area, double now)
         {
             constexpr double kSilentMost = 15000.0;
             if (host != Host::Silent)
@@ -126,12 +134,12 @@ namespace gtasa::coopstory::scene
             {
                 float mine[3];
                 entityPosition(ped, mine);
-                return inside(mine, area, here, now);
+                return inside(mine, at, area, here, now);
             }
             if (here != g_room)
                 g_way = Way::Out;
             else if (host == Host::Gone || now - g_silentFrom > kSilentMost)
-                backOut(now, "the host is gone");
+                backOut(now, "the host is gone"), g_notBefore = now + 3000.0; // to them again as soon as they are back
             return false;
         }
         // The mission's script took the host into a room whose door may be shut for the others. Held in the air there until the floor is
@@ -150,7 +158,7 @@ namespace gtasa::coopstory::scene
                     return backOut(now, "the host left it"), g_notBefore = now + 3000.0, false;
                 if (g_ground >= 3)
                 {
-                    g_way = Way::In, ++g_rooms;
+                    g_way = Way::In, ++g_rooms, g_arrives = now + 1000.0;
                     run(kFreeze, {i(me()), i(0)});
                     std::fprintf(stderr, "[coopstory] beside the host in room %u\n", g_room);
                 }
@@ -168,7 +176,7 @@ namespace gtasa::coopstory::scene
                 return false;
             }
             if (g_way == Way::In)
-                return inside(mine, area, here, now);
+                return inside(mine, at, area, here, now);
             if (area == 0 || area == here || g_is.area != area || now < g_notBefore || vehicleOf(ped) || here != 0 || !(rdf(ped + n::kPedHealth) > 0.0f))
                 return g_roomSince = 0, false;
             if (g_roomSince == 0)
@@ -178,6 +186,7 @@ namespace gtasa::coopstory::scene
             g_roomSince = 0, g_way = Way::Loading, g_room = area, g_wayAt = now, g_ground = 0, g_nextLook = now + 500.0;
             std::copy(mine, mine + 3, g_back), std::copy(at, at + 3, g_goal);
             std::fprintf(stderr, "[coopstory] the mission took the host into room %u: following\n", area);
+            g_arrives = now + 9000.0;
             place(g_goal, area, true);
             return false;
         }
@@ -254,6 +263,7 @@ namespace gtasa::coopstory::scene
         g_from = !g_showing || metresApart(next.pos, g_to.pos) > 4.0f || across(next.front, g_to.front) < 0.8f ? next : g_to;
         g_to = next, g_toAt = g_heardAt;
     }
+    bool arriving() { return g_arrives.load() > sa_clock::nowMsF(); }
     bool leaving() { return g_way == Way::Loading || sa_clock::nowMsF() - g_outAt < 2000.0; }
     bool frame(Host host, const float at[3], uint8_t area)
     {
@@ -266,7 +276,7 @@ namespace gtasa::coopstory::scene
             stop(), lightAgain();
             if (!follows)
                 g_first = true;
-            return alone(follows ? Host::Silent : host, area, now);
+            return alone(follows ? Host::Silent : host, at, area, now);
         }
         g_silentFrom = 0;
         if (g_first)
@@ -311,7 +321,7 @@ namespace gtasa::coopstory::scene
     }
     void worldGone()
     {
-        g_showing = false, g_held = g_darkHere = g_barsHere = false, g_have = false, g_first = true, g_way = Way::Out, g_outAt = -1e9, g_silentFrom = 0;
+        g_showing = false, g_held = g_darkHere = g_barsHere = false, g_have = false, g_first = true, g_way = Way::Out, g_outAt = -1e9, g_arrives = -1e9, g_silentFrom = g_hostOut = 0;
     }
     std::string report()
     {
