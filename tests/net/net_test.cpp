@@ -1449,6 +1449,7 @@ static void thrownThings()
               !unpackThing(Say::Stuck, word(stuck, 0, 1u << 8 | 4), u) && !unpackThing(Say::Stuck, word(stuck, 1, static_cast<uint32_t>(kMaxPlayers) << 16 | 1), u) && !unpackThing(Say::Stuck, with(stuck, 2, 30), u),
           "no other weapon, kind, player, and nothing that sticks far from its car");
     check(!unpackThing(Say::Thrown, boom, u) && !unpackThing(Say::Boom, thrown, u) && !unpackThing(Say::Gone, boom, u) && !unpackThing(Say::Stuck, thrown, u), "one kind of message is never read as another");
+    check(unpackThing(Say::Boom, word(boom, 0, kShell), u) && u.what == kShell && !unpackThing(Say::Boom, word(boom, 0, kShell + 1), u) && unpackThing(Say::Thrown, word(thrown, 0, 1u << 8 | kFlare), u), "[sa fork] a tank's shell and an aircraft's flares");
     const float push[12] = {0.2f, -0.9f, 0, 12, -3, 0.5f, 40, 1, 0, 0.01f, 0, 2};
     bool fair = fairPush(push, 12);
     for (const float bad : {nan, inf, 3e38f, -3e38f, 1001.0f})
