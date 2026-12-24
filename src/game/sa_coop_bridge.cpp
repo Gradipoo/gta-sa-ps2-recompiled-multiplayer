@@ -288,10 +288,10 @@ namespace gtasa::net::coop
                 p = Partial{};
             }
         }
-        // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
+        // nothing is heard of this player any more: without their dents or horn until they tell of them again. Their clothes stay until they leave (frame)
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
+            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -358,8 +358,8 @@ namespace gtasa::net::coop
             if (g_seats[p].here && !seats[p].here)
                 forgetPlayer(p);
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-            if (g_seats[p].member && !seats[p].member) // the marker stays until they leave
-                marks::forget(p);
+            if (g_seats[p].member && !seats[p].member) // the marker and the clothes stay until they leave: whoever sits there next starts clean
+                marks::forget(p), g_looks[p] = {};
         std::copy(std::begin(seats), std::end(seats), g_seats);
         if (!in)
         {
