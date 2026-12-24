@@ -43,6 +43,7 @@ namespace gtasa::net::crowd
         const double *stateAge;            // [sa fork] per player: how long ago their last State came, below 0: none
         bool enterPressed;                 // the "enter a car" button went down
         double now;
+        const std::string *names;          // [sa fork] per player, "": not known (yet)
     };
     // One frame: takes what arrived, shows it; `send`: this game's cars and people when it is time for them. Returns the events to send.
     std::vector<sa_net::ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<sa_net::ModEvent> &events,

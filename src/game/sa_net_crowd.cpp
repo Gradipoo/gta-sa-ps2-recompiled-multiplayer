@@ -216,10 +216,13 @@ namespace gtasa::net::crowd
         struct Inherited
         {
             int32_t ped, car;
-            double until;
+            uint16_t model; // as it was told: another one under that number is another car or person
+            std::string who; // whose: they may be away for a while, and somebody else may get their number
             Riders rider{};
+            bool driven = false; // by a player while its owner was away: to be said when they are back
         };
         std::unordered_map<uint32_t, Inherited> g_inherited;
+        std::string g_whose[sa_net::kMaxPlayers]; // who has that number, or had it last
         struct Behind
         {
             int32_t car = 0;
@@ -605,7 +608,7 @@ namespace gtasa::net::crowd
             }
             g_told = send.size();
             for (auto it = g_mine.begin(); it != g_mine.end();) // the far ones keep their number for a while
-                it = g_round - it->second.round > 300 ? g_mine.erase(it) : std::next(it);
+                it = g_round - it->second.round > 300 && !(it->first & kCarBit && carOf(static_cast<int32_t>(it->first & ~kCarBit))) ? g_mine.erase(it) : std::next(it); // [sa fork] a car as long as it is there: another player may look after it under that number
             std::erase_if(g_ridersSaid, [&](const auto &r) { return at.now - r.second.at > 2 * kRidersAgainMs; });
         }
 
@@ -832,7 +835,10 @@ namespace gtasa::net::crowd
                 for (auto w = g_inherited.begin(); w != g_inherited.end(); ++w) // it was another's before: they have to know as well
                     if (w->second.car == handle)
                     {
-                        sayTaken(w->first, at.now), g_inherited.erase(w);
+                        if (at.seen[w->first >> 16] && at.names[w->first >> 16] == w->second.who)
+                            sayTaken(w->first, at.now), g_inherited.erase(w);
+                        else
+                            w->second.driven = true; // [sa fork]
                         break;
                     }
             }
@@ -1546,16 +1552,25 @@ namespace gtasa::net::crowd
             if (car)
                 run(kCarDone, {i(c.car)});
             g_foreignPeds.erase(c.ped), g_foreignCars.erase(c.car);
-            g_inherited[key] = {ped ? c.ped : 0, car ? c.car : 0, at.now + 600000.0, c.rider};
+            g_inherited[key] = {ped ? c.ped : 0, car ? c.car : 0, c.is.model, g_whose[from], c.rider};
             g_gone[key] = at.now + 1500.0;
             return true;
         }
         // the owner is back and tells of the real one. False: the command list is full, ask again
-        bool giveBack(uint32_t key)
+        bool giveBack(uint32_t key, uint16_t model, const Around &at)
         {
             const auto it = g_inherited.find(key);
             if (it == g_inherited.end())
                 return true;
+            const std::string &who = at.names[key >> 16];
+            if (who.empty() && !it->second.who.empty())
+                return false; // the name comes with the next Ping
+            if (who != it->second.who)
+                return true; // somebody else's
+            if (model != it->second.model)
+                return g_inherited.erase(it), true; // they have begun anew, and so have their numbers
+            if (it->second.driven)
+                return sayTaken(key, at.now), g_inherited.erase(it), false;
             if (pedOf(it->second.ped) && !tryRun(kDeleteChar, {i(it->second.ped)}))
                 return false;
             it->second.ped = 0;
@@ -1574,11 +1589,30 @@ namespace gtasa::net::crowd
         void keepDriven(const Around &at)
         {
             const uint32_t mine = vehicleOf(rd32(a::kPlayersPed));
-            std::erase_if(g_inherited, [&](const auto &w) {
+            std::vector<decltype(g_inherited)::node_type> moved;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (!at.names[p].empty())
+                    g_whose[p] = at.names[p];
+            for (auto w = g_inherited.begin(); w != g_inherited.end();) // back after a lost line, with another number than before
+            {
+                const auto next = std::next(w);
+                if (const std::string &who = w->second.who; !who.empty() && at.names[w->first >> 16] != who)
+                    if (const auto p = std::find(at.names, at.names + sa_net::kMaxPlayers, who) - at.names; p < sa_net::kMaxPlayers)
+                        moved.push_back(g_inherited.extract(w)), moved.back().key() = static_cast<uint32_t>(p) << 16 | (moved.back().key() & 0xFFFFu);
+                w = next;
+            }
+            for (auto &w : moved)
+                g_inherited.insert_or_assign(w.key(), std::move(w.mapped()));
+            // [sa fork] kept as long as it is there, also while its owner is away: they may come back, and then have the real one
+            std::erase_if(g_inherited, [&](auto &w) {
                 const uint32_t car = carOf(w.second.car);
                 if (car && (car == mine || std::find(g_drove.begin(), g_drove.end(), w.second.car) != g_drove.end()))
-                    return sayTaken(w.first, at.now), true;
-                return at.now > w.second.until || !at.seen[w.first >> 16]; // who left has no real ones any more
+                {
+                    if (!w.second.driven && at.seen[w.first >> 16] && at.names[w.first >> 16] == w.second.who)
+                        return sayTaken(w.first, at.now), true;
+                    w.second.driven = true;
+                }
+                return !w.second.driven && !car && !pedOf(w.second.ped);
             });
         }
         void releaseAdopted(double now)
@@ -1644,7 +1678,7 @@ namespace gtasa::net::crowd
                 if (g_empty || g_gone.count(key) || !at.connected || part.from == at.own || !(e.flags & CrowdOne::Car ? plainVehicle(e.model) : showable(e.model, part.from)) ||
                     (e.driver && !showable(e.driver, part.from)))
                     continue;
-                if (!g_inherited.empty() && !giveBack(key))
+                if (!g_inherited.empty() && !giveBack(key, e.model, at))
                     continue;
                 if (!g_copies.count(key) && ++known[part.from % sa_net::kMaxPlayers] > kKnownMost)
                     continue;
