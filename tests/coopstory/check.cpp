@@ -192,6 +192,9 @@ int main()
         c.flags = kOnMission | kInCutscene, ++c.cutSeq;
         check(loads == 5 && sceneOf(c) == loads, "a cutscene has one number from its loading on");
     }
+    check(!leftBehind(60.0f, 0.0f, false) && !leftBehind(60.0f, 5.0f, false), "who walks away from a host who stands there is left alone");
+    check(leftBehind(30.0f, 30.0f, false) && !leftBehind(15.0f, 30.0f, false), "the host went on: whoever is behind is brought along");
+    check(leftBehind(300.0f, 0.0f, true) && !leftBehind(10.0f, 0.0f, true), "from the hospital: back to the host");
     // [sa fork] a label in a script variable
     {
         const auto word = [](bool global, uint32_t at) { return global && at == 0x40 ? 2u : !global && at == 5 ? 1u : 99u; };

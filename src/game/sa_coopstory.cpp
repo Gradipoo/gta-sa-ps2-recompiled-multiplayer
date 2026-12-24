@@ -37,7 +37,6 @@ namespace gtasa::coopstory
                            kOpPrint = 0x00BB; // [sa fork] PRINT: as PRINT_NOW, but behind the texts that wait
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
-        constexpr float kNearM = 20.0f; // [sa fork] together
         constexpr float kDrivesOnM = 150.0f; // [sa fork] who drives this near keeps the car after a scene
         constexpr float kHostJumpM = 30.0f; // the host's CJ, between two frames of the host's own game: nothing that drives or flies does that
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
@@ -179,6 +178,7 @@ namespace gtasa::coopstory
             int32_t carBefore = 0;  // [sa fork] and the vehicle this player drove (script handle): the game takes a driver out as a cutscene loads
             Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
             int regroups = 0;
+            float hostAt[2] = {}; // [sa fork] where the host was then, or when this player was last brought to them
             bool fell = false; // they follow the hospital or the police station here, not a cutscene
             Clock::time_point cutAt{};
             int poll = 0;
@@ -620,6 +620,7 @@ namespace gtasa::coopstory
                 if ((H.flags & kOnMission) && !scene && !A.frozenCut && H.area == 0)
                 {
                     std::fprintf(stderr, "[coopstory] the mission moved the host: beside the host\n");
+                    A.hostAt[0] = H.x, A.hostAt[1] = H.y; // [sa fork]
                     besideHostLocked();
                 }
             }
@@ -627,13 +628,15 @@ namespace gtasa::coopstory
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
             // after about 17-20 s)
             static const int kRegroupS[] = {8, 21, 27};
+            if (A.fell && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) < kNearM) // [sa fork] back from the hospital: from now on as after a cutscene
+                A.fell = false, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
             if ((H.flags & kOnMission) && !scene && A.regroups < 3 && A.cutEndedAt != Clock::time_point{} &&
                 Clock::now() - A.cutEndedAt > std::chrono::seconds(kRegroupS[A.regroups]))
             {
                 ++A.regroups;
                 const float dx = H.x - g_pos[0], dy = H.y - g_pos[1];
                 // [sa] not while either is inside somewhere: a player who walked into a shop stays there
-                if (dx * dx + dy * dy > kNearM * kNearM && H.area == 0 && myArea() == 0)
+                if (leftBehind(std::hypot(dx, dy), std::hypot(H.x - A.hostAt[0], H.y - A.hostAt[1]), A.fell) && H.area == 0 && myArea() == 0)
                 {
                     // [sa fork] who drives after the host, or was left behind by a host who drives or flies on, is not pulled along; only who comes from
                     // the hospital is, to the path near the host
@@ -642,6 +645,7 @@ namespace gtasa::coopstory
                     else
                     {
                         std::fprintf(stderr, "[coopstory] %.0f m behind the host (its cutscene, or the hospital here): beside the host\n", std::sqrt(dx * dx + dy * dy));
+                        A.hostAt[0] = H.x, A.hostAt[1] = H.y;
                         besideHostLocked();
                     }
                 }
@@ -656,7 +660,7 @@ namespace gtasa::coopstory
                 std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, %s\n", drives ? "at the wheel again" : "beside the host");
                 if (!drives)
                     besideHostLocked(true);
-                A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false;
+                A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
             }
             if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)
             {

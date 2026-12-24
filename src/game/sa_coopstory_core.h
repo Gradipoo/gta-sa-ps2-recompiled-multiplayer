@@ -172,6 +172,11 @@ namespace gtasa::coopstory
         y = hy + 2.0f * d[1];
     }
 
+    // [sa fork] One of the looks after a cutscene (or the hospital: `fell`): is this player, `apart` metres from the host, brought to them? Only when the
+    // host has gone on since then (`hostWent` metres); who walked away from a host who stands there is not.
+    constexpr float kNearM = 20.0f; // together
+    inline bool leftBehind(float apart, float hostWent, bool fell) { return apart > kNearM && (fell || hostWent > kNearM); }
+
     // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
     // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
     inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len)
