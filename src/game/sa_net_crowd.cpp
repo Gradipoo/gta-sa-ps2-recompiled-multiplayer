@@ -1540,11 +1540,14 @@ namespace gtasa::net::crowd
         {
             const int from = static_cast<int>(key >> 16);
             const uint32_t ped = pedOf(c.ped), car = carOf(c.car);
-            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead || c.is.flags & CrowdOne::Mission || (!car && c.is.flags & CrowdOne::OfScript) || g_held.count(key) || !(ped || car) ||
-                metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !(rdf(ped + n::kPedHealth) > 0.0f)))
+            const bool dead = c.is.flags & CrowdOne::Dead, alive = ped && rdf(ped + n::kPedHealth) > 0.0f; // a wreck or a body as well, once it is one here too
+            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead != dead || (dead && at.now - c.deadAt < 500.0) || c.is.flags & CrowdOne::Mission || (!car && c.is.flags & CrowdOne::OfScript) || g_held.count(key) || !(ped || car) ||
+                metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !alive && !(c.is.flags & (CrowdOne::Dead | CrowdOne::DriverDead))))
                 return false;
             douse(c);
-            if (ped)
+            if (ped && (!alive || dead))
+                run(kPedDone, {i(c.ped)});
+            else if (ped)
                 run(kClearTasks, {i(c.ped)}), car ? run(kDriveOn, {i(c.ped), i(c.car), f(13.0f), i(0)}) : run(kWalkOn, {i(c.ped)}), run(kPedDone, {i(c.ped)});
             for (const int32_t r : c.rider)
                 if (pedOf(r))
