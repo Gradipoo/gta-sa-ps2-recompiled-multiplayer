@@ -1112,6 +1112,8 @@ namespace gtasa::net
         std::string getIn(int seat);
         bool ownIt(int driver, int32_t car, double now)
         {
+            if (g_session->phase() == sa_net::Phase::Off) // this player has left the game, not the driver: the car is still theirs over there
+                return getOut(), false;
             bool mine = true;
             for (int q = 0; q < g_session->id(); ++q)
                 mine = mine && !(q != driver && g_toldGood[q] && g_told[q].flags & PlayerState::InVehicle && g_told[q].seat && g_told[q].ride == driver);
