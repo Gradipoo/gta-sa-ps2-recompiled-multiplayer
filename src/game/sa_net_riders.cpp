@@ -54,7 +54,7 @@ namespace gtasa::net::riders
                     const int32_t h = who && who != me ? scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who) : 0;
                     if (!h || std::find(std::begin(players), std::end(players), h) != std::end(players) || !(rdf(who + n::kPedHealth) > 0.0f))
                         continue;
-                    if (const int model = static_cast<int>(sa_guest::rd16(who + a::kEntModelIndex)); crowd::tellablePerson(model))
+                    if (const int model = crowd::shownModel(who))
                         is[s] = {model, static_cast<int>(rd32(who + n::kPedType) & 31u)};
                 }
             const bool same = std::equal(std::begin(is), std::end(is), std::begin(g_said)), none = std::all_of(std::begin(is), std::end(is), [](const One &o) { return !o.model; });

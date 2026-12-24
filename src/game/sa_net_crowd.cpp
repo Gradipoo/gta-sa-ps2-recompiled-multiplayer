@@ -354,7 +354,21 @@ namespace gtasa::net::crowd
             return plainVehicle(of) ? of : -1;
         }
         bool special(int model) { return model >= 290 && model <= 299; }
-        bool tellable(int model) { return knownPerson(model) || (special(model) && coopstory::shareSpecials()); }
+        // [sa fork] Whom the others show for this person, 0: nobody. A mod's added person and a story character outside the shared story have one
+        // of the ten special models, which the others have not or have somebody else in: somebody of the disc stands in
+        // (a police officer, a member of the same gang, a woman or a man). Left out, a driver's car went on empty and shots came from nobody.
+        int shownPerson(uint32_t ped)
+        {
+            const int model = static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex));
+            if (knownPerson(model) || (special(model) && coopstory::shareSpecials()))
+                return model;
+            if (model <= 0 || (model >= sa_net::kFirstVehicle && model <= sa_net::kLastVehicle))
+                return 0;
+            constexpr uint16_t kGang[] = {102, 105, 108, 173, 121, 111, 117, 114}; // ePedType 7 to 14: Ballas, Grove, Vagos, Rifa, Da Nang, Mafia, Triads, Aztecas
+            const uint32_t type = rd32(ped + n::kPedType);
+            const int as = type == 6 ? 280 : type >= 7 && type < 7 + std::size(kGang) ? kGang[type - 7] : type == 5 || type == 22 ? 12 : 7;
+            return knownPerson(as) ? as : 0;
+        }
         bool showable(int model, uint8_t from) { return knownPerson(model) || (special(model) && from == 0 && coopstory::specialReady(model)); }
         bool askFor(int model) { return special(model) || askForModel(model); }
         void doneWith(int model)
@@ -502,7 +516,7 @@ namespace gtasa::net::crowd
             const uint32_t seats = static_cast<uint32_t>(sa_guest::rd8(car + n::kVehMaxPassengers));
             for (uint32_t s = 0; s < std::min(kRiderSeats, seats); ++s)
                 if (const uint32_t who = rd32(car + n::kVehDriver + 4 * (s + 1)); sa_guest::inRam(who, n::kPedPoolStride) && who != rd32(a::kPlayersPed))
-                    if (const int model = static_cast<int>(sa_guest::rd16(who + a::kEntModelIndex)); tellable(model) && !g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who)))
+                    if (const int model = shownPerson(who); model && !g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who)))
                         is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f), safe(who), gunOf(who)};
             const uint32_t driver = rd32(car + n::kVehDriver);
             const bool driverSafe = sa_guest::inRam(driver, n::kPedPoolStride) && safe(driver);
@@ -552,7 +566,7 @@ namespace gtasa::net::crowd
                     near.push_back({best, entity, handle, car});
             };
             eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
-                if (ped != me && !(rd32(ped + n::kPedFlags) & n::kPedInVehicle) && tellable(static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex))) && !g_foreignPeds.count(h))
+                if (ped != me && !(rd32(ped + n::kPedFlags) & n::kPedInVehicle) && shownPerson(ped) && !g_foreignPeds.count(h))
                     consider(ped, h, false);
             });
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
@@ -566,11 +580,10 @@ namespace gtasa::net::crowd
             {
                 CrowdOne e;
                 e.id = numberFor(static_cast<uint32_t>(w.handle) | (w.car ? kCarBit : 0));
-                e.model = static_cast<uint16_t>(sa_guest::rd16(w.entity + a::kEntModelIndex));
+                e.model = static_cast<uint16_t>(w.car ? shownCar(w.entity) : shownPerson(w.entity));
                 if (w.car)
                 {
                     e.flags = CrowdOne::Car;
-                    e.model = static_cast<uint16_t>(shownCar(w.entity));
                     readPose(w.entity, e.pos, e.quat);
                     e.colour[0] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours)), e.colour[1] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours + 1));
                     extrasOf(w.entity, e.extra);
@@ -578,7 +591,7 @@ namespace gtasa::net::crowd
                     {
                         if (!(rdf(d + n::kPedHealth) > 0.0f))
                             e.flags |= CrowdOne::DriverDead;
-                        else if (const int m = static_cast<int>(sa_guest::rd16(d + a::kEntModelIndex)); tellable(m))
+                        else if (const int m = shownPerson(d))
                             e.driver = static_cast<uint16_t>(m), e.type = static_cast<uint8_t>(rd32(d + n::kPedType) & 31u);
                     }
                     describeState(e, w.entity, rdf(w.entity + n::kVehHealth));
@@ -1806,7 +1819,7 @@ namespace gtasa::net::crowd
         return out;
     }
 
-    bool tellablePerson(int model) { return tellable(model); }
+    int shownModel(uint32_t ped) { return shownPerson(ped); }
     bool showablePerson(int model, uint8_t from) { return showable(model, from); }
     bool askForPerson(int model) { return askFor(model); }
     void doneWithPerson(int model) { doneWith(model); }

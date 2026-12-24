@@ -49,7 +49,7 @@ namespace gtasa::net::crowd
     std::vector<sa_net::ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<sa_net::ModEvent> &events,
                                          std::vector<sa_net::CrowdOne> &send);
     // [sa fork] who a copy can be made of (also in a player's car, sa_net_riders.h)
-    bool tellablePerson(int model);
+    int shownModel(uint32_t ped);
     bool showablePerson(int model, uint8_t from);
     bool askForPerson(int model); // true: may be there, ask the game (kModelLoaded)
     void doneWithPerson(int model);
