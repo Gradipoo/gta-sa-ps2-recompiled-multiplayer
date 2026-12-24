@@ -9,12 +9,14 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
 #include "game/sa_lua_hud.h"
 #include "game/sa_mods.h"
 #include "game/sa_modscript.h"
 #include "game/sa_modsettings_host.h"
+#include "game/sa_net.h"
 #include "game/sa_networld.h"
 #include "game/sa_overlays.h"
 #include "game/sa_puppet.h"
@@ -357,11 +359,7 @@ namespace gtasa::wingman
                 std::memcpy(&v, ram + ::gtasa::addr::kPad0 + off, 2);
             return v;
         }
-        bool missionOn()
-        {
-            const uint32_t ofs = sa_guest::rd32(::gtasa::addr::kOnMissionOfsVar);
-            return ofs > 8 && ofs < 0x20000 && sa_guest::rd32(::gtasa::addr::kScriptSpace + ofs) != 0;
-        }
+        bool missionOn() { return (sa_guest::onMission() && !net::missionsHeld()) || coopstory::followsMission(); } // [sa fork] as in sa_emotes.cpp
         float d2(float ax, float ay, float bx, float by) { return (ax - bx) * (ax - bx) + (ay - by) * (ay - by); }
 
         struct Snapshot

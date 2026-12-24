@@ -4,7 +4,7 @@
 // whole state twice a second, sa_coopstory_core.h):
 //   - the host starts a story mission (script command 0417): every joiner gets a toast and is put beside the host's CJ;
 //   - the host's game plays a cutscene (02E7 START_CUTSCENE .. 02EA CLEAR_CUTSCENE): joiners lose control of their CJ and see a
-//     caption until it ends, then are put beside the host again (missions move CJ across the map);
+//     caption until it ends (from the host's LOAD_CUTSCENE on when its script holds the host too: their games load it meanwhile), then are put beside the host again (missions move CJ across the map);
 //   - skipping a shared cutscene is a vote: Cross (the game's skip) on any game in the session casts that player's vote instead
 //     of skipping, everyone sees "votes / needed", and once more than half of the players voted the host's game skips (a Cross
 //     press on its pad) and the cutscene ends for everyone;
@@ -39,6 +39,7 @@ namespace gtasa::coopstory
     // the same slot. Any thread.
     bool shareSpecials();
     bool specialReady(int model);
+    bool followsMission(); // [sa fork] a joiner in the host's mission. Any thread
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     using Packet = std::vector<uint8_t>;

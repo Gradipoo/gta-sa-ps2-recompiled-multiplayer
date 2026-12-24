@@ -9,9 +9,11 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_guest.h"
 #include "game/sa_lua_hud.h"
 #include "game/sa_modscript.h"
+#include "game/sa_net.h"
 #include "game/sa_networld.h"
 #include "game/sa_overlays.h"
 #include "game/sa_puppet.h"
@@ -401,12 +403,9 @@ namespace gtasa::emotes
                 std::memcpy(&v, ram + ::gtasa::addr::kPad0 + off, 2);
             return v;
         }
-        // this game's ONMISSION flag (main.scm's variable; its offset is read from the script image)
-        bool onMission()
-        {
-            const uint32_t ofs = sa_guest::rd32(::gtasa::addr::kOnMissionOfsVar);
-            return ofs > 8 && ofs < 0x20000 && sa_guest::rd32(::gtasa::addr::kScriptSpace + ofs) != 0;
-        }
+        // [sa fork] this game's own mission, or the host's that the group plays. In a story save the session sets the game's switch for it as well
+        // (no missions while connected): that is none
+        bool onMission() { return (sa_guest::onMission() && !net::missionsHeld()) || coopstory::followsMission(); }
         // degrees (the game's heading: 0 north, counter-clockwise) to the radians the rules use (atan2 of the forward vector)
         float headingRad(float deg) { return (deg + 90.0f) * 0.0174533f; }
         float headingDeg(float rad)
@@ -671,6 +670,16 @@ namespace gtasa::emotes
         bool dancing(const Snapshot &s, int player); // sa_emotes_dance.inc
         bool inWar(uint32_t h);                      // sa_emotes_war.inc: this game's version of a gang war's member
 
+        // a cop gives chase: the player's own game makes them wanted, also when it has no copy of that cop just now
+        void chased(const Snapshot &s, const Decision &d)
+        {
+            if (d.reaction != rCopChase || d.player != ownerId(s) || wantedLevel() >= 3)
+                return;
+            job(kOpAlterWantedNoDrop, {Arg::integer(0), Arg::integer(std::min(3, wantedLevel() + 1))}, 0);
+            ++g_wanted;
+            trainer::showToast("You pushed it too far: the cops are after you!");
+        }
+
         // what a reaction looks and sounds like on a ped of this game (own: this game moves it too)
         void apply(const Snapshot &s, uint32_t h, bool own, int owner, const Decision &d)
         {
@@ -795,12 +804,8 @@ namespace gtasa::emotes
                 break;
             case rCopChase:
                 sayLine(h, say::kChaseFoot, say::kArrest);
-                if (d.player == ownerId(s) && wantedLevel() < 3) // this game's CJ: the police are after him
-                {
-                    job(kOpAlterWantedNoDrop, {Arg::integer(0), Arg::integer(std::min(3, wantedLevel() + 1))}, 0);
-                    ++g_wanted;
-                    trainer::showToast("You pushed it too far: the cops are after you!");
-                }
+                if (own)
+                    chased(s, d);
                 break;
             case rCopArrest:
                 playAnim(h, kPointAnim, false, 3000);
@@ -1429,10 +1434,11 @@ namespace gtasa::emotes
             {
                 if (r.rec.reaction == rNone || r.rec.reaction >= rReactionCount)
                     continue;
+                const Decision d{r.rec.ped, (Reaction)r.rec.reaction, (int)r.rec.player, r.rec.variant, false};
+                chased(s, d);
                 const uint32_t h = networld::copyHandle(r.owner, r.rec.ped);
                 if (!h || !pedLive(h) || inWar(h))
                     continue;
-                Decision d{r.rec.ped, (Reaction)r.rec.reaction, (int)r.rec.player, r.rec.variant, false};
                 apply(s, h, false, r.owner, d);
             }
             for (const Raw &r : s.raw)

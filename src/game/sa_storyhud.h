@@ -11,6 +11,7 @@ namespace gtasa::coopstory::hud
 {
     constexpr uint8_t kSubHud = 3;
     constexpr int kMostBlips = 40, kMostCounters = 4;
+    constexpr uint32_t kNobody = ~0u;
 #pragma pack(push, 1)
     struct Shown // the clock or a counter
     {
@@ -27,6 +28,7 @@ namespace gtasa::coopstory::hud
         uint32_t colour;
         float pos[3];
         uint8_t size, sprite, flags, show; // as in the game's table: +0x1C, +0x24, +0x25, +0x26 (its type left out)
+        uint32_t on; // the car or person it goes with, by the name the streets have for it (crowd::sharedName): an arrow over it; kNobody: a place
     };
     struct Head
     {
@@ -34,7 +36,7 @@ namespace gtasa::coopstory::hud
         Shown clock, counter[kMostCounters];
     };
 #pragma pack(pop)
-    static_assert(sizeof(Shown) == 16 && sizeof(Blip) == 24 && sizeof(Head) == 84, "wire sizes");
+    static_assert(sizeof(Shown) == 16 && sizeof(Blip) == 28 && sizeof(Head) == 84, "wire sizes");
 
     // the host: a script command is about to run; `mission`: it is the shared mission's own script
     void observe(uint32_t ip, uint16_t op, bool mission);
@@ -43,7 +45,8 @@ namespace gtasa::coopstory::hud
     void tell(double now, bool on, std::vector<std::vector<uint8_t>> &out);
     // a joiner
     void heard(const uint8_t *body, size_t n);
-    void frame(bool follow); // follow: the host is on a mission and this game shows it
+    void frame(bool follow, bool still = false); // follow: the host is on a mission and this game shows it; still: the host's game stands still, its clock too
+    void beforeSave(); // this game's own values in the variables that show the host's
     void worldGone();
     std::string report();
 }

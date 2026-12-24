@@ -10,7 +10,9 @@
 #include "net/udp.h"
 #include "net/vote.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <optional>
@@ -23,6 +25,7 @@ namespace sa_net
 
     struct Counters
     {
+        uint64_t events = 0, again = 0; // [sa fork] events that went out, and how often one went out once more
         uint64_t sent = 0, received = 0, bad = 0, strange = 0, limited = 0, sentBytes = 0; // sentBytes: with the 28 of UDP and IP; bad: not a valid message; strange: no such guest / token
     };
 
@@ -32,9 +35,11 @@ namespace sa_net
         // how often a State leaves (ms), how long a silent partner stays (ms)
         static constexpr double kStateEveryMs = 1000.0 / 60.0, kTimeoutMs = 10000.0;
         // What the host passes on to a guest. Further away than kFarMetres nobody is drawn, only their dot on the map: every kFarEvery-th State
-        // is enough. A car or person of the streets is shown up to 180 m away: beyond kCrowdMetres it is left out.
+        // is enough. [sa fork] Half of them from kHalfMetres on, or when kManyPlayers are in; and half of that on a line that is full. A car or person of the streets is shown up to 180 m away: beyond kCrowdMetres it is left out.
         static constexpr float kFarMetres = 300.0f, kCrowdMetres = 250.0f;
         static constexpr uint32_t kFarEvery = 4;
+        static constexpr float kHalfMetres = 60.0f;
+        static constexpr int kManyPlayers = 5;
         // a guest: how long one address is asked before the next, and how long it looks for a game or for a host that has vanished
         static constexpr double kTryMs = 4000.0, kLookMs = 5.0 * 60.0 * 1000.0;
 
@@ -92,6 +97,16 @@ namespace sa_net
         // the host's time of day and weather: set by the host, read by the guests (set == 0: not known)
         void setClock(const Clock &c) { m_clock = c; }
         const Clock &clock() const { return m_clock; }
+        // [sa fork] a guest: how long ago the host said it. It is told once a second, and a second is a minute of the game
+        double clockAgeMs() const { return m_phase == Phase::Joined ? std::max(0.0, m_now - m_clockAt + std::max(0.0, m_links[0].wayMs) / 2) : 0.0; }
+        // [sa fork] the minute of the day a guest's clock has to be put on, -1: it is right enough. `here`: what it shows
+        static int clockGoal(const Clock &c, double ageMs, int here)
+        {
+            constexpr int kDay = 24 * 60, kApart = 2;
+            const int there = (c.hour * 60 + c.minute + static_cast<int>((std::min(ageMs, 10000.0) + 750.0) / 1000.0)) % kDay; // 750: the host's game says it twice a second, in whole minutes
+            const int apart = std::abs(here - there);
+            return std::min(apart, kDay - apart) > kApart ? there : -1;
+        }
         void setRules(uint8_t r) { m_rules = r; } // the host's: Rules
         uint8_t rules() const { return m_rules; }
 
@@ -153,6 +168,9 @@ namespace sa_net
             Key out{}, in{};
             uint64_t sent = 0;
             Replay seen;
+            // [sa fork] what of the other side's does not arrive, said in every Pong: datagrams that came and the highest number, at the last count
+            uint64_t came = 0, cameThen = 0, topThen = 0;
+            double lost = 0; // 0..1
         };
         struct Guest // host: one seat
         {
@@ -162,6 +180,8 @@ namespace sa_net
             Visitor visitor;
             double heard = 0, freeAt = 0, allowance = 0, allowedAt = 0, crowds = 0, crowdsAt = 0;
             Line line;
+            std::array<uint32_t, kMaxPlayers> passed{}; // [sa fork] of each player: the number of the last State this guest got
+            std::array<uint32_t, kMaxPlayers> crowdAt{}; // [sa fork] of each player: the time of the last Crowd this guest got
             Message welcome; // sent again when it got lost
         };
         // the events between this side and one other, both ways
@@ -178,6 +198,13 @@ namespace sa_net
             uint32_t first = 1, expect = 1;
             bool ack = false;
             double wayMs = -1; // there and back, with the time both games need for a frame
+            double wayOff = 0;  // [sa fork] how far one time there and back is from the next, about
+            double lost = 0;    // [sa fork] what the other side says that got lost on the way there, 0..1
+            // [sa fork] a full line shows by more and more waiting, or by losses. After three bad seconds less is sent, for a while; when it is
+            // full again soon after, for twice as long
+            double bestMs = 0, bestAt = 0, fullUntil = 0, fullFor = 0;
+            int bad = 0;
+            bool eased = false; // the waiting got less since less is sent
         };
         struct Remote
         {
@@ -192,6 +219,17 @@ namespace sa_net
         void guestMessage(const Message &m, double now);
         void takeState(const PlayerState &s, double now);
         void dropGuest(int seat, Reason r, double now);
+        static uint32_t statesEvery(const Link &l, bool less, double now) { return (less ? 2u : 1u) * (now < l.fullUntil ? 2u : 1u); } // [sa fork]
+        // [sa fork] the street on a full line: every second time it is told of, all parts of one time or none. By the teller's clock, so that it
+        // does not matter how often it tells
+        static bool crowdDue(const Link &l, uint32_t &last, uint32_t time, double now)
+        {
+            constexpr uint32_t kFullEveryMs = 120;
+            if (now < l.fullUntil && time != last && time - last < kFullEveryMs)
+                return false;
+            last = time;
+            return true;
+        }
         // host: to every guest but `from` (0: this player's own), less for those who are far away from it
         void passState(const Message &m, int from, double now);
         void passCrowd(const CrowdPart &c, int from, double now);
@@ -212,6 +250,10 @@ namespace sa_net
                 serveLink(partner, m_now);
         }
         void deliver(const ModEvent &e, int seat);
+        // [sa fork] how good a line is: every Ping is answered, and both sides learn from the answer
+        void answerPing(int partner, const Message &m, double now);
+        void takePong(Link &l, const Message &m, double now);
+        static void tookSoLong(Link &l, double ms);
         void eventMessage(Link &l, const Message &m, int seat); // seat: the guest it came from, 0: the host
         void strangerAsks(const Address &from, const Message &m, double now);
         void sendOut(int player, Reason why);
@@ -282,11 +324,14 @@ namespace sa_net
         bool m_haveKey = false;
         Line m_line; // guest: to the host
         Clock m_clock;
+        double m_clockAt = 0; // [sa fork] when it came
         uint8_t m_rules = 0;
         std::deque<CrowdPart> m_crowd;
+        uint32_t m_crowdAt = 0; // [sa fork] a guest: the time of the last Crowd that went to the host
+        uint8_t m_ways[kMaxPlayers] = {}; // [sa fork] a guest: the host's way to each player (Message::way)
         uint8_t m_present = 0; // guest: the host's last word on who is here
         bool m_renew = false; // the host slept: its socket is made again
-        double m_heard = 0, m_nextHello = 0, m_nextState = 0, m_nextPing = 0, m_pingMs = -1, m_now = 0;
+        double m_heard = 0, m_nextHello = 0, m_nextState = 0, m_stateAt = 0, m_nextPing = 0, m_pingMs = -1, m_now = 0;
         double m_strangerAllowance = 0, m_strangerAt = 0;
         std::array<uint64_t, 4> m_secret{};
         std::array<Guest, kMaxPlayers> m_guests;

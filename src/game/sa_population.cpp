@@ -142,6 +142,12 @@ namespace gtasa::population
         using sa_atomic::atomicMax; // src/util/atomic_util.h
         float factor(const std::atomic<int> &pct, int lo, int hi) { return std::clamp(pct.load(), lo, hi) / 100.0f; }
 
+        // [sa fork] a guest online: the host's settings count, and near the host what its mission does to the streets (setHostDensity)
+        std::atomic<int> g_hostPed{0}, g_hostCar{0}; // percent; 0: this game's own
+        std::atomic<float> g_hostPedBase{1.0f}, g_hostCarBase{1.0f};
+        float pedFactor() { return factor(g_hostPed.load() ? g_hostPed : g_pedPct, kMinDensity, kMaxDensity); }
+        float carFactor() { return factor(g_hostCar.load() ? g_hostCar : g_carPct, kMinDensity, kMaxDensity); }
+
         // base x k into the game's variable (k = 1: the game's own value)
         void apply(Scaled &s, float k)
         {
@@ -153,6 +159,12 @@ namespace gtasa::population
             if (v != cur)
                 wrf(s.addr, v);
             s.written = v;
+        }
+        // [sa fork] the game's own value now, also while nothing is made here (another player's game fills the streets)
+        float ownNow(const Scaled &s)
+        {
+            const float cur = rdf(s.addr);
+            return s.have && cur == s.written ? s.base : cur;
         }
         // the game's value back (when nothing else changed it meanwhile)
         void restore(Scaled &s)
@@ -208,7 +220,7 @@ namespace gtasa::population
 
         PedScale pedScaleNow()
         {
-            return pedScale(factor(g_pedPct, kMinDensity, kMaxDensity), factor(g_distPct, kMinDistance, kMaxDistance), g_pedTries,
+            return pedScale(pedFactor(), factor(g_distPct, kMinDistance, kMaxDistance), g_pedTries,
                             rd32(::gtasa::addr::kCurrArea), g_indoorPs2);
         }
 
@@ -763,7 +775,7 @@ namespace gtasa::population
             constexpr uint32_t kCaps[2] = {kMaxPeds, kMaxPedsInt};
             if (g_pedZones)
             {
-                apply(g_pedDen, 1.0f);
+                apply(g_pedDen, g_hostPedBase.load());
                 for (Scaled &z : g_zonePeds)
                     apply(z, pedK);
                 for (int i = 0; i < 2; ++i)
@@ -771,10 +783,10 @@ namespace gtasa::population
                         sa_guest::store<int32_t>(g_ram, kCaps[i], true, v);
             }
             else
-                apply(g_pedDen, pedK);
+                apply(g_pedDen, pedK * g_hostPedBase.load());
             if (policeOnly)
                 apply(g_pedDen, 0.0f);
-            apply(g_carDen, factor(g_carPct, kMinDensity, kMaxDensity));
+            apply(g_carDen, carFactor() * g_hostCarBase.load());
             g_pedBase.store(g_pedDen.base);
             g_carBase.store(g_carDen.base);
             const float zonePeds = rdf(kGp + 0x150Cu) + rdf(kGp + 0x1510u) + rdf(kGp + 0x1514u) + rdf(kGp + 0x1518u);
@@ -869,7 +881,7 @@ namespace gtasa::population
                 return;
             }
             applyGen();
-            apply(g_carDen, factor(g_carPct, kMinDensity, kMaxDensity));
+            apply(g_carDen, carFactor() * g_hostCarBase.load());
             g_carBase.store(g_carDen.base);
             farCarsBegin();
             if (const float m = spawn::carBandMultiplier(g_gen.written); m > g_gen.written) // [sa] ahead: band beyond the draw range
@@ -960,8 +972,8 @@ namespace gtasa::population
                 std::snprintf(buf, sizeof(buf),
                               "ok %s ped=%.2fx%.2f car=%.2fx%.2f dist=%.2f gen=%.3f/%.3f peds=%d/%d max=%d vehs=%d/%d max=%d "
                               "ambient_peds=%d ambient_cars=%d random_cars=%d maxpeds=%d/%d maxcars=%d guard=%d skip=%u/%u calls=%u/%u",
-                              g_on ? "on" : "off", factor(g_pedPct, kMinDensity, kMaxDensity), g_pedBase.load(), factor(g_carPct, kMinDensity, kMaxDensity),
-                              g_carBase.load(), factor(g_distPct, kMinDistance, kMaxDistance), g_genEff.load(), g_genBase.load(), pu, ps,
+                              g_on ? "on" : "off", pedFactor(), g_pedBase.load() * g_hostPedBase.load(), carFactor(),
+                              g_carBase.load() * g_hostCarBase.load(), factor(g_distPct, kMinDistance, kMaxDistance), g_genEff.load(), g_genBase.load(), pu, ps,
                               g_maxPedUsed.load(), vu, vs, g_maxVehUsed.load(), static_cast<int>(rd32(kNumAmbientPeds)), cars,
                               static_cast<int>(rd32(kCarCounts[0])), static_cast<int>(rd32(kMaxPeds)), static_cast<int>(rd32(kMaxPedsInt)),
                               static_cast<int>(rd32(kMaxCars)), g_guardOn.load() ? 1 : 0, g_skipPed.load(), g_skipCar.load(),
@@ -991,7 +1003,7 @@ namespace gtasa::population
                 std::snprintf(buf + n, sizeof(buf) - n, " cargen=%u/%u/%u/%u zonecars=%.2f,%.2f,%.2f,%.2f cap=%.1f", g_genMade.load(), g_genNoneCap.load(), g_genNoneCeil.load(),
                               g_genNoneOther.load(), rdf(kGp + 0x151Cu), rdf(kGp + 0x1520u),
                               rdf(kGp + 0x1524u), rdf(kGp + 0x1528u),
-                              static_cast<float>(static_cast<int>(rd32(kMaxCars))) * g_carBase.load() * factor(g_carPct, kMinDensity, kMaxDensity));
+                              static_cast<float>(static_cast<int>(rd32(kMaxCars))) * g_carBase.load() * g_hostCarBase.load() * carFactor());
                 reply(buf);
             });
         }
@@ -1057,6 +1069,8 @@ namespace gtasa::population
         }
     }
 
+    Density ownDensity() { return {std::clamp(g_pedPct.load(), kMinDensity, kMaxDensity), std::clamp(g_carPct.load(), kMinDensity, kMaxDensity), ownNow(g_pedDen), ownNow(g_carDen)}; } // game thread
+    void setHostDensity(const Density &d) { g_hostPed.store(d.ped), g_hostCar.store(d.car), g_hostPedBase.store(d.pedBase), g_hostCarBase.store(d.carBase); }
     void setPedDensityPercent(int percent) { g_pedPct.store(std::clamp(percent, kMinDensity, kMaxDensity)); }
     void setCarDensityPercent(int percent) { g_carPct.store(std::clamp(percent, kMinDensity, kMaxDensity)); }
     void setSpawnDistancePercent(int percent) { g_distPct.store(std::clamp(percent, kMinDistance, kMaxDistance)); }

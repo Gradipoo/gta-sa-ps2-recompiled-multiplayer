@@ -24,9 +24,10 @@ namespace sa_net
 
         constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 16 * kMaxPlayers;
         constexpr size_t kAroundBytes = 28; // UDP and IP put this much around every datagram
-        // An event that is not confirmed goes out again after so long, the first time before any answer can be here: what is lost (a shot,
-        // a crash) would be seen too late otherwise.
-        constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0};
+        // An event that is not confirmed goes out again after so long at least, [sa fork] and not before its answer can be here: on a slow line
+        // everything went out two or three times. A line that loses datagrams (`lost`, 0..1) gets the first copy at once all the same: what is
+        // lost (a shot, a crash) would be seen too late otherwise.
+        constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0}, kEventAgainMost = 500.0, kEventLoss = 0.02;
         constexpr size_t kMostKnown = 256, kMostKnocks = 4;
         constexpr double kKnockMs = 5000.0, kNoMs = 120000.0, kKickMs = 60000.0, kBlockedIpMs = 600000.0; // a visitor who has gone; how long a no holds, and a kick
         constexpr int kStretchRounds = 20000; // some ten milliseconds, once per session
@@ -91,6 +92,7 @@ namespace sa_net
     {
         m_id = -1;
         m_token = 0, m_seq = 0, m_present = 0;
+        std::memset(m_ways, 0, sizeof m_ways);
         m_line = {};
         m_clock = {};
         m_rules = 0;
@@ -109,7 +111,7 @@ namespace sa_net
         m_cookie = 0, m_haveKey = false;
         m_lost = m_hold = m_asked = m_cannotAnswer = false, m_refusal = Reason::None;
         m_nonce = randomToken();
-        m_heard = m_nextHello = m_nextState = m_nextPing = 0;
+        m_heard = m_nextHello = m_nextState = m_stateAt = m_nextPing = 0;
         m_strangerAllowance = m_strangerAt = 0;
         m_count = {};
         for (uint64_t &s : m_secret)
@@ -342,8 +344,58 @@ namespace sa_net
     }
     double Session::answerMs(int player) const
     {
-        const double own = m_links[m_phase == Phase::Joined ? 0 : std::clamp(player, 0, kMaxPlayers - 1)].wayMs;
-        return (own < 0 ? 80.0 : std::min(own, 400.0)) * (m_phase == Phase::Joined && player != 0 ? 2.0 : 1.0); // another guest's go through the host
+        const int to = std::clamp(player, 0, kMaxPlayers - 1);
+        const auto leg = [](double ms) { return ms < 0 ? 80.0 : std::min(ms, 400.0); };
+        if (m_phase != Phase::Joined)
+            return leg(m_links[to].wayMs);
+        return leg(m_links[0].wayMs) + (to ? leg(m_ways[to] ? m_ways[to] * kWayStep : -1.0) : 0.0); // another guest's go through the host
+    }
+    void Session::answerPing(int partner, const Message &m, double now)
+    {
+        Line &l = m_phase == Phase::Hosting ? m_guests[partner].line : m_line;
+        const uint64_t top = l.seen.top(), all = top - l.topThen;
+        if (all >= 30) // fewer say nothing. Some are still on their way and make up for it the next time: so it may be below 0 for once
+        {
+            const double lost = 1.0 - static_cast<double>(l.came - l.cameThen) / static_cast<double>(all);
+            l.lost += (lost - l.lost) * 0.25, l.cameThen = l.came, l.topThen = top;
+        }
+        Message a;
+        a.type = Type::Pong;
+        a.time = m.time, a.lost = static_cast<uint8_t>(std::lround(std::clamp(l.lost, 0.0, 1.0) * 100.0));
+        sendTo(partner, a, now);
+    }
+    void Session::takePong(Link &l, const Message &m, double now)
+    {
+        const double took = static_cast<double>(static_cast<uint32_t>(std::fmod(now, 4294967296.0)) - m.time);
+        if (took > kTimeoutMs) // none of ours
+            return;
+        if (m_phase == Phase::Joined)
+            m_pingMs = took;
+        l.lost = m.lost / 100.0;
+        tookSoLong(l, took);
+        constexpr double kSlowerMs = 60.0, kFullLoss = 0.08, kBestCreeps = 0.002, kFullMs = 10000.0, kFullMostMs = 160000.0;
+        const double best = l.bestMs + (now - l.bestAt) * kBestCreeps; // the best time seen; it creeps up, as the way may have changed
+        const bool lossy = l.lost >= kFullLoss;
+        bool slower = l.bestAt > 0 && took > best * 1.25 + kSlowerMs;
+        l.eased = l.eased || !slower;
+        if (!(l.bestAt > 0) || took < best || (slower && !l.eased && l.fullUntil > 0 && now >= l.fullUntil)) // the last: less was sent and it did not help. It is a longer way, not a full line
+            l.bestMs = took, l.bestAt = now, slower = false;
+        l.bad = slower || lossy ? l.bad + 1 : 0;
+        if (l.bad < 3 || now < l.fullUntil)
+            return;
+        l.fullFor = l.fullUntil > 0 && now - l.fullUntil < l.fullFor ? std::min(l.fullFor * 2, kFullMostMs) : kFullMs;
+        l.fullUntil = now + l.fullFor, l.bad = 0, l.eased = false;
+    }
+    void Session::tookSoLong(Link &l, double ms)
+    {
+        if (l.wayMs < 0)
+        {
+            l.wayMs = std::min(ms, 1000.0), l.wayOff = l.wayMs / 4;
+            return;
+        }
+        ms = std::min(ms, l.wayMs + 150.0); // a game that stood still for a moment is no slow line
+        l.wayOff += (std::fabs(ms - l.wayMs) - l.wayOff) * 0.25;
+        l.wayMs += (ms - l.wayMs) * 0.25;
     }
     bool Session::takeEvent(ModEvent &out)
     {
@@ -360,9 +412,10 @@ namespace sa_net
             const uint32_t done = m.seq - l.first;
             if (done == 0 || done > std::min(l.out.size(), kEventWindow))
                 return;
-            if (const Waiting &w = l.out[done - 1]; w.tries == 1) // sent twice: which one is answered is not known
-                l.wayMs = l.wayMs < 0 ? m_now - w.left : l.wayMs + (m_now - w.left - l.wayMs) * 0.25;
-            l.out.erase(l.out.begin(), l.out.begin() + static_cast<std::ptrdiff_t>(done));
+            const auto end = l.out.begin() + static_cast<std::ptrdiff_t>(done);
+            if (std::all_of(l.out.begin(), end, [](const Waiting &w) { return w.tries == 1; })) // sent twice: which one is answered is not known, and the later ones waited for it
+                tookSoLong(l, m_now - l.out[done - 1].left);
+            l.out.erase(l.out.begin(), end);
             l.first = m.seq;
             return;
         }
@@ -412,7 +465,10 @@ namespace sa_net
                 continue;
             if (w.tries == 0)
                 w.left = now;
-            w.again = now + kEventAgainMs[std::min<size_t>(static_cast<size_t>(w.tries++), std::size(kEventAgainMs) - 1)];
+            ++(w.tries ? m_count.again : m_count.events);
+            const double least = kEventAgainMs[std::min<size_t>(static_cast<size_t>(w.tries), std::size(kEventAgainMs) - 1)];
+            const bool early = w.tries++ == 0 && l.lost >= kEventLoss;
+            w.again = now + (early || l.wayMs < 0 ? least : std::clamp(l.wayMs + std::max(20.0, 4.0 * l.wayOff), least, kEventAgainMost));
             Message m;
             m.type = Type::Event, m.seq = l.first + static_cast<uint32_t>(k), m.event = w.event;
             sendTo(partner, m, now);
@@ -432,6 +488,8 @@ namespace sa_net
             m.crowd.all = all;
             return passCrowd(m.crowd, 0, now);
         }
+        if (!crowdDue(m_links[0], m_crowdAt, m.crowd.time, now)) // [sa fork]
+            return;
         for (size_t at = 0; at < all.size(); at += kCrowdMax)
         {
             m.crowd.all.assign(all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(std::min(all.size(), at + kCrowdMax)));
@@ -445,7 +503,7 @@ namespace sa_net
         m.crowd.from = c.from, m.crowd.time = c.time;
         for (int i = 1; i < kMaxPlayers; ++i)
         {
-            if (i == from || !m_guests[i].here)
+            if (i == from || !m_guests[i].here || !crowdDue(m_links[i], m_guests[i].crowdAt[from], c.time, now))
                 continue;
             const Remote &to = m_remotes[i];
             m.crowd.all.clear();
@@ -463,9 +521,22 @@ namespace sa_net
     }
     void Session::passState(const Message &m, int from, double now)
     {
+        int in = 1;
+        for (const Guest &g : m_guests)
+            in += g.here;
         for (int i = 1; i < kMaxPlayers; ++i)
-            if (i != from && m_guests[i].here && (m.state.seq % kFarEvery == 0 || !(m_remotes[i].heard > 0 && sa_util::dist3(m.state.pos, m_remotes[i].at) > kFarMetres)))
-                sendTo(i, m, now);
+        {
+            Guest &g = m_guests[i];
+            if (i == from || !g.here)
+                continue;
+            const float off = m_remotes[i].heard > 0 ? sa_util::dist3(m.state.pos, m_remotes[i].at) : 0.0f;
+            const uint32_t every = off > kFarMetres ? kFarEvery : statesEvery(m_links[i], off > kHalfMetres || in >= kManyPlayers, now), seq = m.state.seq;
+            // by the number and not by the clock: what is left stays as even as it came
+            if (seq / every == g.passed[from] / every || (static_cast<int32_t>(seq - g.passed[from]) < 0 && static_cast<int32_t>(seq - g.passed[from]) > -Interpolator::kAnewBelow))
+                continue;
+            g.passed[from] = seq;
+            sendTo(i, m, now);
+        }
     }
     bool Session::takeCrowd(CrowdPart &out)
     {
@@ -556,6 +627,8 @@ namespace sa_net
         g.freeAt = now + kSeatRestMs;
         m_remotes[seat] = {};
         m_links[seat] = {};
+        for (Guest &other : m_guests)
+            other.passed[seat] = 0;
         std::memset(m_names[seat], 0, kNameBytes);
         m_nextPing = now; // tell the others at once
     }
@@ -877,12 +950,11 @@ namespace sa_net
         else if (m.type == Type::Ping)
         {
             g.heard = now;
-            Message a;
-            a.type = Type::Pong;
-            a.time = m.time;
             std::memcpy(m_names[seat], m.names[seat], kNameBytes);
-            sendTo(seat, a, now);
+            answerPing(seat, m, now);
         }
+        else if (m.type == Type::Pong)
+            takePong(m_links[seat], m, now);
         else if (m.type == Type::Leave)
             dropGuest(seat, Reason::Bye, now);
     }
@@ -939,7 +1011,9 @@ namespace sa_net
                     m_remotes[i] = {};
             m_present = m.players;
             std::memcpy(m_names, m.names, sizeof m_names);
-            m_clock = m.clock, m_rules = m.rules;
+            m_clock = m.clock, m_clockAt = now, m_rules = m.rules;
+            std::memcpy(m_ways, m.way, sizeof m_ways);
+            answerPing(0, m, now);
         }
         else if (m.type == Type::Crowd)
         {
@@ -949,7 +1023,7 @@ namespace sa_net
         else if (m.type == Type::Event || m.type == Type::EventAck)
             eventMessage(m_links[0], m, 0);
         else if (m.type == Type::Pong)
-            m_pingMs = std::fmod(now, 4294967296.0) - m.time;
+            takePong(m_links[0], m, now);
         else if (m.type == Type::Leave)
             m.reason == Reason::Timeout ? lineLost(now) : end(reasonLine(m.reason)); // Timeout: the host heard nothing of us
     }
@@ -1005,6 +1079,7 @@ namespace sa_net
                     ++m_count.strange;
                     continue;
                 }
+                ++l->came;
                 data = plain.data(), bytes = plain.size();
             }
             const Decoded d = decodeMessage(data, bytes, m);
@@ -1099,7 +1174,12 @@ namespace sa_net
             m.time = clock;
             m.players = m_phase == Phase::Hosting ? players() : 0;
             if (m_phase == Phase::Hosting)
+            {
                 std::memcpy(m.names, m_names, sizeof m_names), m.clock = m_clock, m.rules = m_rules;
+                for (int i = 1; i < kMaxPlayers; ++i)
+                    if (m_guests[i].here && m_links[i].wayMs >= 0)
+                        m.way[i] = static_cast<uint8_t>(std::clamp<long>(std::lround(m_links[i].wayMs / kWayStep), 1, 255));
+            }
             std::memcpy(m.names[m_id], m_own, kNameBytes);
             toAll(m);
         }
@@ -1115,9 +1195,12 @@ namespace sa_net
             m.type = Type::State;
             m.state = *local;
             m.state.id = static_cast<uint8_t>(m_id);
-            m.state.seq = ++m_seq;
+            // [sa fork] numbered by the time and not by the State: "every second one" of a game with 30 pictures a second would be only 15
+            const uint32_t before = m_seq, every = m_phase == Phase::Joined ? statesEvery(m_links[0], false, now) : 1;
+            m_seq += static_cast<uint32_t>(std::clamp<long>(std::lround((now - m_stateAt) / kStateEveryMs), 1, 600)), m_stateAt = now;
+            m.state.seq = m_seq;
             m.state.time = clock;
-            if (validState(m.state)) // nobody would take it
+            if (m_seq / every != before / every && validState(m.state)) // nobody would take it
                 m_phase == Phase::Hosting ? passState(m, 0, now) : sendTo(0, m, now);
         }
         m_udp.flush(now);

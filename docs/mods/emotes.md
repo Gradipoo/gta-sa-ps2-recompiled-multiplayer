@@ -199,7 +199,7 @@ A game with the mod off sends none of these and ignores them.
 - Animation blocks (DANCING, RIOT, ON_LOOKERS, GANGS, RAPPING, LOWRIDER), the camera and the pistol model are streamed like any
   script's, each when something needs it, and released 30 s after their last use. Nothing loads a code overlay and nothing
   changes clothes; the mod does nothing at all while a cutscene's overlay is loaded, while the game is paused or the player is
-  not in the game. Nothing new starts during a mission; a mission starting ends what this game's CJ is in and the wars this
+  not in the game. Nothing new starts during a mission (your own, or the host's with *Story together*); a mission starting ends what this game's CJ is in and the wars this
   game runs.
 - Hooks in shared code are kept small: two lines in the network layer's receive and one in its loop, four lookups in the shared
   world (`copyHandle`, `isCopy`, `copyKey`, `setHold`) and one line in its `steer()`, the settings rows. `puppet::scriptHandle`

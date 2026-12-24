@@ -16,6 +16,14 @@ namespace gtasa::population
     void setPedDensityPercent(int percent);
     void setCarDensityPercent(int percent);
     void setSpawnDistancePercent(int percent);
+    // [sa fork] online the host's count for everybody (sa_coop_bridge.cpp): percent, and what the game's scripts set (1: as usual, 0: streets cleared)
+    struct Density
+    {
+        int ped = 0, car = 0;
+        float pedBase = 1.0f, carBase = 1.0f;
+    };
+    Density ownDensity();
+    void setHostDensity(const Density &d); // ped, car 0: this game's own again
     // online co-op: while true no traffic, pedestrians or parked cars are made here (a joiner near the host shows the host's)
     void setOnlineSuppressed(bool on);
     bool onlineSuppressed();

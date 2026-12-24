@@ -38,7 +38,7 @@ namespace gtasa::net::world
         kCreateCar = 0x00A5, kDeleteCar = 0x00A6, kCarColour = 0x0229, kCarProofs = 0x02AC, kLockDoors = 0x020A,
         kRequestModel = 0x0247, kModelLoaded = 0x0248, kModelDone = 0x0249,
         kWarpPassenger = 0x0430, kWarpOut = 0x0362, kSetTime = 0x00C0, kBlipForCoord = 0x018A, kRemoveBlip = 0x0164, kBlipColour = 0x0165,
-        kBlipDisplay = 0x018B, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kAimAt = 0x0667, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
+        kBlipDisplay = 0x018B, kBlipScale = 0x0168, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kAimAt = 0x0667, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
         kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E, kSiren = 0x0397,
         kAttack = 0x05E2, kFleePoint = 0x05DC, kWalkOn = 0x05DE, kDriveOn = 0x05D2, // [sa fork] TASK_KILL_CHAR_ON_FOOT; from a place: how far, how long; TASK_WANDER_STANDARD, TASK_CAR_DRIVE_WANDER
         kPlayAnim = 0x0605, kFxOnChar = 0x0669, kPlayFx = 0x064C, kKillFx = 0x0650, // [sa fork]
@@ -165,14 +165,15 @@ namespace gtasa::net::world
 
     // a person's or car's rotation and place, read and written
     // [sa fork] the two extra pieces a vehicle was made with (net/protocol.h, packModel), and the same ones for the next of that model: right before
-    // the command that makes it
+    // the command that makes it. A mod's added car is told of as the disc's it is made from, which has none of its pieces: none.
     inline void extrasOf(uint32_t car, uint8_t extra[2])
     {
         constexpr uint32_t kVehExtras = 0x440u;
+        const bool added = sa_guest::rd16(car + a::kEntModelIndex) > sa_net::kLastVehicle;
         for (uint32_t k = 0; k < 2; ++k)
         {
             const uint32_t v = sa_guest::rd8(car + kVehExtras + k);
-            extra[k] = static_cast<uint8_t>(v < sa_net::kLastExtra ? v + 1 : 0);
+            extra[k] = static_cast<uint8_t>(!added && v < sa_net::kLastExtra ? v + 1 : 0);
         }
     }
     inline void nextExtras(int model, const uint8_t extra[2]) { run(0x0506, {i(model), i(extra[0] - 1), i(extra[1] - 1)}); } // SET_CAR_MODEL_COMPONENTS

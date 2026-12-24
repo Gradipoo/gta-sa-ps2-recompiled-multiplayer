@@ -131,7 +131,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 184 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (184 bytes)");
+    check(sizeof(StateMsg) == 328 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (328 bytes)");
 
     // [0.4.2] the host's interior and its "mission passed", appended: an older host's 156 bytes still read, with them zero
     StateMsg full{};
@@ -148,10 +148,67 @@ int main()
     check(!readState(wire, kStateSizeV1 - 1, in), "shorter than an older host's: not read");
     check(missionPassedLabel("M_PASSR") && missionPassedLabel("M_PASSS") && !missionPassedLabel("M_FAIL") && !missionPassedLabel("M_PAS"),
           "mission passed texts: M_PASS.., not M_FAIL");
+    check(wantedWord(2, false) == 2 && wantedWord(9, false) == 6 && wantedWord(-1, true) == kAtLeast && wantedLevel(0xFF) == 6 && wantedLevel(wantedWord(3, true)) == 3,
+          "a wanted level: 0 to 6");
+    check(wantedBoth(4, 0) == 0 && wantedBoth(0, wantedWord(2, true)) == 2 && wantedBoth(4, wantedWord(2, true)) == 4 &&
+              wantedBoth(wantedWord(1, true), wantedWord(3, true)) == wantedWord(3, true) && wantedBoth(wantedWord(5, true), 1) == 1,
+          "two words on the wanted level told as one");
+    full.wantedSeq = 7, full.wanted = wantedWord(2, true);
+    std::memcpy(wire, &full, sizeof full);
+    check(readState(wire, sizeof wire, in) && in.wantedSeq == 7 && in.wanted == (2 | kAtLeast) && readState(wire, kStateSizeV1, in) && in.wantedSeq == 0,
+          "the wanted level's word travels, an older host has none");
     check(storyMission(11) && storyMission(112) && !storyMission(10) && !storyMission(120), "a side job is not the story's");
     check(passCash("M_PASS", true, 5000) == 5000 && passCash("M_PASSS", true, 200) == 200 && passCash("M_PASSR", true, 5) == 0 && passCash("M_PASS", false, 5000) == 0 &&
               passCash("M_PASS", true, -5) == 0 && passCash("M_PASS", true, 2000000000) == 0,
           "the cash joiners get: what the text shows, no respect, nothing absurd");
+
+    // [sa fork] the last texts travel together: none lost, none twice
+    {
+        StateMsg t{};
+        const auto put = [&t](uint16_t op, const char *label) {
+            for (int k = kTextsBefore - 1; k > 0; --k)
+                t.before[k] = t.before[k - 1];
+            t.before[0].op = t.textOp, t.before[0].time = t.textTime, t.before[0].number = t.textNumber, std::memcpy(t.before[0].label, t.textLabel, 8);
+            t.textOp = op, t.textTime = 5000, t.textNumber = (int32_t)t.textSeq * 10, ++t.textSeq, std::memset(t.textLabel, 0, 8), std::memcpy(t.textLabel, label, std::strlen(label));
+        };
+        check(textsSince(t, 0).empty(), "no text yet: none");
+        put(0x00BC, "SWE_DEA"), put(0x00BA, "M_FAIL");
+        auto got = textsSince(t, 0);
+        check(got.size() == 2 && !std::strncmp(got[0].label, "SWE_DEA", 8) && got[0].op == 0x00BC && !std::strncmp(got[1].label, "M_FAIL", 8), "two texts of one frame: both, in order");
+        check(got[0].number == 0 && got[1].number == 10, "each text keeps its own number");
+        check(textsSince(t, 1).size() == 1 && textsSince(t, 2).empty(), "one seen: only the other; both seen: none twice");
+        for (int k = 0; k < 20; ++k)
+            put(0x00BC, k & 1 ? "ODD" : "EVEN");
+        got = textsSince(t, 2);
+        check(got.size() == kTextsBefore + 1 && !std::strncmp(got.back().label, "ODD", 8), "a long gap: the last ones that still travel");
+        put(0x03E5, "12345678");
+        check(!std::strncmp(textsSince(t, t.textSeq - 1)[0].label, "12345678", 8), "a label of eight characters");
+    }
+    {
+        StateMsg c{};
+        c.cutSeq = 4;
+        check(sceneOf(c) == 0, "no scene");
+        c.flags = kOnMission | kLoadsCutscene;
+        const uint32_t loads = sceneOf(c);
+        c.flags = kOnMission | kInCutscene, ++c.cutSeq;
+        check(loads == 5 && sceneOf(c) == loads, "a cutscene has one number from its loading on");
+    }
+    check(!leftBehind(60.0f, 0.0f, false) && !leftBehind(60.0f, 5.0f, false), "who walks away from a host who stands there is left alone");
+    check(leftBehind(30.0f, 30.0f, false) && !leftBehind(15.0f, 30.0f, false), "the host went on: whoever is behind is brought along");
+    check(leftBehind(300.0f, 0.0f, true) && !leftBehind(10.0f, 0.0f, true), "from the hospital: back to the host");
+    // [sa fork] a label in a script variable
+    {
+        const auto word = [](bool global, uint32_t at) { return global && at == 0x40 ? 2u : !global && at == 5 ? 1u : 99u; };
+        bool g = false;
+        uint32_t at = 0;
+        size_t n = 0;
+        const uint8_t v10[] = {10, 0x34, 0x12}, v11[] = {11, 7, 0}, v12[] = {12, 0, 1, 0x40, 0, 3, 0x80}, v13[] = {13, 20, 0, 5, 0, 3, 0}, out[] = {13, 20, 0, 6, 0, 3, 0};
+        check(textVariable(v10, 3, word, g, at, n) && g && at == 0x1234 && n == 3, "label: a global text variable");
+        check(textVariable(v11, 3, word, g, at, n) && !g && at == 7 && n == 3, "label: a local text variable");
+        check(textVariable(v12, 7, word, g, at, n) && g && at == 0x100 + 2 * 8 && n == 7, "label: a global array, its index a global");
+        check(textVariable(v13, 7, word, g, at, n) && !g && at == 22 && n == 7, "label: a local array, its index a local");
+        check(!textVariable(out, 7, word, g, at, n) && !textVariable(v10, 2, word, g, at, n) && !textVariable(var, 3, word, g, at, n), "label: outside its array, cut off, or a number: not one");
+    }
 
     // 01E3's number: a constant, a global (its offset), a local (its index)
     {
@@ -163,6 +220,29 @@ int main()
         check(numberOperand(glob, 3, v, len, kind) && kind == 1 && v == 0x1234 && len == 3, "number: a global variable's offset");
         check(numberOperand(loc, 3, v, len, kind) && kind == 2 && v == 7 && len == 3, "number: a local variable's index");
         check(!numberOperand(flt, 5, v, len, kind), "number: a float is not one");
+    }
+    // [sa fork] the cylinder of a LOCATE check
+    {
+        const auto bits = [](float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+        const auto word = [&](bool global, uint32_t at) { return global && at == 0x40 ? bits(10.0f) : global && at == 0x48 ? bits(12.5f) : !global && at == 5 ? 2u : ~0u; };
+        std::vector<uint8_t> p;
+        const auto put = [&p](float f) { p.push_back(6), p.resize(p.size() + 4), std::memcpy(&p[p.size() - 4], &f, 4); };
+        p = {3, 1, 0, 2, 0x40, 0}; // a local's char, x in a global
+        put(20.0f), put(3.0f), put(4.0f), put(2.0f), put(2.0f), p.insert(p.end(), {4, 1});
+        Sphere s;
+        check(locateSphere(0x00FE, p.data(), p.size(), word, s) && s.pos[0] == 10.0f && s.pos[1] == 20.0f && s.pos[2] == 3.0f && s.radius == 4.0f && !s.ground, "LOCATE_CHAR_ANY_MEANS_3D: place and size");
+        check(!locateSphere(0x00FE, p.data(), p.size() - 1, word, s) && !locateSphere(0x00FE, p.data(), 0, word, s), "cut off: no cylinder");
+        check(!locateSphere(0x00F2, p.data(), p.size(), word, s), "another command: none");
+        p.back() = 0;
+        check(!locateSphere(0x00FE, p.data(), p.size(), word, s), "its flag is off: none");
+        p = {3, 1, 0, 7, 0x40, 0, 5, 0, 4, 0}; // element 2 of an array
+        put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
+        check(locateSphere(0x00EC, p.data(), p.size(), word, s) && s.pos[0] == 12.5f && s.radius == 5.0f && s.ground, "2D, out of an array: on the ground");
+        p[8] = 2; // an array of two
+        check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "outside its array: none");
+        p = {3, 1, 0, 2, 0x60, 0};
+        put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
+        check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "a variable with no number in it: none");
     }
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 

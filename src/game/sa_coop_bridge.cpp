@@ -4,10 +4,15 @@
 #include "game/sa_addr.h"
 #include "game/sa_coopmods.h"
 #include "game/sa_coopstory.h"
+#include "game/sa_storyprops.h"
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
+#include "game/sa_net_acts.h"
+#include "game/sa_net_boom.h"
 #include "game/sa_net_carlook.h"
+#include "game/sa_net_marks.h"
+#include "game/sa_net_modnames.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
 #include "util/clock.h"
@@ -16,6 +21,7 @@
 #include "game/sa_net_world.h"
 #include "game/sa_overlays.h"
 #include "game/sa_networld.h"
+#include "game/sa_population.h"
 #include "game/sa_puppet.h"
 #include "game/sa_script.h"
 #include "game/sa_trashtalk.h"
@@ -30,6 +36,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <atomic>
 #include <set>
@@ -44,7 +51,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -90,6 +97,15 @@ namespace gtasa::net::coop
         int32_t g_phonePed[sa_net::kMaxPlayers] = {};   // the ghost that was given the phone task (0: none)
         bool g_phoneOn[sa_net::kMaxPlayers] = {};
         double g_phoneSentAt = -1e9, g_phoneNext[sa_net::kMaxPlayers] = {};
+
+        // ---- what else a script has a player do: sa_net_acts.h ----
+        sa_net::acts::Now g_myAct;
+        void gearHeard(int from, const std::vector<uint8_t> &b)
+        {
+            sa_net::acts::Now act;
+            if (sa_net::acts::read(b, g_phone[from], act))
+                acts::heard(from, act, sa_clock::nowMsF());
+        }
 
         // ---- a driver's horn: while it is held, their car's copy here sounds (found on the PC: CVehicle +0x51C counts down the
         // horn's frames, +0x520 its pattern; the game counts it down, so it is written every frame) ----
@@ -196,6 +212,34 @@ namespace gtasa::net::coop
             std::fprintf(stderr, "[sa-coop] saves go to the normal card again\n");
         }
 
+        // ---- the host's traffic and pedestrian density count for everybody: u16 percent people, u16 cars, u8 u8 what its scripts set x 100 ----
+        population::Density g_hostDensity;
+        std::vector<uint8_t> g_densitySent;
+        double g_densitySentAt = -1e9;
+        void densityHeard(int from, const std::vector<uint8_t> &b)
+        {
+            const auto percent = [&b](size_t k) { return std::clamp(b[k] | b[k + 1] << 8, population::kMinDensity, population::kMaxDensity); };
+            if (from == 0 && b.size() == 6)
+                g_hostDensity = {percent(0), percent(2), std::min(b[4] / 100.0f, 1.0f), std::min(b[5] / 100.0f, 1.0f)};
+        }
+        void densityFrame(bool in, bool host, float metresToHost, double now, std::vector<uint8_t> &tell)
+        {
+            constexpr float kSameStreets = 400.0f; // farther away the host's mission does not clear a guest's streets
+            if (!in || host)
+                g_hostDensity = {};
+            population::Density d = g_hostDensity;
+            if (metresToHost > kSameStreets)
+                d.pedBase = d.carBase = 1.0f;
+            population::setHostDensity(d);
+            if (!in || !host)
+                return g_densitySent.clear();
+            const population::Density own = population::ownDensity();
+            const auto part = [](float base) { return static_cast<uint8_t>(std::lround(std::clamp(base, 0.0f, 1.0f) * 100.0f)); };
+            const std::vector<uint8_t> b{static_cast<uint8_t>(own.ped), static_cast<uint8_t>(own.ped >> 8), static_cast<uint8_t>(own.car), static_cast<uint8_t>(own.car >> 8), part(own.pedBase), part(own.carBase)};
+            if (b != g_densitySent || now - g_densitySentAt > 5000.0)
+                tell = g_densitySent = b, g_densitySentAt = now;
+        }
+
         // the parts of a body from one player, as they come (in order: events keep it)
         struct Partial
         {
@@ -220,7 +264,11 @@ namespace gtasa::net::coop
             case kCarLook: carlook::heard(from, body, g_seats[from].open); break;
             case kRiders: riders::heard(from, body); break;
             case kSwing: swing::heard(from, body, sa_clock::nowMsF()); break;
-            case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
+            case kMark: marks::heard(from, body); break;
+            case kFires: boom::firesHeard(from, body, sa_clock::nowMsF()); break;
+            case kDensity: densityHeard(from, body); break;
+            case kModNames: modnames::heard(from, body); break;
+            case kGear: gearHeard(from, body); break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
             }
@@ -250,11 +298,11 @@ namespace gtasa::net::coop
                 p = Partial{};
             }
         }
-        // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
+        // nothing is heard of this player any more: without their dents or horn until they tell of them again. Their clothes stay until they leave (frame)
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p);
-            g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
+            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
+            g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0, acts::forget(p);
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
         }
@@ -267,20 +315,29 @@ namespace gtasa::net::coop
                 send.push_back(e);
         }
     }
+    std::vector<sa_net::ModEvent> modNamesFor(uint8_t player) { return split(kModNames, g_seq++, modnames::body(), player); }
     int32_t ghostPedOf(int p) { return p >= 0 && p < sa_net::kMaxPlayers && p != g_own && g_seats[p].here ? g_seats[p].ped : 0; }
     const Seat &seatOf(int p)
     {
         static const Seat none;
         return p >= 0 && p < sa_net::kMaxPlayers && p != g_own ? g_seats[p] : none;
     }
-    sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart)
+    sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart, uint16_t &sub)
     {
         firstPart = e.count > 0 && (e.value[0] >> 8 & 0xFFu) == 0;
         const uint32_t type = e.id - kEventBase;
         if (type == kCarLook) // one car each, and told again every few seconds; a tyre someone shot is told once
             return (e.value[0] & 0xFFu) == 1u && e.count > 2 && (e.value[2] & 0xFFu) == carlook::kTyre ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Stale;
-        if (type == kSwing)
+        if (type == kSwing || type == kMark || type == kDensity)
             return sa_net::Standing::Kind::Stale;
+        if (firstPart && e.count > 2 && (type == kRiders || type == kStory)) // several kinds each, by the body's first byte
+        {
+            sub = e.value[2] & 0xFFu;
+            if (type == kRiders && sub == 2) // street cars: each body has other ones
+                return sa_net::Standing::Kind::Chat;
+            if (type == kStory && sub == coopstory::props::kSubProps && !(e.value[2] >> 16 & 0xFFu)) // only what moved: not in place of the whole list
+                sub |= 0x100u;
+        }
         return type == kTalk || type == kEmotes || type == kWingman || (type == kStory && e.from != 0) ? sa_net::Standing::Kind::Chat : sa_net::Standing::Kind::Latest;
     }
     int ownId() { return g_in ? g_own : -1; }
@@ -310,6 +367,9 @@ namespace gtasa::net::coop
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             if (g_seats[p].here && !seats[p].here)
                 forgetPlayer(p);
+        for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            if (g_seats[p].member && !seats[p].member) // the marker and the clothes stay until they leave: whoever sits there next starts clean
+                marks::forget(p), g_looks[p] = {};
         std::copy(std::begin(seats), std::end(seats), g_seats);
         if (!in)
         {
@@ -330,17 +390,20 @@ namespace gtasa::net::coop
                 coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
             }
             useNormalCard();
+            std::vector<uint8_t> none;
+            densityFrame(false, false, 0.0f, 0.0, none);
             if (g_hintsHeld) // left during a cutscene: held hints still wait for its end, then go on
                 holdHospitalHints(false);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_damage[p] = {}, g_matching[p] = {};
+                g_damage[p] = {}, g_matching[p] = {}, marks::forget(p), modnames::g_theirs[p] = {};
             carlook::forget(-1), riders::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
+                g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0, acts::forget(p);
+            acts::tidy(sa_clock::nowMsF(), g_lastOwn.area != 0, true);
             g_myPhone = false, g_phoneSentAt = -1e9;
             std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
             std::fill(std::begin(g_siren), std::end(g_siren), false), g_mySiren = false, g_lastOwn = {};
@@ -454,6 +517,20 @@ namespace gtasa::net::coop
                 put(kRiders, b, toAll, send);
         }
         put(kSwing, swing::tell(), toAll, send);
+        {
+            std::vector<sa_net::things::Fire> others;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own && seats[p].here && seats[p].area == g_lastOwn.area)
+                    others.push_back({seats[p].x, seats[p].y, seats[p].z});
+            put(kFires, boom::tellFires(others, sa_clock::nowMsF()), toAll, send);
+        }
+        {
+            std::vector<uint8_t> tell;
+            const Seat &me = g_lastOwn, &him = seats[0];
+            densityFrame(true, host, him.here ? std::hypot(me.x - him.x, me.y - him.y) : 0.0f, sa_clock::nowMsF(), tell);
+            put(kDensity, tell, toAll, send);
+        }
+        put(kMark, marks::tell(sa_clock::nowMsF()), toAll, send);
         { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             puppet::LocalState ls;
@@ -474,8 +551,11 @@ namespace gtasa::net::coop
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             puppet::LocalState ls;
             const bool phone = puppet::localState(ls) && ls.phone && !ls.inVehicle;
-            if (phone != g_myPhone || t - g_phoneSentAt > 3000.0)
-                g_myPhone = phone, g_phoneSentAt = t, put(kGear, std::vector<uint8_t>{static_cast<uint8_t>(phone ? 1 : 0)}, toAll, send);
+            const uint32_t me = sa_guest::rd32(a::kPlayersPed);
+            const sa_net::acts::Now act = acts::own(me && own >= 0 && seats[own].here && !seats[own].inVehicle ? me : 0);
+            if (phone != g_myPhone || !(act == g_myAct) || t - g_phoneSentAt > 3000.0)
+                g_myPhone = phone, g_myAct = act, g_phoneSentAt = t, put(kGear, sa_net::acts::write(phone, act), toAll, send);
+            acts::tidy(sa_clock::nowMsF(), g_lastOwn.area != 0 || act.is, false);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             {
                 const int32_t ped = p == own || seats[p].inVehicle ? 0 : seats[p].ped;

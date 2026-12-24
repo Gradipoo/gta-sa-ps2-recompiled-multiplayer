@@ -14,10 +14,19 @@
 namespace gtasa::coopstory
 {
 #pragma pack(push, 1)
+    struct TextMsg // [sa fork] one of the texts before the state's newest one
+    {
+        uint16_t op;
+        int16_t flag;
+        int32_t time;
+        char label[8];
+        int32_t number; // 01E3 PRINT_WITH_NUMBER_BIG: the number in it
+    };
+    constexpr int kTextsBefore = 7; // [sa fork] so a state carries the last eight
     struct StateMsg // host -> joiners
     {
         uint8_t sub;        // kSubState
-        uint8_t flags;      // kOnMission | kInCutscene | kSkipping
+        uint8_t flags;      // kOnMission | kInCutscene | kSkipping | kLoadsCutscene
         int16_t mission;    // the mission table index (the operand of 0417), -1: none
         uint32_t missionSeq; // +1 for each mission the host starts
         uint32_t cutSeq;    // +1 for each cutscene the host starts
@@ -29,7 +38,7 @@ namespace gtasa::coopstory
         float cutOffset[3]; // where the cutscene plays (SET_CUTSCENE_OFFSET 0244); all 0: not given
         char missionText[8]; // the mission's text table (LOAD_MISSION_TEXT 054C): the texts below and the cutscene's subtitles
         uint32_t textSeq;   // +1 for each text the host's mission shows
-        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP
+        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP, [sa fork] 01E3 PRINT_WITH_NUMBER_BIG (textNumber)
         int16_t textFlag;   // its third operand (PRINT_NOW / PRINT_BIG: the style or flag)
         int32_t textTime;   // its time in ms
         char textLabel[8];  // its key in the text table
@@ -44,7 +53,11 @@ namespace gtasa::coopstory
         int32_t passNumber;   // its number (the cash or the respect)
         int32_t passTime;     // its time in ms
         uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
-        uint8_t reserved2[3];
+        uint8_t wantedSeq;    // [sa fork] +1 for each time the mission sets or clears the wanted level
+        uint8_t wanted;       // what the last one made of it: 0 to 6, | kAtLeast: only when it is less
+        uint8_t reserved2;
+        int32_t textNumber;   // [sa fork] the newest text's number
+        TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
     };
     struct VoteMsg // joiner -> host
     {
@@ -54,7 +67,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(StateMsg) == 184 && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -64,9 +77,35 @@ namespace gtasa::coopstory
         std::memcpy(&out, body, std::min(n, sizeof out));
         return true;
     }
+    // [sa fork] The texts of a state that come after number `seen`, the oldest first; at most those the state still carries
+    inline std::vector<TextMsg> textsSince(const StateMsg &s, uint32_t seen)
+    {
+        std::vector<TextMsg> out;
+        const uint32_t many = s.textSeq - seen;
+        for (uint32_t back = std::min<uint32_t>(many, kTextsBefore + 1); back-- > 0;)
+        {
+            TextMsg t{};
+            if (back)
+                t = s.before[back - 1];
+            else
+                t.op = s.textOp, t.flag = s.textFlag, t.time = s.textTime, t.number = s.textNumber, std::memcpy(t.label, s.textLabel, 8);
+            if (t.op && t.label[0])
+                out.push_back(t);
+        }
+        return out;
+    }
     constexpr int kSpecialModel0 = 289; // slot k (1..10) is model 289 + k
     constexpr uint8_t kSubState = 1, kSubVote = 2;
-    constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4;
+    constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4, kLoadsCutscene = 8; // [sa fork] kLoadsCutscene: the next one (cutSeq + 1), with its name, its start is still to come
+    // [sa fork] the number of the cutscene the host plays or loads, 0: none
+    inline uint32_t sceneOf(const StateMsg &s) { return (s.flags & kInCutscene) ? s.cutSeq : (s.flags & kLoadsCutscene) ? s.cutSeq + 1 : 0u; }
+
+    // [sa fork] The mission's word on the wanted level (0110 clears it, 010D sets it, 010E sets it unless it is higher). Two that come before the
+    // friends have heard of the first (`before`: that one) are told as one.
+    constexpr uint8_t kAtLeast = 8;
+    inline uint8_t wantedWord(int32_t level, bool atLeast) { return (uint8_t)(std::clamp(level, 0, 6) | (atLeast ? kAtLeast : 0)); }
+    inline uint8_t wantedBoth(uint8_t before, uint8_t now) { return now & kAtLeast ? (uint8_t)((before & kAtLeast) | std::max(before & 7, now & 7)) : now; }
+    inline int wantedLevel(uint8_t word) { return std::min(word & 7, 6); }
 
     // more than half of the players in the game (the host counts)
     inline int votesNeeded(int players) { return std::max(1, players) / 2 + 1; }
@@ -135,6 +174,11 @@ namespace gtasa::coopstory
         y = hy + 2.0f * d[1];
     }
 
+    // [sa fork] One of the looks after a cutscene (or the hospital: `fell`): is this player, `apart` metres from the host, brought to them? Only when the
+    // host has gone on since then (`hostWent` metres); who walked away from a host who stands there is not.
+    constexpr float kNearM = 20.0f; // together
+    inline bool leftBehind(float apart, float hostWent, bool fell) { return apart > kNearM && (fell || hostWent > kNearM); }
+
     // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
     // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
     inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len)
@@ -158,6 +202,26 @@ namespace gtasa::coopstory
             out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
         }
         return len <= n;
+    }
+
+    // [sa fork] A text held in a script variable at `p`: types 10 / 11 (8 bytes, global / local), 16 / 17 (16 bytes) and arrays of them (12 / 13,
+    // 18 / 19: base, index variable, size, flags; 0x80: the index is a global), as sa_cleo.cpp reads them. `at`: a global's byte offset in the
+    // script space, a local's index. `word(global, at)`: the value of a variable. False: no such operand, or outside its array.
+    template <class Word>
+    bool textVariable(const uint8_t *p, size_t n, Word word, bool &global, uint32_t &at, size_t &len)
+    {
+        const uint8_t t = n ? p[0] : 0;
+        const auto u16 = [p](size_t k) { return (uint32_t)(p[k] | p[k + 1] << 8); };
+        if ((t == 10 || t == 11 || t == 16 || t == 17) && n >= 3)
+            return global = !(t & 1), at = u16(1), len = 3, true;
+        if ((t != 12 && t != 13 && t != 18 && t != 19) || n < 7)
+            return false;
+        global = !(t & 1), len = 7;
+        const uint32_t index = word((p[6] & 0x80) != 0, u16(3)), words = t < 16 ? 2u : 4u;
+        if (index >= (p[5] ? p[5] : 256u))
+            return false;
+        at = u16(1) + index * words * (global ? 4u : 1u);
+        return true;
     }
 
     // The cutscene name from LOAD_CUTSCENE's operand bytes `p` (at most `n`): see labelOperand.
@@ -278,6 +342,62 @@ namespace gtasa::coopstory
         }
         len = at;
         return true;
+    }
+
+    // [sa fork] A number at `p` that a constant, a variable or an array of them holds (types 7 / 8, laid out as textVariable's arrays).
+    template <class Word>
+    bool floatValue(const uint8_t *p, size_t n, Word word, float &v, size_t &len)
+    {
+        if (floatOperand(p, n, v, len))
+            return true;
+        const uint8_t t = n ? p[0] : 0;
+        const auto u16 = [p](size_t k) { return (uint32_t)(p[k] | p[k + 1] << 8); };
+        const bool array = t == 7 || t == 8;
+        if ((t != 2 && t != 3 && !array) || n < (array ? 7u : 3u))
+            return false;
+        const bool global = t == 2 || t == 7;
+        uint32_t at = u16(1);
+        if (array)
+        {
+            const uint32_t index = word((p[6] & 0x80) != 0, u16(3));
+            if (index >= (p[5] ? p[5] : 256u))
+                return false;
+            at += index * (global ? 4u : 1u);
+        }
+        const uint32_t w = word(global, at);
+        std::memcpy(&v, &w, 4), len = array ? 7 : 3;
+        return v > -20000.0f && v < 20000.0f; // no NaN either
+    }
+
+    // [sa fork] The red cylinder a LOCATE_CHAR_* (as markerLocate, in both forms) or LOCATE_CAR_3D (01B0) check draws while its last operand is 1.
+    // `ground`: it has no height of its own. `p`: the operands.
+    struct Sphere
+    {
+        float pos[3] = {}, radius = 0;
+        bool ground = false;
+    };
+    inline bool drawsSphere(uint16_t op) { return (op >= 0x00EC && op <= 0x00EE) || (op >= 0x00FE && op <= 0x0103) || op == 0x01B0; }
+    template <class Word>
+    bool locateSphere(uint16_t op, const uint8_t *p, size_t n, Word word, Sphere &s)
+    {
+        if (!drawsSphere(op))
+            return false;
+        const int axes = op <= 0x00EE ? 2 : 3;
+        size_t at = operandLen(p, n), len = 0;
+        float v[6] = {};
+        if (!at)
+            return false; // whom it asks about
+        for (int k = 0; k < 2 * axes; ++k, at += len)
+            if (!floatValue(p + at, n - at, word, v[k], len))
+                return false;
+        int32_t on = 0;
+        int kind = 0;
+        if (!numberOperand(p + at, n - at, on, len, kind) || !(kind ? word(kind == 1, (uint32_t)on) : (uint32_t)on))
+            return false;
+        s.pos[0] = v[0], s.pos[1] = v[1], s.pos[2] = axes == 3 ? v[2] : 0.0f;
+        s.radius = std::max(v[axes], v[axes + 1]);
+        s.ground = axes == 2 || v[2] <= -100.0f;
+        return s.radius > 0.0f && s.radius < 200.0f;
     }
 
     // The offsets in `img[from, to)` of the marker checks that lead to a story mission. The main script is cut into its scripts at
