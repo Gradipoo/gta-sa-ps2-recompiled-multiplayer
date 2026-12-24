@@ -1,4 +1,4 @@
-// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on. The others are told a
+// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on, sit at the barber's. The others are told a
 // number of this list, never a name, so nobody can make another game play an animation that is not in it. game/sa_net_acts.h shows it.
 //
 // No name here is backed by the repository: they are the ones the PC version's animation files are known to have, and the console's are
@@ -39,7 +39,19 @@ namespace sa_net::acts
         {"gym_free_loop", "Freeweights", How::Loop}, {"gym_free_putdown", "Freeweights", How::Once}, {"gym_free_celebrate", "Freeweights", How::Once}, {"gym_barbell", "Freeweights", How::Stay},
         {"CLO_Pose_In", "CLOTHES", How::Stay}, {"CLO_Pose_In_O", "CLOTHES", How::Stay}, {"CLO_Pose_Loop", "CLOTHES", How::Loop}, {"CLO_Pose_Torso", "CLOTHES", How::Stay}, {"CLO_Pose_Legs", "CLOTHES", How::Stay},
         {"CLO_Pose_Shoes", "CLOTHES", How::Stay}, {"CLO_Pose_Hat", "CLOTHES", How::Stay}, {"CLO_Pose_Watch", "CLOTHES", How::Stay}, {"CLO_Pose_Out", "CLOTHES", How::Once}, {"CLO_Pose_Out_O", "CLOTHES", How::Once},
-        {"CLO_Buy", "CLOTHES", How::Once}, {"CLO_In", "CLOTHES", How::Once}, {"CLO_Out", "CLOTHES", How::Once}};
+        {"CLO_Buy", "CLOTHES", How::Once}, {"CLO_In", "CLOTHES", How::Once}, {"CLO_Out", "CLOTHES", How::Once},
+        // the barber's chair and the tattoo shop: what the customer does (the barber and the tattooist are the shop's own people)
+        {"BRB_Sit_In", "HAIRCUTS", How::Stay}, {"BRB_Sit_Loop", "HAIRCUTS", How::Loop}, {"BRB_Sit_Out", "HAIRCUTS", How::Once}, {"BRB_Hair_01", "HAIRCUTS", How::Stay}, {"BRB_Hair_02", "HAIRCUTS", How::Stay},
+        {"BRB_Beard_01", "HAIRCUTS", How::Stay}, {"BRB_Buy", "HAIRCUTS", How::Once},
+        {"TAT_Sit_In_P", "TATTOOS", How::Stay}, {"TAT_Sit_Loop_P", "TATTOOS", How::Loop}, {"TAT_Sit_Out_P", "TATTOOS", How::Once}, {"TAT_Back_Sit_In_P", "TATTOOS", How::Stay}, {"TAT_Back_Sit_Loop_P", "TATTOOS", How::Loop},
+        {"TAT_Back_Sit_Out_P", "TATTOOS", How::Once}, {"TAT_ArmL_In_P", "TATTOOS", How::Stay}, {"TAT_ArmL_Pose_P", "TATTOOS", How::Loop}, {"TAT_ArmL_Out_P", "TATTOOS", How::Once}, {"TAT_ArmR_In_P", "TATTOOS", How::Stay},
+        {"TAT_ArmR_Pose_P", "TATTOOS", How::Loop}, {"TAT_ArmR_Out_P", "TATTOOS", How::Once}, {"TAT_Back_In_P", "TATTOOS", How::Stay}, {"TAT_Back_Pose_P", "TATTOOS", How::Loop}, {"TAT_Back_Out_P", "TATTOOS", How::Once},
+        {"TAT_Bel_In_P", "TATTOOS", How::Stay}, {"TAT_Bel_Pose_P", "TATTOOS", How::Loop}, {"TAT_Bel_Out_P", "TATTOOS", How::Once}, {"TAT_Che_In_P", "TATTOOS", How::Stay}, {"TAT_Che_Pose_P", "TATTOOS", How::Loop},
+        {"TAT_Che_Out_P", "TATTOOS", How::Once},
+        // dates, things picked up and put down, a bomb laid
+        {"Playa_Kiss_01", "KISSING", How::Once}, {"Playa_Kiss_02", "KISSING", How::Once}, {"Playa_Kiss_03", "KISSING", How::Once}, {"gift_give", "KISSING", How::Once},
+        {"liftup", "CARRY", How::Once}, {"liftup05", "CARRY", How::Once}, {"liftup105", "CARRY", How::Once}, {"putdwn", "CARRY", How::Once}, {"putdwn05", "CARRY", How::Once}, {"putdwn105", "CARRY", How::Once},
+        {"BOM_Plant", "BOMBER", How::Once}, {"BOM_Plant_In", "BOMBER", How::Stay}, {"BOM_Plant_Loop", "BOMBER", How::Loop}, {"BOM_Plant_2Idle", "BOMBER", How::Once}};
     constexpr uint8_t kLastAct = static_cast<uint8_t>(std::size(kActs) - 1);
     constexpr size_t kLongestName = 23; // what the game's task keeps of one
 
