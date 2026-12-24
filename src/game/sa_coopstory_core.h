@@ -20,6 +20,7 @@ namespace gtasa::coopstory
         int16_t flag;
         int32_t time;
         char label[8];
+        int32_t number; // 01E3 PRINT_WITH_NUMBER_BIG: the number in it
     };
     constexpr int kTextsBefore = 7; // [sa fork] so a state carries the last eight
     struct StateMsg // host -> joiners
@@ -37,7 +38,7 @@ namespace gtasa::coopstory
         float cutOffset[3]; // where the cutscene plays (SET_CUTSCENE_OFFSET 0244); all 0: not given
         char missionText[8]; // the mission's text table (LOAD_MISSION_TEXT 054C): the texts below and the cutscene's subtitles
         uint32_t textSeq;   // +1 for each text the host's mission shows
-        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP
+        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP, [sa fork] 01E3 PRINT_WITH_NUMBER_BIG (textNumber)
         int16_t textFlag;   // its third operand (PRINT_NOW / PRINT_BIG: the style or flag)
         int32_t textTime;   // its time in ms
         char textLabel[8];  // its key in the text table
@@ -55,6 +56,7 @@ namespace gtasa::coopstory
         uint8_t wantedSeq;    // [sa fork] +1 for each time the mission sets or clears the wanted level
         uint8_t wanted;       // what the last one made of it: 0 to 6, | kAtLeast: only when it is less
         uint8_t reserved2;
+        int32_t textNumber;   // [sa fork] the newest text's number
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
     };
     struct VoteMsg // joiner -> host
@@ -65,7 +67,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(TextMsg) == 16 && sizeof(StateMsg) == 184 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -86,7 +88,7 @@ namespace gtasa::coopstory
             if (back)
                 t = s.before[back - 1];
             else
-                t.op = s.textOp, t.flag = s.textFlag, t.time = s.textTime, std::memcpy(t.label, s.textLabel, 8);
+                t.op = s.textOp, t.flag = s.textFlag, t.time = s.textTime, t.number = s.textNumber, std::memcpy(t.label, s.textLabel, 8);
             if (t.op && t.label[0])
                 out.push_back(t);
         }

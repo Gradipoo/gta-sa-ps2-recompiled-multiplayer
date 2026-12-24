@@ -131,7 +131,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 296 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (296 bytes)");
+    check(sizeof(StateMsg) == 328 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (328 bytes)");
 
     // [0.4.2] the host's interior and its "mission passed", appended: an older host's 156 bytes still read, with them zero
     StateMsg full{};
@@ -168,13 +168,14 @@ int main()
         const auto put = [&t](uint16_t op, const char *label) {
             for (int k = kTextsBefore - 1; k > 0; --k)
                 t.before[k] = t.before[k - 1];
-            t.before[0].op = t.textOp, t.before[0].time = t.textTime, std::memcpy(t.before[0].label, t.textLabel, 8);
-            t.textOp = op, t.textTime = 5000, ++t.textSeq, std::memset(t.textLabel, 0, 8), std::memcpy(t.textLabel, label, std::strlen(label));
+            t.before[0].op = t.textOp, t.before[0].time = t.textTime, t.before[0].number = t.textNumber, std::memcpy(t.before[0].label, t.textLabel, 8);
+            t.textOp = op, t.textTime = 5000, t.textNumber = (int32_t)t.textSeq * 10, ++t.textSeq, std::memset(t.textLabel, 0, 8), std::memcpy(t.textLabel, label, std::strlen(label));
         };
         check(textsSince(t, 0).empty(), "no text yet: none");
         put(0x00BC, "SWE_DEA"), put(0x00BA, "M_FAIL");
         auto got = textsSince(t, 0);
         check(got.size() == 2 && !std::strncmp(got[0].label, "SWE_DEA", 8) && got[0].op == 0x00BC && !std::strncmp(got[1].label, "M_FAIL", 8), "two texts of one frame: both, in order");
+        check(got[0].number == 0 && got[1].number == 10, "each text keeps its own number");
         check(textsSince(t, 1).size() == 1 && textsSince(t, 2).empty(), "one seen: only the other; both seen: none twice");
         for (int k = 0; k < 20; ++k)
             put(0x00BC, k & 1 ? "ODD" : "EVEN");

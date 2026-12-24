@@ -120,6 +120,7 @@ namespace gtasa::coopstory
             int16_t textFlag = 0;
             int32_t textTime = 0;
             char textLabel[9] = {};
+            int32_t textNumber = 0; // [sa fork]
             TextMsg before[kTextsBefore] = {}; // [sa fork] the ones before it, the newest first
             Clock::time_point textAt{};
             uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
@@ -547,6 +548,8 @@ namespace gtasa::coopstory
                         script::call(kOpPrintHelp, {script::Arg::text(label)}, [](const script::Result &) {});
                     else if (t.op == kOpPrintNow || t.op == kOpPrintBig || t.op == kOpPrint)
                         script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
+                    else if (t.op == kOpPrintNumberBig) // [sa fork]
+                        script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.number), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
                     else
                         continue;
                     g_textsShown.fetch_add(1);
@@ -697,6 +700,20 @@ namespace gtasa::coopstory
             }
         }
 
+        // [sa fork] the host: its mission shows a text
+        void noteText(uint16_t op, const char (&label)[9], int32_t time, int32_t flag, int32_t number)
+        {
+            const auto now = Clock::now();
+            if (op == L.textOp && !std::memcmp(label, L.textLabel, 8) && now - L.textAt < std::chrono::milliseconds(kSameTextMs))
+                return; // shown again every frame: it does not push the others out
+            for (int k = kTextsBefore - 1; k > 0; --k)
+                L.before[k] = L.before[k - 1];
+            L.before[0].op = L.textOp, L.before[0].flag = L.textFlag, L.before[0].time = L.textTime, L.before[0].number = L.textNumber;
+            std::memcpy(L.before[0].label, L.textLabel, 8);
+            std::memcpy(L.textLabel, label, 9);
+            L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, L.textNumber = number, L.textAt = now, ++L.textSeq, g_dirty = true;
+        }
+
         std::string describe()
         {
             std::lock_guard<std::mutex> lock(g_mu);
@@ -809,15 +826,7 @@ namespace gtasa::coopstory
                 return;
             if (op != kOpPrintHelp && (!numberOf(script, p + len, 20 - len, time, l2, k1) || !numberOf(script, p + len + l2, 20 - len - l2, flag, l3, k2) || !k1 || !k2))
                 return; // a time or style this game cannot read: not shared
-            const auto now = Clock::now();
-            if (op == L.textOp && !std::memcmp(label, L.textLabel, 8) && now - L.textAt < std::chrono::milliseconds(kSameTextMs))
-                break; // [sa fork] shown again every frame: it does not push the others out
-            for (int k = kTextsBefore - 1; k > 0; --k)
-                L.before[k] = L.before[k - 1];
-            L.before[0].op = L.textOp, L.before[0].flag = L.textFlag, L.before[0].time = L.textTime;
-            std::memcpy(L.before[0].label, L.textLabel, 8);
-            std::memcpy(L.textLabel, label, 9);
-            L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, L.textAt = now, ++L.textSeq, g_dirty = true;
+            noteText(op, label, time, flag, 0);
             break;
         }
         case kOpLoadSpecial:
@@ -843,8 +852,15 @@ namespace gtasa::coopstory
             size_t len = 0, l2 = 0, l3 = 0, l4 = 0;
             int32_t number = 0, time = 5000, style = 1;
             bool known = true;
-            if (!labelOf(script, p, 20, label, len) || !missionPassedLabel(label) || !numberOf(script, p + len, 20 - len, number, l2, known))
+            if (!labelOf(script, p, 20, label, len) || !numberOf(script, p + len, 20 - len, number, l2, known))
                 return;
+            if (!missionPassedLabel(label)) // [sa fork] a text like the others, with a number in it
+            {
+                bool k1 = true, k2 = true;
+                if (known && numberOf(script, p + len + l2, 20 - len - l2, time, l3, k1) && numberOf(script, p + len + l2 + l3, 20 - len - l2 - l3, style, l4, k2) && k1 && k2)
+                    noteText(op, label, time, style, number);
+                return;
+            }
             if (intOperand(p + len + l2, 20 - len - l2, time, l3))
                 intOperand(p + len + l2 + l3, 20 - len - l2 - l3, style, l4);
             std::memcpy(L.passLabel, label, 9);
@@ -1005,7 +1021,7 @@ namespace gtasa::coopstory
             std::memcpy(s.cutOffset, L.cutOffset, sizeof s.cutOffset);
             s.cutArea = L.cutHeld ? L.area : L.cutArea;
             std::memcpy(s.missionText, L.missionText, 8);
-            s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime;
+            s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime, s.textNumber = L.textNumber;
             std::memcpy(s.textLabel, L.textLabel, 8);
             std::memcpy(s.before, L.before, sizeof s.before);
             for (int k = 0; k < 10; ++k)
