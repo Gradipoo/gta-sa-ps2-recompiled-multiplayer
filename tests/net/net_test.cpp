@@ -1713,13 +1713,13 @@ static void whoseStreets()
     int with[kMaxPlayers];
     std::fill(std::begin(with), std::end(with), -1);
     Seat s[kMaxPlayers];
-    s[0] = at(0), s[1] = at(70), s[2] = at(175);
+    s[0] = at(0), s[1] = at(35), s[2] = at(87);
     streets::choose(s, with);
     check(with[0] == -1 && with[1] == 0 && with[2] == -1, "near share, the third is on its own");
-    s[1] = at(100);
+    s[1] = at(50);
     streets::choose(s, with);
     check(with[1] == 0 && with[2] == -1, "a convoy: the middle one still follows the first, so the last one fills its own streets");
-    s[1] = at(115);
+    s[1] = at(57);
     streets::choose(s, with);
     check(with[1] == -1 && with[2] == 1, "too far from the first: the middle one leads, the last one follows it");
     s[2].wanted = true;
@@ -1728,7 +1728,7 @@ static void whoseStreets()
     s[2].still = true;
     streets::choose(s, with);
     check(with[2] == -1 && with[1] == -1, "one in the pause menu does not");
-    s[2] = at(115), s[2].job = true;
+    s[2] = at(57), s[2].job = true;
     streets::choose(s, with);
     check(with[2] == -1 && with[1] == 2, "who is on a side job leads: the fares are people of its own streets");
     s[1].wanted = true;
@@ -1736,11 +1736,15 @@ static void whoseStreets()
     check(with[1] == -1 && with[2] == 1, "but the police come first");
     s[1].wanted = false, s[2].job = false, s[2].still = true;
     streets::choose(s, with);
-    s[2] = at(115), s[2].area = 3;
+    s[2] = at(57), s[2].area = 3;
     streets::choose(s, with);
     check(with[2] == -1, "nor is anybody shared with a room");
-    s[2] = Seat{}, s[1] = at(100);
-    int late[kMaxPlayers], early[kMaxPlayers]; // 100 m apart: it counts who followed whom, and who joined a moment ago hears it from them
+    s[2] = Seat{}, s[1] = at(10), s[0].pos[2] = 60;
+    streets::choose(s, with);
+    check(with[1] == -1, "who flies over the others does not make their streets");
+    s[0].pos[2] = 0;
+    s[2] = Seat{}, s[1] = at(50);
+    int late[kMaxPlayers], early[kMaxPlayers]; // 50 m apart: it counts who followed whom, and who joined a moment ago hears it from them
     std::fill(std::begin(late), std::end(late), -1), std::fill(std::begin(early), std::end(early), -1);
     early[1] = late[1] = 0;
     streets::choose(s, early), streets::choose(s, late);

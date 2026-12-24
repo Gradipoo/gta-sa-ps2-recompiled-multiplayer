@@ -11,7 +11,9 @@
 
 namespace sa_net::streets
 {
-    constexpr float kShareWithin = 80.0f, kShareUntil = 110.0f; // metres between players who have one traffic
+    // Metres between players who have one traffic. The game makes people only some 50 m around its player: who shared it from 55 to 110 m away
+    // had 4 people around them instead of 20. Height counts more: who flies over the others does not make their streets.
+    constexpr float kShareWithin = 42.0f, kShareUntil = 54.0f, kHeightCounts = 2.5f;
     // A part of a Crowd that was overtaken on its way: `time` and `last`, the newest had of that car or person, are on its owner's clock. Far
     // below, that clock was set anew.
     constexpr int32_t kClockAnewMs = 5000;
@@ -62,7 +64,7 @@ namespace sa_net::streets
                 if (!leads[q] || seats[p].area != seats[q].area)
                     continue;
                 const float *x = seats[p].pos, *y = seats[q].pos;
-                if (std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < (with[p] == q ? kShareUntil : kShareWithin))
+                if (std::hypot(x[0] - y[0], x[1] - y[1], kHeightCounts * (x[2] - y[2])) < (with[p] == q ? kShareUntil : kShareWithin))
                     leads[p] = false, now[p] = q;
             }
         }

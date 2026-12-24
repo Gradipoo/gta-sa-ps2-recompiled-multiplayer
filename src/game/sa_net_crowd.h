@@ -85,6 +85,8 @@ void take(uint32_t car, double now);
 bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
     bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
     bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's
+    // [sa fork] the copies (people or cars) farther than `beyond` metres from this player
+    void eachFarCopy(bool cars, float beyond, const std::function<void(uint32_t)> &fn);
     uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there
     void worldGone();
     // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod

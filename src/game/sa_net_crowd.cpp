@@ -2094,6 +2094,18 @@ namespace gtasa::net::crowd
         const int32_t h = scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped);
         return h && g_foreignPeds.count(h) && std::none_of(g_held.begin(), g_held.end(), [h](uint32_t which) { const auto it = g_copies.find(which); return it != g_copies.end() && it->second.ped == h; });
     }
+    void eachFarCopy(bool cars, float beyond, const std::function<void(uint32_t)> &fn)
+    {
+        const uint32_t me = rd32(a::kPlayersPed);
+        if (!sa_guest::inRam(me, n::kPedPoolStride) || !rd32(me + n::kEntMatrix))
+            return;
+        float mine[3], at[3];
+        entityPosition(me, mine);
+        for (const int32_t h : cars ? g_foreignCars : g_foreignPeds)
+            if (const uint32_t e = cars ? carOf(h) : pedOf(h); e && rd32(e + n::kEntMatrix))
+                if (entityPosition(e, at); std::hypot(at[0] - mine[0], at[1] - mine[1]) > beyond)
+                    fn(e);
+    }
     bool isCopy(uint32_t ped) { return g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)) != 0; }
     uint32_t entityNamed(uint32_t which, int own)
     {

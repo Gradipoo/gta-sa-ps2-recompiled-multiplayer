@@ -257,7 +257,7 @@ again by itself. For a long evening a computer is the better host.
 | the other players: walking, running, jumping, crouching, aiming and shooting, their weapon, their car with its colours | the police and the wanted level |
 | names over their heads, dots on the radar and the map, names on the zoomed map | money, weapons, health, clothes, progress |
 | the host's time of day and weather | pickups, parked cars of missions, garages |
-| traffic and pedestrians, while you are within about 80 m of each other | traffic and pedestrians, when you are further apart |
+| traffic and pedestrians, while you are within about 45 m of each other | traffic and pedestrians, when you are further apart |
 
 **Riding along.** Stand next to a friend's car and press the button that enters cars. Press it again to get out. You have to be on foot: in a
 car of your own the button gets you out of that one first. A car takes as many friends as it has seats; bicycles, tanks and toy cars take none.
@@ -509,9 +509,9 @@ ordinary walk and run, and steps only to the side and back.
 (`sa_net_shots.cpp`); whom it hit is for the shooter's game to say. A car or person you drive into moves in your game at once, by the game's own
 physics. Its owner's game gets the push as an event, does the same, and your copy is led back to what the owner says (`sa_net_touch.cpp`).
 
-**The streets.** Two players within 80 m share one traffic. The one with the lower number (a wanted player first) makes new cars and people, the other's
+**The streets.** Two players within 42 m share one traffic ([sa fork] it was 80 m: the game makes people only some 50 m around its player, so who was farther off had empty streets). The one with the lower number (a wanted player first) makes new cars and people, the other's
 generators pause. Each car and person belongs to the game that made it; about 15 times a second that game sends the ones near the other
-player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first ([sa fork] who is sent stays, unless another one is 25 m nearer). Beyond 110 m both make their own again; what is
+player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first ([sa fork] who is sent stays, unless another one is 25 m nearer). Beyond 54 m, or with one of them flying over the other, both make their own again; what is
 already there stays visible to the other player up to about 180 m.
 
 With five players or more a game holds at most about 100 people and 90 cars, its own and the copies together (`kMostPeople`, `kMostCars` in
