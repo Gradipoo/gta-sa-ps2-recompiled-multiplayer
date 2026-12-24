@@ -5,10 +5,12 @@
 // when it changes; a joiner sends its vote while a shared cutscene runs. Whole state each time, so a lost packet is replaced by
 // the next one.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace gtasa::coopstory
@@ -22,6 +24,7 @@ namespace gtasa::coopstory
         char label[8];
         int32_t number; // 01E3 PRINT_WITH_NUMBER_BIG: the number in it
     };
+    constexpr int kMostDoors = 8; // [sa fork]
     constexpr int kTextsBefore = 7; // [sa fork] so a state carries the last eight
     struct StateMsg // host -> joiners
     {
@@ -58,6 +61,12 @@ namespace gtasa::coopstory
         uint8_t reserved2;
         int32_t textNumber;   // [sa fork] the newest text's number
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
+        // [sa fork] the police limits the mission has set (01F0 SET_MAX_WANTED_LEVEL, 03C7 SET_WANTED_MULTIPLIER): see limitsOf
+        uint8_t limits;       // kLimitMax | kLimitCrime: which of the two
+        uint8_t maxWanted;    // 0 to 6 stars
+        uint8_t reserved3[2];
+        float crime;          // how fast stars come: 1 is the game's own
+        char doors[kMostDoors][8]; // [sa fork] the entrances the mission has open (07FB SWITCH_ENTRY_EXIT), by name as its script writes it; empty: none
     };
     struct VoteMsg // joiner -> host
     {
@@ -67,7 +76,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) + 8 + 8 * kMostDoors && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -106,6 +115,63 @@ namespace gtasa::coopstory
     inline uint8_t wantedWord(int32_t level, bool atLeast) { return (uint8_t)(std::clamp(level, 0, 6) | (atLeast ? kAtLeast : 0)); }
     inline uint8_t wantedBoth(uint8_t before, uint8_t now) { return now & kAtLeast ? (uint8_t)((before & kAtLeast) | std::max(before & 7, now & 7)) : now; }
     inline int wantedLevel(uint8_t word) { return std::min(word & 7, 6); }
+
+    // [sa fork] The mission's police limits, as heard; -1: the mission has set none (or not one the game knows)
+    constexpr uint8_t kLimitMax = 1, kLimitCrime = 2;
+    struct Limits
+    {
+        int max = -1;
+        float crime = -1.0f;
+    };
+    inline Limits limitsOf(const StateMsg &s)
+    {
+        Limits l;
+        if ((s.limits & kLimitMax) && s.maxWanted <= 6)
+            l.max = s.maxWanted;
+        if ((s.limits & kLimitCrime) && s.crime >= 0.0f && s.crime <= 100.0f) // no NaN either
+            l.crime = s.crime;
+        return l;
+    }
+
+    // [sa fork] The entrances the mission has open: the latest word on each name counts; of more than kMostDoors the oldest goes.
+    inline bool doorName(const std::string &name)
+    {
+        return !name.empty() && name.size() <= 8 && std::all_of(name.begin(), name.end(), [](char c) { return c > ' ' && c < 127; });
+    }
+    struct Doors
+    {
+        std::vector<std::string> open;
+        bool note(const std::string &name, bool opens) // true: news
+        {
+            if (!doorName(name))
+                return false;
+            const auto it = std::find(open.begin(), open.end(), name);
+            if (opens == (it != open.end()))
+                return false;
+            if (!opens)
+                return open.erase(it), true;
+            if (open.size() >= kMostDoors)
+                open.erase(open.begin());
+            return open.push_back(name), true;
+        }
+        void tell(StateMsg &s) const
+        {
+            std::memset(s.doors, 0, sizeof s.doors);
+            for (size_t k = 0; k < open.size() && k < kMostDoors; ++k)
+                std::memcpy(s.doors[k], open[k].data(), std::min<size_t>(8, open[k].size()));
+        }
+    };
+    inline std::vector<std::string> doorsOf(const StateMsg &s)
+    {
+        std::vector<std::string> out;
+        for (const char (&d)[8] : s.doors)
+        {
+            const std::string name(d, std::find(d, d + 8, '\0'));
+            if (doorName(name))
+                out.push_back(name);
+        }
+        return out;
+    }
 
     // more than half of the players in the game (the host counts)
     inline int votesNeeded(int players) { return std::max(1, players) / 2 + 1; }
@@ -174,6 +240,60 @@ namespace gtasa::coopstory
         y = hy + 2.0f * d[1];
     }
 
+    // [sa fork] Where a joiner's car is put when the mission starts or moves the host: `nodes` are the road's points around the host, as the game gave
+    // them. Each player begins with another one, never nearer to the host than kRoadClear; the first of the list that is free is taken. `turned`: `heading` (degrees,
+    // 0 north, against the clock) is along the road, to the next point; without another point near, the car keeps its own.
+    struct RoadSpot
+    {
+        float pos[3];
+        float heading;
+        bool turned;
+    };
+    constexpr float kRoadAway = 60.0f, kRoadClear = 8.0f, kRoadLevel = 25.0f;
+    inline std::vector<RoadSpot> roadSpots(const std::vector<RoadSpot> &nodes, const float host[3], int seat)
+    {
+        const auto apart = [](const float *a, const float *b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
+        std::vector<RoadSpot> all, own, out;
+        for (const RoadSpot &n : nodes)
+            if (apart(n.pos, host) <= kRoadAway && std::fabs(n.pos[2] - host[2]) <= kRoadLevel && // (no NaN either)
+                std::none_of(all.begin(), all.end(), [&](const RoadSpot &o) { return apart(o.pos, n.pos) < kRoadClear; }))
+                all.push_back({{n.pos[0], n.pos[1], n.pos[2]}, 0.0f, false});
+        std::sort(all.begin(), all.end(), [&](const RoadSpot &a, const RoadSpot &b) { return apart(a.pos, host) < apart(b.pos, host); });
+        // `on` metres along the road from it
+        const auto put = [&](const RoadSpot &n, float on) {
+            const RoadSpot *next = nullptr;
+            for (const RoadSpot &o : all)
+                if (const float d = apart(o.pos, n.pos); d > 0.0f && (!next || d < apart(next->pos, n.pos)))
+                    next = &o;
+            RoadSpot s = n;
+            if (next)
+            {
+                const float part = on / apart(next->pos, n.pos);
+                for (int k = 0; k < 3; ++k)
+                    s.pos[k] += (next->pos[k] - n.pos[k]) * part;
+                s.turned = true, s.heading = std::atan2(n.pos[0] - next->pos[0], next->pos[1] - n.pos[1]) * 57.29578f;
+                if (part > 0.6f)
+                    return;
+            }
+            else if (on != 0.0f)
+                return;
+            if (apart(s.pos, host) >= kRoadClear)
+                out.push_back(s);
+        };
+        for (const RoadSpot &n : all)
+            if (apart(n.pos, host) >= kRoadClear)
+                own.push_back(n);
+        const size_t many = own.size(), first = static_cast<size_t>(std::max(1, seat) - 1);
+        if (!many)
+            return out;
+        put(own[first % many], kRoadClear * static_cast<float>(first / many));
+        for (size_t k = 0; k < many; ++k) // taken: a car's length on from one of them, which is nobody's first
+            put(own[(first + k) % many], kRoadClear * static_cast<float>(first / many + 1));
+        for (size_t k = 0; first >= many && k < 2 * many; ++k) // more drivers than places: any that is free
+            put(own[(first + k) % many], k < many ? kRoadClear : 0.0f);
+        return out;
+    }
+
     // [sa fork] One of the looks after a cutscene (or the hospital: `fell`): is this player, `apart` metres from the host, brought to them? Only when the
     // host has gone on since then (`hostWent` metres); who walked away from a host who stands there is not.
     constexpr float kNearM = 20.0f; // together
@@ -181,7 +301,8 @@ namespace gtasa::coopstory
 
     // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
     // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
-    inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len)
+    // [sa fork] `asWritten`: its small letters stay small.
+    inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len, bool asWritten = false)
     {
         std::memset(out, 0, 9);
         if (n == 0)
@@ -199,7 +320,7 @@ namespace gtasa::coopstory
         for (size_t i = 0; i < width && i < 8 && at + i < n && p[at + i]; ++i)
         {
             const char c = (char)p[at + i];
-            out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+            out[i] = (c >= 'a' && c <= 'z' && !asWritten) ? (char)(c - 32) : c;
         }
         return len <= n;
     }

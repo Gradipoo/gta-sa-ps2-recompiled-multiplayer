@@ -2554,6 +2554,8 @@ namespace gtasa::trainer
             setFreecam(false);
         plForbidden();
     }
+    bool setMaxWanted(int level) { return plSetMaxWanted(level); } // [sa fork]
+    bool ownMaxWanted(std::function<void(int)> then) { return plOwnMaxWanted(std::move(then)); }
     uint8_t *guestRam() { return t_ramView ? t_ramView : g_installed ? g_ram : nullptr; } // t_ramView: game/sa_ramview.h
     bool postGuest(GuestStepFn step, bool changesGame)
     {

@@ -85,7 +85,7 @@
             if (!on)
             {
                 const int prev = g_pl.prevMax.load();
-                script::call(kOpSetMaxWanted, {Arg::integer(prev > 0 ? prev : 6)}, [](const script::Result &) {});
+                script::call(kOpSetMaxWanted, {Arg::integer(prev >= 0 ? prev : 6)}, [](const script::Result &) {});
                 g_pl.prevMax = -1;
             }
             plSaveState();
@@ -129,12 +129,32 @@
             if (!script::call(kOpClearWanted, {Arg::integer(0)}, [](const script::Result &) { g_pl.clearBusy = false; }))
                 g_pl.clearBusy = false;
         }
+        // [sa fork] see sa_trainer.h
+        bool plSetMaxWanted(int level)
+        {
+            if (g_pl.neverWanted.load() && !g_plOff)
+            {
+                g_pl.prevMax = level;
+                if (g_pl.maxApplied.load() && !g_forbidden.load())
+                    return true;
+            }
+            return script::call(kOpSetMaxWanted, {Arg::integer(level)}, [](const script::Result &) {});
+        }
+        bool plOwnMaxWanted(std::function<void(int)> then)
+        {
+            if (const int prev = g_pl.prevMax.load(); g_pl.neverWanted.load() && !g_plOff && prev >= 0)
+                return then(prev), true;
+            return script::call(kOpGetMaxWanted, {Arg::out()}, [then](const script::Result &r) {
+                const int now = r.ok && !r.out.empty() ? r.out[0].asInt() : 0;
+                then(now > 0 && now <= 6 ? now : 6);
+            });
+        }
         void plForbidden()
         {
             if (!g_pl.neverWanted.load())
                 return;
             const int prev = g_pl.prevMax.load();
-            script::call(kOpSetMaxWanted, {Arg::integer(prev > 0 ? prev : 6)}, [](const script::Result &) {});
+            script::call(kOpSetMaxWanted, {Arg::integer(prev >= 0 ? prev : 6)}, [](const script::Result &) {});
             g_pl.maxApplied = false; // the switch stays on: it is applied again when the trainer may work
         }
         // level 0 clears it; above 0 "never wanted" goes off first (its maximum of 0 would cap the new level)

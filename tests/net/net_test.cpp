@@ -3,6 +3,7 @@
 #include "net/acts.h"
 #include "net/finder.h"
 #include "net/firewall.h"
+#include "net/garages.h"
 #include "net/invite.h"
 #include "net/reach.h"
 #include "net/session.h"
@@ -1845,6 +1846,24 @@ void scriptedActs()
     check(taken == 2u * (acts::kLastAct + 1u) && now.is <= acts::kLastAct && !acts::read({}, phone, now) && !acts::read({1}, phone, now) && !acts::read({1, 1}, phone, now) && !acts::read({1, 1, 1, 1}, phone, now), "a number that is not in the list and a body of another length are not taken");
 }
 
+// [sa fork] net/garages.h: which places are in a garage, from lines as an .ipl has them (made up)
+void garages()
+{
+    std::printf("garages\n");
+    std::vector<Garage> all;
+    int odd = 0;
+    readGarages("inst\r\n1, name, 0, 1, 2, 3, 0, 0, 0, 1, -1\r\nend\r\ngrge\r\n"
+                "100.0, 200.0, 10.0, 106.0, 200.0, 100.0, 208.0, 14.0, 1, 16, home # a comment\r\n"
+                "0, 0, 0, 5, 5, -5, 5, 4, 1, 5, turned\r\n"
+                "0, 0, 0, 5, 0, 5, 1, 4, 1, 5, slanted\r\n1, 2, 3\r\nend\r\nenex\r\n0, 0, 0, 6, 0, 0, 8, 4, 1, 16, no\r\nend\r\n", all, odd);
+    check(all.size() == 2 && odd == 2 && all[0].type == 16 && all[0].name == "home" && all[1].name == "turned", "the section's lines are read, no other's; one that is not a garage is counted");
+    if (all.size() != 2)
+        return;
+    const auto in = [](const Garage &g, float x, float y, float z) { const float p[3] = {x, y, z}; return g.holds(p); };
+    check(in(all[0], 103, 204, 10.6f) && !in(all[0], 99, 204, 10.6f) && !in(all[0], 103, 209, 10.6f) && !in(all[0], 103, 204, 20) && !in(all[0], 103, 204, 5), "inside, beside, above and below");
+    check(in(all[1], 0, 5, 1) && !in(all[1], 4, 1, 1) && !in(all[1], 0, 11, 1) && !in(all[1], NAN, 5, 1), "one that stands at an angle");
+}
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -1873,6 +1892,7 @@ int main(int argc, char **argv)
     whoseStreets();
     whileStanding();
     scriptedActs();
+    garages();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
