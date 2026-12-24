@@ -14,6 +14,7 @@
 #include "game/sa_mapmods.h"
 #include "game/sa_mods.h"
 #include "core/guest/hook.h"
+#include "game/sa_net_acts.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
@@ -133,6 +134,7 @@ namespace gtasa::net
             int32_t flames = 0; // the effect, 0: none
             double burnAgain = 0, layAgain = 0;
             pose::Shown posed; // [sa fork]
+            acts::Shown act;
             spray::Stream stream;
             bool two = false; // it was told to carry two guns
             bool thin = false; // nothing touches it: the own player stands inside it
@@ -691,6 +693,8 @@ namespace gtasa::net
                 run(swing::kAnimsDone, {Arg::text(m.block)});
                 g.gait.now = -1, g.gait.until = now + 700.0;
             }
+            if (!g.aims && acts::show(g.act, acts::g_heard[p], ped, now, [p, ped, world]() -> acts::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].act : nullptr; })) // [sa fork]
+                return void((g.gait.now = -1, g.gait.until = now));
             const bool air = s.flags & PlayerState::InAir;
             if (air && !g.inAir && s.vel[2] > 1.0f)
             {
