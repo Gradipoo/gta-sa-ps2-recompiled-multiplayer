@@ -32,6 +32,10 @@ namespace gtasa::trainer
     // here wait meanwhile
     void hostsWorld();
     bool worldIsTheHosts();
+    // [sa fork] The game's maximum wanted level, for a mission's limit (sa_coopstory.cpp). While "never wanted" holds it at 0, the one it gives back is
+    // meant instead. ownMaxWanted: `then` is told 1 to 6 on the game thread, in the same frame's jobs. False: not queued. Game thread.
+    bool setMaxWanted(int level);
+    bool ownMaxWanted(std::function<void(int)> then);
     void setShield(bool on);    // a fight of players (sa_net_fight.h): the two kills that ignore the proofs are skipped, as with god mode
     void registerSettings(); // [sa] audio.trainer_beep (F2 Sound page); call with the other add()s
     // The panel is on screen: the touch controls show the menu buttons and leave the screen to it.
