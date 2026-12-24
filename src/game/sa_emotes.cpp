@@ -9,9 +9,11 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_guest.h"
 #include "game/sa_lua_hud.h"
 #include "game/sa_modscript.h"
+#include "game/sa_net.h"
 #include "game/sa_networld.h"
 #include "game/sa_overlays.h"
 #include "game/sa_puppet.h"
@@ -401,12 +403,9 @@ namespace gtasa::emotes
                 std::memcpy(&v, ram + ::gtasa::addr::kPad0 + off, 2);
             return v;
         }
-        // this game's ONMISSION flag (main.scm's variable; its offset is read from the script image)
-        bool onMission()
-        {
-            const uint32_t ofs = sa_guest::rd32(::gtasa::addr::kOnMissionOfsVar);
-            return ofs > 8 && ofs < 0x20000 && sa_guest::rd32(::gtasa::addr::kScriptSpace + ofs) != 0;
-        }
+        // [sa fork] this game's own mission, or the host's that the group plays. In a story save the session sets the game's switch for it as well
+        // (no missions while connected): that is none
+        bool onMission() { return (sa_guest::onMission() && !net::missionsHeld()) || coopstory::followsMission(); }
         // degrees (the game's heading: 0 north, counter-clockwise) to the radians the rules use (atan2 of the forward vector)
         float headingRad(float deg) { return (deg + 90.0f) * 0.0174533f; }
         float headingDeg(float rad)
