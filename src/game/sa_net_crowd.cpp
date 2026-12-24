@@ -292,7 +292,7 @@ namespace gtasa::net::crowd
                     g_drove[0] = h;
                 }
             if (const uint32_t hit = mine && g_myNumber >= 0 ? rd32(mine + n::kPhysTouched) : 0; hit) // [sa fork] rammed
-                hurtBy(hit, g_myNumber);
+                hurtBy(hit, g_myNumber, true);
             static double next = 0;
             if (!g_empty || (now < next && next < now + 1000.0))
                 return;
@@ -774,7 +774,7 @@ namespace gtasa::net::crowd
             if (touch::Push push; e.id == kEventPush)
             {
                 if (isCar && touch::readPush(e, push) && touch::give(entity, push, false, at.now))
-                    hurtBy(entity, e.from), at.passing[e.from].until = at.now + kPassMs;
+                    hurtBy(entity, e.from, true), at.passing[e.from].until = at.now + kPassMs;
             }
             else if (e.id == kEventHurt && e.count == 3 && e.value[2] >= 1 && e.value[2] <= 1 + kRiderSeats && isCar && e.value[1] <= kCarGone)
             {
@@ -1924,13 +1924,17 @@ namespace gtasa::net::crowd
                 return takeCopy(it, now);
     }
     bool isCopyCar(uint32_t car) { return g_foreignCars.count(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car)) != 0; }
-    void hurtBy(uint32_t car, int player)
+    void hurtBy(uint32_t car, int player, bool nudge)
     {
         const double now = sa_clock::nowMsF();
         if (g_hurtBy.size() > 100)
             std::erase_if(g_hurtBy, [&](const auto &h) { return now > h.second.until; });
         if (const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car); h && !g_foreignCars.count(h))
-            g_hurtBy[h] = {player, now + 60000.0};
+        {
+            const auto was = g_hurtBy.find(h);
+            if (!nudge || was == g_hurtBy.end() || now > was->second.until) // a touch does not hide who shot at it
+                g_hurtBy[h] = {player, now + (nudge ? 10000.0 : 60000.0)};
+        }
     }
     void hurtNear(const float at[3], int player)
     {
