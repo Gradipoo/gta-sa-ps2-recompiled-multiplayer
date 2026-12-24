@@ -1,6 +1,7 @@
 // [sa fork] see sa_storyhud.h
 #include "game/sa_storyhud.h"
 #include "game/sa_coopstory_core.h"
+#include "game/sa_net_crowd.h"
 #include "game/sa_net_world.h"
 #include "util/strfmt.h"
 
@@ -17,7 +18,7 @@ namespace gtasa::coopstory::hud
         constexpr uint16_t kClock = 0x014E, kClockText = 0x03C3, kClockOff = 0x014F, kClockStands = 0x0396, kCounter = 0x0150, kCounterText = 0x03C4, kCounterLine = 0x04F7,
                            kCounterOff = 0x0151;
         constexpr uint16_t kBlips[] = {0x0186, 0x0187, 0x0188, 0x018A, 0x02A7, 0x02A8, 0x04CE, 0x0570, 0x03DC}; // for a car, a person, a thing, a place; with a picture ...
-        constexpr uint16_t kSpriteBlip = 0x02A8;
+        constexpr uint16_t kSpriteBlip = 0x02A8, kBlipForCar = 0x0186, kBlipForChar = 0x0187;
         constexpr uint32_t kBlipEntity = 0x4, kBlipSize = 0x1C, kBlipShow = 0x26;
         constexpr double kAgainMs = 2000.0, kMovesMs = 400.0;
 
@@ -45,6 +46,7 @@ namespace gtasa::coopstory::hud
             int32_t handle = 0;
             bool busy = false, gone = false;
             uint8_t sprite = 0;
+            int32_t on = 0; // the copy it goes with, 0: a place
         };
         std::map<uint32_t, Here> g_shown; // by the host's handle
         uint32_t g_round = 0;
@@ -73,7 +75,7 @@ namespace gtasa::coopstory::hud
             if (!t)
                 return false;
             b = {};
-            b.which = handle, b.colour = rd32(t), b.size = static_cast<uint8_t>(sa_guest::rd8(t + kBlipSize)), b.sprite = static_cast<uint8_t>(sa_guest::rd8(t + n::kTraceSprite));
+            b.on = kNobody, b.which = handle, b.colour = rd32(t), b.size = static_cast<uint8_t>(sa_guest::rd8(t + kBlipSize)), b.sprite = static_cast<uint8_t>(sa_guest::rd8(t + n::kTraceSprite));
             b.flags = static_cast<uint8_t>(sa_guest::rd8(t + n::kTraceFlags)), b.show = static_cast<uint8_t>(sa_guest::rd8(t + kBlipShow) & 3);
             const int type = sa_guest::rd8(t + kBlipShow) >> 2 & 15;
             readVec(t + n::kTracePos, b.pos);
@@ -85,7 +87,10 @@ namespace gtasa::coopstory::hud
                 const uint32_t e = type == 1 ? carOf(static_cast<int32_t>(h)) : type == 2 ? pedOf(static_cast<int32_t>(h)) : rd32(rd32(pool)) + (h >> 8) * a::kObjectElementSize;
                 if (!sa_guest::inRam(e, 0x40u))
                     return false;
-                entityPosition(type == 2 && vehicleOf(e) ? vehicleOf(e) : e, b.pos);
+                const uint32_t shown = type == 2 && vehicleOf(e) ? vehicleOf(e) : e;
+                entityPosition(shown, b.pos);
+                if (uint32_t name = 0; type != 3 && b.show & 1 && !b.sprite && net::crowd::sharedName(shown, 0, name)) // its arrow in the street is on
+                    b.on = name;
             }
             return std::isfinite(b.pos[0]) && std::isfinite(b.pos[1]) && std::isfinite(b.pos[2]);
         }
@@ -303,13 +308,21 @@ namespace gtasa::coopstory::hud
                     is.line = want.line;
             }
         }
+        // the copy here of what the host's marker goes with, 0: none (a car a player drives, or too far away)
+        int32_t copyFor(const Blip &b, bool &car)
+        {
+            const uint32_t e = b.on == kNobody || b.sprite ? 0 : net::crowd::entityNamed(b.on, -1);
+            const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, e);
+            return (car = h != 0) ? h : scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, e);
+        }
         void showBlips(bool follow)
         {
+            bool car = false;
             for (auto it = g_shown.begin(); it != g_shown.end();)
             {
                 Here &h = it->second;
                 const auto want = std::find_if(g_blips.begin(), g_blips.end(), [&](const Blip &b) { return b.which == it->first; });
-                const bool keep = follow && want != g_blips.end() && want->sprite == h.sprite;
+                const bool keep = follow && want != g_blips.end() && want->sprite == h.sprite && copyFor(*want, car) == h.on;
                 if (h.busy || (keep && traceOf(static_cast<uint32_t>(h.handle))))
                     ++it;
                 else if (h.handle && traceOf(static_cast<uint32_t>(h.handle)) && !tryRun(kRemoveBlip, {i(h.handle)}))
@@ -327,23 +340,27 @@ namespace gtasa::coopstory::hud
                 {
                     if (--room < 0)
                         return;
+                    const int32_t on = copyFor(b, car);
                     std::vector<Arg> args{f(b.pos[0]), f(b.pos[1]), f(b.pos[2])};
+                    if (on)
+                        args = {i(on)};
                     if (b.sprite)
                         args.push_back(i(b.sprite));
                     args.push_back(Arg::out());
-                    if (!script::call(b.sprite ? kSpriteBlip : static_cast<uint16_t>(kBlipForCoord), std::move(args), [which = b.which, round = g_round](const script::Result &r) {
+                    if (!script::call(on ? (car ? kBlipForCar : kBlipForChar) : b.sprite ? kSpriteBlip : static_cast<uint16_t>(kBlipForCoord), std::move(args), [which = b.which, round = g_round](const script::Result &r) {
                             const auto at = g_shown.find(which);
                             if (round != g_round || at == g_shown.end())
                                 return;
                             at->second.busy = false, at->second.handle = r.ok ? r.out[0].asInt() : 0;
                         }))
                         return;
-                    g_shown[b.which] = {0, true, false, b.sprite};
+                    g_shown[b.which] = {0, true, false, b.sprite, on};
                     continue;
                 }
                 if (const uint32_t t = it->second.busy ? 0 : traceOf(static_cast<uint32_t>(it->second.handle)); t && g_news)
                 {
-                    writeVec(t + n::kTracePos, b.pos);
+                    if (!it->second.on) // else the game follows it
+                        writeVec(t + n::kTracePos, b.pos);
                     sa_guest::wr32(t, b.colour);
                     sa_guest::wr8(t + kBlipSize, b.size);
                     sa_guest::wr8(t + n::kTraceFlags, static_cast<uint8_t>(b.flags | n::kTraceInUse));
