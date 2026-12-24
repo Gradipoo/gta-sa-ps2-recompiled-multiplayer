@@ -36,6 +36,7 @@
 #include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_spray.h"
+#include "game/sa_net_moves.h"
 #include "game/sa_net_tow.h"
 #include "game/sa_net_watch.h"
 #include "game/sa_net_wheels.h"
@@ -1854,7 +1855,10 @@ namespace gtasa::net
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (seen[p])
                     t += fmt<32>(" w%d=%d,%d", p, (others[p].flags & PlayerState::Through ? 1 : 0) + (others[p].flags & PlayerState::Watching ? 2 : 0), g_ghosts[p].through ? 1 : 0);
-            return t + crowd::report() + tow::report();
+            int32_t cars[sa_net::kMaxPlayers] = {};
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                cars[p] = g_ghosts[p].body == Body::Car ? g_ghosts[p].car : 0;
+            return t + crowd::report() + moves::report(cars) + tow::report();
         }
 
         std::string playerName(int p)
@@ -2260,7 +2264,7 @@ namespace gtasa::net
                     int32_t cars[sa_net::kMaxPlayers] = {};
                     for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                         cars[p] = p != own && g_ghosts[p].body == Body::Car && !g_ghosts[p].wreck && !g_ghosts[p].seat ? g_ghosts[p].car : 0;
-                    tow::place(cars, now);
+                    tow::place(cars, now), moves::show(cars, now);
                 }
                 g_modelsWanted.frame([](int model) { return tryRun(kModelDone, {i(model)}); });
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)

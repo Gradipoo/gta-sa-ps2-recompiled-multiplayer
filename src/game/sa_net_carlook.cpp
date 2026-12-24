@@ -2,6 +2,7 @@
 #include "game/sa_net_carlook.h"
 
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_moves.h"
 #include "game/sa_net_world.h"
 #include "game/sa_tuning.h"
 
@@ -190,7 +191,7 @@ namespace gtasa::net::carlook
         uint32_t tyreAt(uint32_t veh, uint32_t w)
         {
             constexpr uint32_t kBikeWheels = 0x698u;
-            return hasDamage(veh) ? veh + kDmgWheels + w : isBike(veh) && w < 2 ? veh + kBikeWheels + w : 0;
+            return moves::gearUp(veh) ? 0 : hasDamage(veh) ? veh + kDmgWheels + w : isBike(veh) && w < 2 ? veh + kBikeWheels + w : 0;
         }
         bool flat(uint32_t veh, uint32_t w)
         {
@@ -208,7 +209,7 @@ namespace gtasa::net::carlook
                 d.wheels[k] = flat(veh, k);
             return d;
         }
-        for (uint32_t k = 0; k < 4; ++k)
+        for (uint32_t k = 0; k < 4 && !moves::gearUp(veh); ++k)
             d.wheels[k] = static_cast<uint8_t>(sa_guest::rd8(veh + kDmgWheels + k));
         for (uint32_t k = 0; k < 6; ++k) // 1 is a door that swings open: that comes and goes
             if (d.doors[k] = static_cast<uint8_t>(sa_guest::rd8(veh + kDmgDoors + k)); d.doors[k] == 1)

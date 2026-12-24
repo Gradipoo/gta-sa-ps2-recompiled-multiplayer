@@ -27,6 +27,7 @@ namespace gtasa::net::shots
         uint32_t g_shown = 0; // the muzzle's address while fireCopy() lets a copy shoot
 
         uint32_t g_showing = 0; // [sa fork] the copy that shoots for the looks now: its bullet hits no person and no car
+        double g_mountedAt = -1e9;
         std::unordered_map<uint32_t, Shot> g_people; // [sa fork] who of the streets has shot
 
         int playerOf(uint32_t ped)
@@ -49,7 +50,9 @@ namespace gtasa::net::shots
                     ctx->pc = getRegU32(ctx, 31);
                     return;
                 }
-                if (by && by != g_showing && isGun(rd32(getRegU32(ctx, 4))))
+                if (by && g_own < sa_net::kMaxPlayers && g_peds[g_own] && by == vehicleOf(g_peds[g_own]))
+                    g_mountedAt = sa_clock::nowMsF();
+                else if (by && by != g_showing && isGun(rd32(getRegU32(ctx, 4))))
                 {
                     if (g_people.size() > 200)
                         g_people.clear();
@@ -132,6 +135,7 @@ namespace gtasa::net::shots
         return it == g_people.end() ? nullptr : &it->second;
     }
     const Shot &last(int player) { return g_last[player]; }
+    double mountedAt() { return g_mountedAt; }
     bool takeOwn(Fired &out)
     {
         if (g_mine.empty())

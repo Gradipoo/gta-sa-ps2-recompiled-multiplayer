@@ -30,6 +30,7 @@ namespace gtasa::net::shots
     // whose bullets are watched, once a frame: each player's person in this game (its address, 0: none); `own`: which one this player is
     void watch(const uint32_t peds[sa_net::kMaxPlayers], int own);
     const Shot &last(int player);
+    double mountedAt(); // [sa fork] when the guns of the vehicle this player steers fired last
 
     struct Fired
     {

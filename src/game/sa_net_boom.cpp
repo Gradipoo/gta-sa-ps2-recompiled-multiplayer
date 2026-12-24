@@ -136,7 +136,8 @@ namespace gtasa::net::boom
                 return 0;
             if (!stillThere(k))
             {
-                if (!g_own || rd32(recordOf(k) + n::kProjOwner) != g_own || !sa_net::things::isThrown(rd32(recordOf(k))))
+                const uint32_t by = rd32(recordOf(k) + n::kProjOwner), ride = g_own ? vehicleOf(g_own) : 0; // [sa fork] or the aircraft this player flies
+                if (!g_own || (by != g_own && !(by && by == ride && rd32(ride + n::kVehDriver) == g_own)) || !sa_net::things::isThrown(rd32(recordOf(k))))
                     return 0;
                 g_slots[k] = {};
                 g_slots[k].thing = thing, g_slots[k].number = g_nextNumber;
