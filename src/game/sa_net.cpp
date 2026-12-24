@@ -23,6 +23,7 @@
 #include "game/sa_storyhud.h"
 #include "game/sa_storymarks.h"
 #include "game/sa_storyprops.h"
+#include "game/sa_storyscene.h"
 #include "game/sa_net_lying.h"
 #include "game/sa_net_pose.h"
 #include "game/sa_net_upon.h"
@@ -1750,7 +1751,7 @@ namespace gtasa::net
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
-            std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone();
+            std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::scene::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
             crowd::worldGone(), boom::forgetThings();

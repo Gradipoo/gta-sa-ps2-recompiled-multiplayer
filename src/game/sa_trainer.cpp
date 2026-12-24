@@ -25,7 +25,8 @@
 #include "game/sa_coop.h" // [sa] Two players page
 #include "game/sa_net_crowd.h" // [sa fork] a car of another player's streets
 #include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
-#include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
+#include "game/sa_net_watch.h"
+#include "game/sa_storyscene.h" // [sa] multiplayer: the camera of who watches
 #include "core/input/prompt_device.h"
 #include "game/sa_fork.h" // [sa fork] SA_FORK_COOP: our co-op modules (parked while they move onto upstream's network)
 #if SA_FORK_COOP
@@ -555,6 +556,17 @@ namespace gtasa::trainer
                         wrf(cam + kCamFront + 4u * i, front[i]);
                         wrf(cam + kCamUp + 4u * i, up[i]);
                     }
+                if (float src[3], front[3], up[3], fov; !g_checkpointUnwind && cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u) &&
+                                                        gtasa::coopstory::scene::camera(src, front, up, fov)) // [sa fork] a scene of the host's mission
+                {
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        wrf(cam + kCamSource + 4u * i, src[i]);
+                        wrf(cam + kCamFront + 4u * i, front[i]);
+                        wrf(cam + kCamUp + 4u * i, up[i]);
+                    }
+                    wrf(cam + 0xB4u, fov);
+                }
                 // [sa] tuning garage: its orbit camera replaces the active camera's view the same way (sa_tuning.h)
                 if (gtasa::tuning::inputActive() && !g_checkpointUnwind &&
                     cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u))
