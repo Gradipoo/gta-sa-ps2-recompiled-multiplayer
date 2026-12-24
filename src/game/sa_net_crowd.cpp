@@ -1380,7 +1380,10 @@ namespace gtasa::net::crowd
                     }
                     c.dead = true, c.deadAt = at.now;
                     if (isCar)
-                        run(kExplodeCar, {i(c.car)});
+                    {
+                        if ((sa_guest::rd8(entity + n::kEntType) & n::kEntStateMask) != n::kEntWrecked) // [sa fork] it may have burnt out here a moment earlier: not a second time
+                            run(kExplodeCar, {i(c.car)});
+                    }
                     else if (health > 0.0f)
                         protect(entity, false), killPerson(c.ped);
                 }
