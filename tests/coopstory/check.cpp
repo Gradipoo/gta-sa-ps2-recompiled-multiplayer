@@ -131,7 +131,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 296 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (296 bytes)");
+    check(sizeof(StateMsg) == 328 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (328 bytes)");
 
     // [0.4.2] the host's interior and its "mission passed", appended: an older host's 156 bytes still read, with them zero
     StateMsg full{};
@@ -168,13 +168,14 @@ int main()
         const auto put = [&t](uint16_t op, const char *label) {
             for (int k = kTextsBefore - 1; k > 0; --k)
                 t.before[k] = t.before[k - 1];
-            t.before[0].op = t.textOp, t.before[0].time = t.textTime, std::memcpy(t.before[0].label, t.textLabel, 8);
-            t.textOp = op, t.textTime = 5000, ++t.textSeq, std::memset(t.textLabel, 0, 8), std::memcpy(t.textLabel, label, std::strlen(label));
+            t.before[0].op = t.textOp, t.before[0].time = t.textTime, t.before[0].number = t.textNumber, std::memcpy(t.before[0].label, t.textLabel, 8);
+            t.textOp = op, t.textTime = 5000, t.textNumber = (int32_t)t.textSeq * 10, ++t.textSeq, std::memset(t.textLabel, 0, 8), std::memcpy(t.textLabel, label, std::strlen(label));
         };
         check(textsSince(t, 0).empty(), "no text yet: none");
         put(0x00BC, "SWE_DEA"), put(0x00BA, "M_FAIL");
         auto got = textsSince(t, 0);
         check(got.size() == 2 && !std::strncmp(got[0].label, "SWE_DEA", 8) && got[0].op == 0x00BC && !std::strncmp(got[1].label, "M_FAIL", 8), "two texts of one frame: both, in order");
+        check(got[0].number == 0 && got[1].number == 10, "each text keeps its own number");
         check(textsSince(t, 1).size() == 1 && textsSince(t, 2).empty(), "one seen: only the other; both seen: none twice");
         for (int k = 0; k < 20; ++k)
             put(0x00BC, k & 1 ? "ODD" : "EVEN");
@@ -192,6 +193,9 @@ int main()
         c.flags = kOnMission | kInCutscene, ++c.cutSeq;
         check(loads == 5 && sceneOf(c) == loads, "a cutscene has one number from its loading on");
     }
+    check(!leftBehind(60.0f, 0.0f, false) && !leftBehind(60.0f, 5.0f, false), "who walks away from a host who stands there is left alone");
+    check(leftBehind(30.0f, 30.0f, false) && !leftBehind(15.0f, 30.0f, false), "the host went on: whoever is behind is brought along");
+    check(leftBehind(300.0f, 0.0f, true) && !leftBehind(10.0f, 0.0f, true), "from the hospital: back to the host");
     // [sa fork] a label in a script variable
     {
         const auto word = [](bool global, uint32_t at) { return global && at == 0x40 ? 2u : !global && at == 5 ? 1u : 99u; };
@@ -216,6 +220,29 @@ int main()
         check(numberOperand(glob, 3, v, len, kind) && kind == 1 && v == 0x1234 && len == 3, "number: a global variable's offset");
         check(numberOperand(loc, 3, v, len, kind) && kind == 2 && v == 7 && len == 3, "number: a local variable's index");
         check(!numberOperand(flt, 5, v, len, kind), "number: a float is not one");
+    }
+    // [sa fork] the cylinder of a LOCATE check
+    {
+        const auto bits = [](float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+        const auto word = [&](bool global, uint32_t at) { return global && at == 0x40 ? bits(10.0f) : global && at == 0x48 ? bits(12.5f) : !global && at == 5 ? 2u : ~0u; };
+        std::vector<uint8_t> p;
+        const auto put = [&p](float f) { p.push_back(6), p.resize(p.size() + 4), std::memcpy(&p[p.size() - 4], &f, 4); };
+        p = {3, 1, 0, 2, 0x40, 0}; // a local's char, x in a global
+        put(20.0f), put(3.0f), put(4.0f), put(2.0f), put(2.0f), p.insert(p.end(), {4, 1});
+        Sphere s;
+        check(locateSphere(0x00FE, p.data(), p.size(), word, s) && s.pos[0] == 10.0f && s.pos[1] == 20.0f && s.pos[2] == 3.0f && s.radius == 4.0f && !s.ground, "LOCATE_CHAR_ANY_MEANS_3D: place and size");
+        check(!locateSphere(0x00FE, p.data(), p.size() - 1, word, s) && !locateSphere(0x00FE, p.data(), 0, word, s), "cut off: no cylinder");
+        check(!locateSphere(0x00F2, p.data(), p.size(), word, s), "another command: none");
+        p.back() = 0;
+        check(!locateSphere(0x00FE, p.data(), p.size(), word, s), "its flag is off: none");
+        p = {3, 1, 0, 7, 0x40, 0, 5, 0, 4, 0}; // element 2 of an array
+        put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
+        check(locateSphere(0x00EC, p.data(), p.size(), word, s) && s.pos[0] == 12.5f && s.radius == 5.0f && s.ground, "2D, out of an array: on the ground");
+        p[8] = 2; // an array of two
+        check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "outside its array: none");
+        p = {3, 1, 0, 2, 0x60, 0};
+        put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
+        check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "a variable with no number in it: none");
     }
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 

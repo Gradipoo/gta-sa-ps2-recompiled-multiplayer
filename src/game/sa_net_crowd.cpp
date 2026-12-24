@@ -253,6 +253,9 @@ namespace gtasa::net::crowd
                     g_pausedAt[p] = 0;
                 else if (g_pausedAt[p] == 0 || g_pausedAt[p] > at.now)
                     g_pausedAt[p] = at.now;
+            for (auto &[key, said] : g_ridersHeard) // who sits in the cars of a game that stands still goes on sitting there
+                if (g_pausedAt[(key >> 16) % sa_net::kMaxPlayers] > 0 && at.now - said.at < 2 * kRidersAgainMs)
+                    said.at = std::max(said.at, at.now - kRidersAgainMs);
             sa_net::streets::Seat seats[sa_net::kMaxPlayers];
             for (int p = 0; at.connected && p < sa_net::kMaxPlayers; ++p)
                 if (p == at.own || at.seen[p])
@@ -1875,10 +1878,13 @@ namespace gtasa::net::crowd
         if (now - last > 1000.0 || last > now)
             since = now;
         last = now;
-        if (now - since > kFrozenMs || (now < next && next - now < 1000.0))
+        const bool longer = now - since > kFrozenMs;
+        if (now < next && next - now < 1000.0)
             return {};
-        next = now + 150.0;
+        next = now + (longer ? 300.0 : 150.0);
         std::vector<CrowdOne> all = g_lastSent;
+        if (longer) // the street is the next player's by now; a mission's people and cars nobody takes over: they stand there as long as this game does
+            std::erase_if(all, [](const CrowdOne &e) { return !(e.flags & (e.flags & CrowdOne::Car ? CrowdOne::Mission : CrowdOne::Mission | CrowdOne::OfScript)); });
         for (CrowdOne &e : all)
             std::fill(std::begin(e.vel), std::end(e.vel), 0.0f), e.target = 0;
         return all;

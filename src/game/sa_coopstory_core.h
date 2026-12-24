@@ -20,6 +20,7 @@ namespace gtasa::coopstory
         int16_t flag;
         int32_t time;
         char label[8];
+        int32_t number; // 01E3 PRINT_WITH_NUMBER_BIG: the number in it
     };
     constexpr int kTextsBefore = 7; // [sa fork] so a state carries the last eight
     struct StateMsg // host -> joiners
@@ -37,7 +38,7 @@ namespace gtasa::coopstory
         float cutOffset[3]; // where the cutscene plays (SET_CUTSCENE_OFFSET 0244); all 0: not given
         char missionText[8]; // the mission's text table (LOAD_MISSION_TEXT 054C): the texts below and the cutscene's subtitles
         uint32_t textSeq;   // +1 for each text the host's mission shows
-        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP
+        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP, [sa fork] 01E3 PRINT_WITH_NUMBER_BIG (textNumber)
         int16_t textFlag;   // its third operand (PRINT_NOW / PRINT_BIG: the style or flag)
         int32_t textTime;   // its time in ms
         char textLabel[8];  // its key in the text table
@@ -55,6 +56,7 @@ namespace gtasa::coopstory
         uint8_t wantedSeq;    // [sa fork] +1 for each time the mission sets or clears the wanted level
         uint8_t wanted;       // what the last one made of it: 0 to 6, | kAtLeast: only when it is less
         uint8_t reserved2;
+        int32_t textNumber;   // [sa fork] the newest text's number
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
     };
     struct VoteMsg // joiner -> host
@@ -65,7 +67,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(TextMsg) == 16 && sizeof(StateMsg) == 184 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -86,7 +88,7 @@ namespace gtasa::coopstory
             if (back)
                 t = s.before[back - 1];
             else
-                t.op = s.textOp, t.flag = s.textFlag, t.time = s.textTime, std::memcpy(t.label, s.textLabel, 8);
+                t.op = s.textOp, t.flag = s.textFlag, t.time = s.textTime, t.number = s.textNumber, std::memcpy(t.label, s.textLabel, 8);
             if (t.op && t.label[0])
                 out.push_back(t);
         }
@@ -171,6 +173,11 @@ namespace gtasa::coopstory
         x = hx + 2.0f * d[0];
         y = hy + 2.0f * d[1];
     }
+
+    // [sa fork] One of the looks after a cutscene (or the hospital: `fell`): is this player, `apart` metres from the host, brought to them? Only when the
+    // host has gone on since then (`hostWent` metres); who walked away from a host who stands there is not.
+    constexpr float kNearM = 20.0f; // together
+    inline bool leftBehind(float apart, float hostWent, bool fell) { return apart > kNearM && (fell || hostWent > kNearM); }
 
     // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
     // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
@@ -335,6 +342,62 @@ namespace gtasa::coopstory
         }
         len = at;
         return true;
+    }
+
+    // [sa fork] A number at `p` that a constant, a variable or an array of them holds (types 7 / 8, laid out as textVariable's arrays).
+    template <class Word>
+    bool floatValue(const uint8_t *p, size_t n, Word word, float &v, size_t &len)
+    {
+        if (floatOperand(p, n, v, len))
+            return true;
+        const uint8_t t = n ? p[0] : 0;
+        const auto u16 = [p](size_t k) { return (uint32_t)(p[k] | p[k + 1] << 8); };
+        const bool array = t == 7 || t == 8;
+        if ((t != 2 && t != 3 && !array) || n < (array ? 7u : 3u))
+            return false;
+        const bool global = t == 2 || t == 7;
+        uint32_t at = u16(1);
+        if (array)
+        {
+            const uint32_t index = word((p[6] & 0x80) != 0, u16(3));
+            if (index >= (p[5] ? p[5] : 256u))
+                return false;
+            at += index * (global ? 4u : 1u);
+        }
+        const uint32_t w = word(global, at);
+        std::memcpy(&v, &w, 4), len = array ? 7 : 3;
+        return v > -20000.0f && v < 20000.0f; // no NaN either
+    }
+
+    // [sa fork] The red cylinder a LOCATE_CHAR_* (as markerLocate, in both forms) or LOCATE_CAR_3D (01B0) check draws while its last operand is 1.
+    // `ground`: it has no height of its own. `p`: the operands.
+    struct Sphere
+    {
+        float pos[3] = {}, radius = 0;
+        bool ground = false;
+    };
+    inline bool drawsSphere(uint16_t op) { return (op >= 0x00EC && op <= 0x00EE) || (op >= 0x00FE && op <= 0x0103) || op == 0x01B0; }
+    template <class Word>
+    bool locateSphere(uint16_t op, const uint8_t *p, size_t n, Word word, Sphere &s)
+    {
+        if (!drawsSphere(op))
+            return false;
+        const int axes = op <= 0x00EE ? 2 : 3;
+        size_t at = operandLen(p, n), len = 0;
+        float v[6] = {};
+        if (!at)
+            return false; // whom it asks about
+        for (int k = 0; k < 2 * axes; ++k, at += len)
+            if (!floatValue(p + at, n - at, word, v[k], len))
+                return false;
+        int32_t on = 0;
+        int kind = 0;
+        if (!numberOperand(p + at, n - at, on, len, kind) || !(kind ? word(kind == 1, (uint32_t)on) : (uint32_t)on))
+            return false;
+        s.pos[0] = v[0], s.pos[1] = v[1], s.pos[2] = axes == 3 ? v[2] : 0.0f;
+        s.radius = std::max(v[axes], v[axes + 1]);
+        s.ground = axes == 2 || v[2] <= -100.0f;
+        return s.radius > 0.0f && s.radius < 200.0f;
     }
 
     // The offsets in `img[from, to)` of the marker checks that lead to a story mission. The main script is cut into its scripts at
