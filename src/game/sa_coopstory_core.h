@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstring>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace gtasa::coopstory
@@ -23,6 +24,7 @@ namespace gtasa::coopstory
         char label[8];
         int32_t number; // 01E3 PRINT_WITH_NUMBER_BIG: the number in it
     };
+    constexpr int kMostDoors = 8; // [sa fork]
     constexpr int kTextsBefore = 7; // [sa fork] so a state carries the last eight
     struct StateMsg // host -> joiners
     {
@@ -64,6 +66,7 @@ namespace gtasa::coopstory
         uint8_t maxWanted;    // 0 to 6 stars
         uint8_t reserved3[2];
         float crime;          // how fast stars come: 1 is the game's own
+        char doors[kMostDoors][8]; // [sa fork] the entrances the mission has open (07FB SWITCH_ENTRY_EXIT), by name as its script writes it; empty: none
     };
     struct VoteMsg // joiner -> host
     {
@@ -73,7 +76,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) + 8 && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) + 8 + 8 * kMostDoors && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -128,6 +131,46 @@ namespace gtasa::coopstory
         if ((s.limits & kLimitCrime) && s.crime >= 0.0f && s.crime <= 100.0f) // no NaN either
             l.crime = s.crime;
         return l;
+    }
+
+    // [sa fork] The entrances the mission has open: the latest word on each name counts; of more than kMostDoors the oldest goes.
+    inline bool doorName(const std::string &name)
+    {
+        return !name.empty() && name.size() <= 8 && std::all_of(name.begin(), name.end(), [](char c) { return c > ' ' && c < 127; });
+    }
+    struct Doors
+    {
+        std::vector<std::string> open;
+        bool note(const std::string &name, bool opens) // true: news
+        {
+            if (!doorName(name))
+                return false;
+            const auto it = std::find(open.begin(), open.end(), name);
+            if (opens == (it != open.end()))
+                return false;
+            if (!opens)
+                return open.erase(it), true;
+            if (open.size() >= kMostDoors)
+                open.erase(open.begin());
+            return open.push_back(name), true;
+        }
+        void tell(StateMsg &s) const
+        {
+            std::memset(s.doors, 0, sizeof s.doors);
+            for (size_t k = 0; k < open.size() && k < kMostDoors; ++k)
+                std::memcpy(s.doors[k], open[k].data(), std::min<size_t>(8, open[k].size()));
+        }
+    };
+    inline std::vector<std::string> doorsOf(const StateMsg &s)
+    {
+        std::vector<std::string> out;
+        for (const char (&d)[8] : s.doors)
+        {
+            const std::string name(d, std::find(d, d + 8, '\0'));
+            if (doorName(name))
+                out.push_back(name);
+        }
+        return out;
     }
 
     // more than half of the players in the game (the host counts)
@@ -258,7 +301,8 @@ namespace gtasa::coopstory
 
     // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
     // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
-    inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len)
+    // [sa fork] `asWritten`: its small letters stay small.
+    inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len, bool asWritten = false)
     {
         std::memset(out, 0, 9);
         if (n == 0)
@@ -276,7 +320,7 @@ namespace gtasa::coopstory
         for (size_t i = 0; i < width && i < 8 && at + i < n && p[at + i]; ++i)
         {
             const char c = (char)p[at + i];
-            out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+            out[i] = (c >= 'a' && c <= 'z' && !asWritten) ? (char)(c - 32) : c;
         }
         return len <= n;
     }

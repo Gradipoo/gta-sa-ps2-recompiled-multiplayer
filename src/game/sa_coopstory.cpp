@@ -50,6 +50,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpWarpOut = 0x0362; // [sa fork] WARP_CHAR_FROM_CAR_TO_COORD
         constexpr uint16_t kOpWantedClear = 0x0110, kOpWantedSet = 0x010D, kOpWantedAtLeast = 0x010E; // [sa fork]
         constexpr uint16_t kOpMaxWanted = 0x01F0, kOpCrime = 0x03C7; // [sa fork] SET_MAX_WANTED_LEVEL, SET_WANTED_MULTIPLIER
+        constexpr uint16_t kOpDoor = 0x07FB; // [sa fork] SWITCH_ENTRY_EXIT: an entrance's name, 1 open, 0 shut
         constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's: addr::kMissionLocals
         constexpr int kSameTextMs = 250; // [sa fork] a script that shows its text again every frame
 
@@ -73,9 +74,9 @@ namespace gtasa::coopstory
             const uint32_t from = global ? addr::kScriptSpace + at : (mission ? addr::kMissionLocals : script + kOffScriptLocals) + 4u * at;
             return span(from, 4) && (v = r32(from), true);
         }
-        bool labelOf(uint32_t script, const uint8_t *p, size_t n, char out[9], size_t &len)
+        bool labelOf(uint32_t script, const uint8_t *p, size_t n, char out[9], size_t &len, bool asWritten = false)
         {
-            if (labelOperand(p, n, out, len))
+            if (labelOperand(p, n, out, len, asWritten))
                 return true;
             bool global = false;
             uint32_t at = 0, w[2] = {};
@@ -85,7 +86,7 @@ namespace gtasa::coopstory
             uint8_t raw[9] = {9};
             std::memcpy(raw + 1, w, 8);
             size_t rawLen = 0;
-            return labelOperand(raw, sizeof raw, out, rawLen) && out[0];
+            return labelOperand(raw, sizeof raw, out, rawLen, asWritten) && out[0];
         }
         bool numberOf(uint32_t script, const uint8_t *p, size_t n, int32_t &v, size_t &len, bool &known)
         {
@@ -139,6 +140,7 @@ namespace gtasa::coopstory
             uint8_t wantedSeq = 0, wanted = 0; // [sa fork]
             Clock::time_point wantedAt{};
             Limits limits; // [sa fork] what its mission has set
+            Doors doors;   // [sa fork] and opened
             float at[3] = {};     // where its CJ was at the last tick (netTick), and in which interior
             uint8_t atArea = 0, jumps = 0;
             bool atValid = false;
@@ -295,6 +297,20 @@ namespace gtasa::coopstory
                 g_limits.crime = -1.0f;
             if (due)
                 again = now + std::chrono::seconds(5);
+        }
+
+        // [sa fork] A joiner: the entrances the host's mission has open are opened here too, once each. They are never shut again: no command tells whether an
+        // entrance is open, so shutting one could lock a door this player's own story has opened. What is open stays so until this
+        // game loads a save, and may go into the ones it writes until then (coop/card-guest, or the player's own after the session). A door the mission shuts is not shut here for the same reason.
+        // This game's own scripts may still shut one: it is not opened over their word.
+        std::set<std::string> g_doorsHere;
+        void doorsLocked(bool follow)
+        {
+            if (!follow || !trainer::playerReady()) // (a save being loaded: opened again after it)
+                return g_doorsHere.clear();
+            for (const std::string &name : doorsOf(H))
+                if (!g_doorsHere.count(name) && script::call(kOpDoor, {script::Arg::text(name), script::Arg::integer(1)}, [](const script::Result &) {}))
+                    g_doorsHere.insert(name), std::fprintf(stderr, "[coopstory] the host's mission opens the entrance %s\n", name.c_str());
         }
 
         void control(bool on)
@@ -617,7 +633,8 @@ namespace gtasa::coopstory
             std::lock_guard<std::mutex> lock(g_mu);
             holdBrought(); // [sa fork]
             restLocked();
-            limitsLocked(g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs) && (H.flags & kOnMission) && L.mission < 0);
+            const bool follows = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs) && (H.flags & kOnMission) && L.mission < 0;
+            limitsLocked(follows), doorsLocked(follows);
             if (!g_online || g_host)
                 hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area);
             if (!g_online && !A.frozenCut && L.mission < 0)
@@ -633,7 +650,7 @@ namespace gtasa::coopstory
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
                     L.mission = -1, L.sawThread = false, L.quiet = 0, L.ended = (uint8_t)(L.ended + (L.shared ? 1 : 0)), g_dirty = true, L.shared = false;
                     hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine();
-                    L.limits = {};
+                    L.limits = {}, L.doors = {};
                     L.inCut = L.cutLoads = L.cutHeld = false;
                 }
             }
@@ -910,6 +927,7 @@ namespace gtasa::coopstory
                           g_votesIn);
             std::string more(160, '\0'); // [sa fork]
             more.resize((size_t)std::snprintf(more.data(), more.size(), " maxWanted=%d crime=%.2f maxHere=%d,%d crimeHere=%.2f,%.2f", L.limits.max, L.limits.crime, g_limits.max, g_ownMax.load(), g_limits.crime, g_ownCrime));
+            more += " doors=" + std::to_string(L.doors.open.size()) + " doorsHere=" + std::to_string(g_doorsHere.size());
             return b + more + hud::report() + props::report() + marks::report() + scene::report();
         }
     }
@@ -965,7 +983,7 @@ namespace gtasa::coopstory
         }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
             op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpPrint && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
-            op != kOpPrintNumberBig && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime)
+            op != kOpPrintNumberBig && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime && op != kOpDoor)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -980,7 +998,7 @@ namespace gtasa::coopstory
             L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true, L.cutLoads = L.cutHeld = false;
             L.shared = g_online && g_host && storyMission(idx);
             L.missionSeq += L.shared ? 1u : 0u;
-            L.limits = {}; // [sa fork]
+            L.limits = {}, L.doors = {}; // [sa fork]
             hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine();
             std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (!g_host ? "joined: own story" : L.shared ? "host: shared" : "host: a side job, not shared") : "offline");
             break;
@@ -1103,6 +1121,16 @@ namespace gtasa::coopstory
                 g_ownCrime = crime;
             else if (g_ownAsked) // this game's own scripts, while the mission's limit is on
                 g_ownMax.store(level);
+            break;
+        }
+        case kOpDoor: // [sa fork]
+        {
+            char name[9];
+            int32_t open = 0;
+            size_t len = 0, l2 = 0;
+            bool known = true;
+            if (L.mission >= 0 && L.shared && ram()[script + kScriptIsMission] && labelOf(script, p, 20, name, len, true) && numberOf(script, p + len, 20 - len, open, l2, known) && known && L.doors.note(name, open != 0))
+                g_dirty = true;
             break;
         }
         case kOpSelectInterior:
@@ -1249,6 +1277,7 @@ namespace gtasa::coopstory
             s.area = area, s.jumpSeq = L.jumps, s.wantedSeq = L.wantedSeq, s.wanted = L.wanted;
             s.limits = (uint8_t)((L.limits.max >= 0 ? kLimitMax : 0) | (L.limits.crime >= 0 ? kLimitCrime : 0)); // [sa fork]
             s.maxWanted = (uint8_t)std::max(0, L.limits.max), s.crime = std::max(0.0f, L.limits.crime);
+            L.doors.tell(s);
             s.passSeq = L.passSeq, s.passNumber = L.passNumber, s.passTime = L.passTime, s.passStyle = L.passStyle;
             s.passHasNumber = L.passHasNumber ? 1 : 0;
             std::memcpy(s.passLabel, L.passLabel, 8);
