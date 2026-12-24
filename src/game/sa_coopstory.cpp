@@ -5,6 +5,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "game/sa_net.h"
+#include "game/sa_net_world.h"
 #include "game/sa_script.h"
 #include "game/sa_storyhud.h"
 #include "game/sa_storyprops.h"
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 namespace gtasa::coopstory
 {
@@ -36,6 +38,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
         constexpr float kNearM = 20.0f; // [sa fork] together
+        constexpr float kDrivesOnM = 150.0f; // [sa fork] who drives this near keeps the car after a scene
         constexpr float kHostJumpM = 30.0f; // the host's CJ, between two frames of the host's own game: nothing that drives or flies does that
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
         // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
@@ -173,6 +176,7 @@ namespace gtasa::coopstory
             float cutOffset[3] = {};
             uint8_t jumpSeq = 0;    // the host's jumps this game knows of
             uint8_t areaBefore = 0; // the interior this player was in when the host's cutscene took the screen
+            int32_t carBefore = 0;  // [sa fork] and the vehicle this player drove (script handle): the game takes a driver out as a cutscene loads
             Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
             int regroups = 0;
             bool fell = false; // they follow the hospital or the police station here, not a cutscene
@@ -315,6 +319,32 @@ namespace gtasa::coopstory
             return true;
         }
 
+        // [sa fork] the vehicle this player drives, 0: none
+        int32_t drivesHere()
+        {
+            const uint32_t me = sa_guest::rd32(addr::kPlayersPed), car = me ? net::world::vehicleOf(me) : 0;
+            return car && sa_guest::rd32(car + addr::net::kVehDriver) == me ? net::world::scriptHandleOf(addr::kVehPoolPtr, addr::kVehPoolStride, car) : 0;
+        }
+        // [sa fork] after the host's cutscene: back to the wheel. False: this player did not drive, or the car is gone, taken or far from the host
+        bool backAtWheelLocked()
+        {
+            const int32_t was = std::exchange(A.carBefore, 0);
+            const uint32_t car = was ? net::world::carOf(was) : 0, me = sa_guest::rd32(addr::kPlayersPed);
+            if (!car || !me || H.area != 0 || A.areaBefore != 0 || !(sa_guest::rdf(car + addr::net::kVehHealth) > 0.0f))
+                return false;
+            const uint32_t driver = sa_guest::rd32(car + addr::net::kVehDriver);
+            float at[3];
+            net::world::entityPosition(car, at);
+            if ((driver && driver != me) || std::hypot(H.x - at[0], H.y - at[1]) > kDrivesOnM)
+                return false;
+            if (!driver)
+                script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [was](const script::Result &r) {
+                    if (r.ok && !r.out.empty() && net::world::carOf(was))
+                        script::call(0x036A, {script::Arg::integer(r.out[0].asInt()), script::Arg::integer(was)}, [](const script::Result &) {}); // WARP_CHAR_INTO_CAR
+                });
+            return true;
+        }
+
         // The host's cutscene on this game: its interior (04BB), LOAD_CUTSCENE <name> (+ SET_CUTSCENE_OFFSET), START_CUTSCENE once 06B9 says
         // it is loaded (02E5 answers no condition on this build, seen live) and a fade in,
         // and CLEAR_CUTSCENE, RESTORE_CAMERA_JUMPCUT and a fade in when the host's ends (what a mission script does after one).
@@ -443,7 +473,7 @@ namespace gtasa::coopstory
                 if (A.frozenCut)
                 {
                     control(true);
-                    A.frozenCut = 0;
+                    A.frozenCut = 0, backAtWheelLocked();
                     std::fprintf(stderr, "[coopstory] the host is gone: control back\n");
                 }
                 if (!g_online)
@@ -564,7 +594,7 @@ namespace gtasa::coopstory
                 std::memcpy(name, H.cutName, 8);
                 std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, scene);
                 if (!A.frozenCut)
-                    control(false), A.areaBefore = myArea();
+                    control(false), A.areaBefore = myArea(), A.carBefore = drivesHere();
                 A.frozenCut = scene, A.votes = 0xFF;
                 if (ownStory)
                     std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
@@ -620,10 +650,12 @@ namespace gtasa::coopstory
                 cutStepLocked();
             if (!scene && A.frozenCut)
             {
-                std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, beside the host\n");
                 control(true);
                 A.frozenCut = 0;
-                besideHostLocked(true);
+                const bool drives = backAtWheelLocked(); // [sa fork]
+                std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, %s\n", drives ? "at the wheel again" : "beside the host");
+                if (!drives)
+                    besideHostLocked(true);
                 A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false;
             }
             if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)

@@ -468,7 +468,12 @@ def main():
             if h:
                 g.send("native 009B %d" % h)
         time.sleep(2)
-        # escalation: one CJ flips off a Vagos group three times (an insult, a fistfight, a war)
+        # escalation: one CJ flips off a Vagos group three times (an insult, a fistfight, a war). Without the streets' people: a cop who saw
+        # the same three took the CJ to the police station before the war began
+        for gg in games:
+            gg.send("native 03DE 0.0f")  # SET_PED_DENSITY_MULTIPLIER
+            gg.send("native 042B %.1ff %.1ff %.1ff %.1ff %.1ff %.1ff" % (x - 60, y - 60, z - 5, x + 60, y + 60, z + 10))  # CLEAR_AREA_OF_CHARS
+        time.sleep(1)
         group = [spawn(g, 9, 108, x - 1.0 + k * 1.5, y + 6.0) for k in range(3)]
         time.sleep(2)
         steps = []
@@ -491,6 +496,8 @@ def main():
             if h:
                 g.send("native 009B %d" % h)
         time.sleep(2)
+        for gg in games:
+            gg.send("native 03DE 1.0f")
         # cops: a cop next to player 1; two taunts within 30 s: warning, then wanted
         g1 = games[1]
         g.send("native 0247 280")
