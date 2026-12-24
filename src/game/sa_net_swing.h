@@ -11,6 +11,8 @@ namespace gtasa::net::swing
 {
     // CTaskSimpleFight (seen live in CPedIntelligence's sixth slot): the attack's animation (0: none runs), the combo and which move of it
     constexpr uint32_t kFightVtbl = 0x0065EEA0u, kFightAnim = 0x1Cu, kFightCombo = 0x24u, kFightMove = 0x25u;
+    constexpr uint32_t kStealthVtbl = 0x0065EAB0u; // CTaskSimpleStealthKill: the knife from behind
+    constexpr uint8_t kKnife = 9, kFromBehind = 5; // told as the knife's sixth move
     constexpr double kLateMs = 500.0; // an older swing is not shown any more
     enum : uint16_t { kAskAnims = 0x04ED, kHasAnims = 0x04EE, kAnimsDone = 0x04EF };
 
@@ -22,6 +24,8 @@ namespace gtasa::net::swing
     // combos 4 to 14 of the disc's melee data; moves: three in a row, at somebody on the ground, while running
     inline Move moveOf(int combo, int move)
     {
+        if (combo == kKnife && move == kFromBehind)
+            return {"KILL_Knife_Player", "KNIFE"};
         struct Set { const char *block, *moves[5]; };
         static constexpr Set kSets[] = {
             {"PED", {"FightA_1", "FightA_2", "FightA_3", "FightA_G", "FightA_M"}},
@@ -66,6 +70,10 @@ namespace gtasa::net::swing
     inline std::vector<uint8_t> tell()
     {
         static Watched w;
+        static uint32_t was = 0;
+        const uint32_t kill = world::taskOf(sa_guest::rd32(world::a::kPlayersPed), kStealthVtbl);
+        if (const bool fresh = kill && kill != was; was = kill, fresh)
+            return {kKnife, kFromBehind};
         return began(w, sa_guest::rd32(world::a::kPlayersPed)) ? std::vector<uint8_t>{static_cast<uint8_t>(w.combo), static_cast<uint8_t>(w.move)} : std::vector<uint8_t>{};
     }
     inline void heard(int from, const std::vector<uint8_t> &b, double now)

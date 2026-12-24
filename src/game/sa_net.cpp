@@ -697,7 +697,7 @@ namespace gtasa::net
             {
                 run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
                 run(swing::kAnimsDone, {Arg::text(m.block)});
-                g.gait.now = -1, g.gait.until = now + 700.0;
+                g.gait.now = -1, g.gait.until = now + (std::strcmp(m.name, "KILL_Knife_Player") ? 700.0 : 2500.0);
             }
             if (!g.aims && acts::show(g.act, acts::g_heard[p], ped, now, [p, ped, world]() -> acts::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].act : nullptr; })) // [sa fork]
                 return void((g.gait.now = -1, g.gait.until = now));
