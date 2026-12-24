@@ -40,6 +40,7 @@ namespace gtasa::net::tow
         };
         std::map<uint32_t, Told> g_told;
         double g_nextTell = 0;
+        int32_t g_ghostCars[sa_net::kMaxPlayers] = {}; // what the other players drive here
         int g_held = 0, g_took = 0;
         float g_moved = 0;
 
@@ -88,6 +89,12 @@ namespace gtasa::net::tow
                 v[k] = static_cast<float>(static_cast<int16_t>(get16(p + 2 * k))) / 1000.0f;
         }
         bool alive(uint32_t veh) { return sa_guest::inRam(veh, a::kVehPoolStride) && sa_guest::inRam(rd32(veh + n::kEntMatrix), 0x40u); }
+        // as carlook::ownRide, but not another player's vehicle that this one rides along in: what that pulls is its driver's to tell and to take
+        uint32_t ownCab()
+        {
+            const uint32_t mine = carlook::ownRide();
+            return mine && std::none_of(std::begin(g_ghostCars), std::end(g_ghostCars), [mine](int32_t h) { return h && carOf(h) == mine; }) ? mine : 0;
+        }
         int32_t handleOf(uint32_t veh) { return veh ? scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, veh) : 0; }
     }
 
@@ -97,7 +104,7 @@ namespace gtasa::net::tow
         if (now < g_nextTell && g_nextTell - now < 1000.0)
             return;
         g_nextTell = now + 100.0;
-        const uint32_t mine = carlook::ownRide();
+        const uint32_t mine = ownCab();
         std::map<uint32_t, uint32_t> numbers;
         std::vector<std::pair<uint32_t, uint32_t>> pulled; // the trailer, its number
         crowd::eachOwnCar([&](uint32_t car, uint32_t number) {
@@ -155,7 +162,8 @@ namespace gtasa::net::tow
     }
     void place(const int32_t (&cars)[sa_net::kMaxPlayers], double now)
     {
-        const uint32_t ride = carlook::ownRide();
+        std::copy(std::begin(cars), std::end(cars), std::begin(g_ghostCars));
+        const uint32_t ride = ownCab();
         // hooked up a moment ago by the game itself: it is this game's from now on, else its owner would hold it where it was
         if (const uint32_t behind = ride ? rd32(ride + kPulls) : 0; alive(behind) && crowd::isCopyCar(behind))
             crowd::take(behind, now), ++g_took;
@@ -215,6 +223,6 @@ namespace gtasa::net::tow
     {
         std::erase_if(g_links, [&](const auto &l) { return player < 0 || l.first.first == player; });
         if (player < 0)
-            g_told.clear();
+            g_told.clear(), std::fill(std::begin(g_ghostCars), std::end(g_ghostCars), 0);
     }
 }

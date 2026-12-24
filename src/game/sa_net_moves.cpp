@@ -96,6 +96,17 @@ namespace gtasa::net::moves
         }
     }
 
+    // the driver has left it, or its player is gone: the flames do not stay on
+    static void putOut(Theirs &t)
+    {
+        if (const uint32_t veh = t.lit ? carOf(t.car) : 0)
+        {
+            const uint32_t flags = rd32(veh + kFlags);
+            sa_guest::wr32(veh + kFlags, t.had ? flags | kHasNitro : flags & ~kHasNitro);
+            wrf(veh + kNitro, 1.0f);
+        }
+        t.lit = false;
+    }
     bool gearUp(uint32_t veh) { return isPlane(veh) && rdf(veh + kGear) > 0.0f; }
 
     // u8 4, u16 model, u8 flags, u16 part, u8 gear, i16 turret[2], i8 wheel[4]
@@ -137,6 +148,8 @@ namespace gtasa::net::moves
         {
             Theirs &t = g_theirs[p];
             const uint32_t veh = carOf(cars[p]);
+            if (t.car && t.car != cars[p])
+                putOut(t);
             if (!veh)
             {
                 t.car = 0;
@@ -197,7 +210,7 @@ namespace gtasa::net::moves
                     t.top[k] = z + out * length, t.length[k] = length;
                 t.was[k] = z;
                 const float down = static_cast<float>(want.wheel[k]) / 50.0f;
-                const bool lift = down < 0 && t.top[k] > z && out >= 1.0f && t.top[k] - down > t.length[k] + 0.02f && t.top[k] - down < t.length[k] + 1.0f;
+                const bool lift = down < 0 && t.length[k] > 0.01f && t.top[k] > z && out >= 1.0f && t.top[k] - down > t.length[k] + 0.02f && t.top[k] - down < t.length[k] + 1.0f;
                 if (lift)
                 {
                     if (!t.lifted[k])
@@ -224,7 +237,7 @@ namespace gtasa::net::moves
     {
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             if (player < 0 || p == player)
-                g_theirs[p] = {};
+                putOut(g_theirs[p]), g_theirs[p] = {};
         if (player < 0)
             g_told = {}, g_toldAt = -1e9;
     }

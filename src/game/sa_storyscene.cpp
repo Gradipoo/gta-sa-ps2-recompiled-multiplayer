@@ -49,7 +49,7 @@ namespace gtasa::coopstory::scene
         enum class Way { Out, Loading, In } g_way = Way::Out;
         uint8_t g_room = 0;
         float g_back[3] = {}, g_goal[3] = {};
-        double g_wayAt = 0, g_roomSince = 0, g_nextLook = 0, g_notBefore = 0;
+        double g_wayAt = 0, g_outAt = -1e9, g_silentFrom = 0, g_roomSince = 0, g_nextLook = 0, g_notBefore = 0;
         std::atomic<int> g_ground{0};
         int g_rooms = 0, g_refused = 0;
 
@@ -94,8 +94,45 @@ namespace gtasa::coopstory::scene
         void backOut(double now, const char *why)
         {
             std::fprintf(stderr, "[coopstory] out of room %u again: %s\n", g_room, why);
-            g_way = Way::Out, g_notBefore = now + 60000.0, ++g_refused;
+            g_way = Way::Out, g_outAt = now, g_notBefore = now + 60000.0, ++g_refused;
             place(g_back, 0, false);
+        }
+        // In the room, whose door may be shut for this player: out again with the host, also when the mission is over by then.
+        bool inside(const float mine[3], uint8_t area, uint8_t here, double now)
+        {
+            if (area == 0 && here == g_room)
+                return g_way = Way::Out, g_roomSince = 0, true;
+            if (here != g_room)
+                g_way = Way::Out; // out by its own feet
+            else if (mine[2] < g_goal[2] - 25.0f && area == g_room)
+                backOut(now, "it fell");
+            return false;
+        }
+        // Nobody to follow now. In a room without the host for good: back to where this player stood.
+        bool alone(Host host, uint8_t area, double now)
+        {
+            constexpr double kSilentMost = 15000.0;
+            if (host != Host::Silent)
+                g_silentFrom = 0;
+            else if (g_silentFrom == 0)
+                g_silentFrom = now;
+            if (g_way == Way::Loading)
+                return backOut(now, "nobody to follow"), false;
+            const uint32_t ped = rd32(a::kPlayersPed);
+            if (g_way != Way::In || host == Host::Cutscene || !sa_guest::inRam(ped, n::kPedPoolStride) || !sa_guest::inRam(rd32(ped + n::kEntMatrix), 0x40u))
+                return false;
+            const uint8_t here = static_cast<uint8_t>(rd32(a::kCurrArea));
+            if (host == Host::Idle)
+            {
+                float mine[3];
+                entityPosition(ped, mine);
+                return inside(mine, area, here, now);
+            }
+            if (here != g_room)
+                g_way = Way::Out;
+            else if (host == Host::Gone || now - g_silentFrom > kSilentMost)
+                backOut(now, "the host is gone");
+            return false;
         }
         // The mission's script took the host into a room whose door may be shut for the others. Held in the air there until the floor is
         // loaded; no floor after a while: back to where this player stood. An entrance the host walked through is not followed (sa_coopstory).
@@ -131,15 +168,7 @@ namespace gtasa::coopstory::scene
                 return false;
             }
             if (g_way == Way::In)
-            {
-                if (area == 0 && here == g_room)
-                    return g_way = Way::Out, g_roomSince = 0, true;
-                if (here != g_room)
-                    g_way = Way::Out; // out by its own feet
-                else if (mine[2] < g_goal[2] - 25.0f && area == g_room)
-                    backOut(now, "it fell");
-                return false;
-            }
+                return inside(mine, area, here, now);
             if (area == 0 || area == here || g_is.area != area || now < g_notBefore || vehicleOf(ped) || here != 0 || !(rdf(ped + n::kPedHealth) > 0.0f))
                 return g_roomSince = 0, false;
             if (g_roomSince == 0)
@@ -184,7 +213,8 @@ namespace gtasa::coopstory::scene
     {
         if (!on)
             return;
-        const bool shows = g_scene && !inCutscene;
+        // a mission may also set the camera while its player goes on playing: only a scene holds the controls or has the black bars
+        const bool shows = g_scene && !inCutscene && (g_bars || sa_guest::rd16(a::kPad0DisableControls));
         const uint8_t flags = static_cast<uint8_t>((shows ? Scene : 0) | (g_bars && !inCutscene ? Bars : 0) | (g_dark ? Dark : 0));
         const bool news = flags != g_lastFlags || g_fades != g_lastFades || area != g_lastArea;
         if (!news && now < g_nextTell && g_nextTell - now < 5000.0)
@@ -224,21 +254,21 @@ namespace gtasa::coopstory::scene
         g_from = !g_showing || metresApart(next.pos, g_to.pos) > 4.0f || across(next.front, g_to.front) < 0.8f ? next : g_to;
         g_to = next, g_toAt = g_heardAt;
     }
-    bool frame(bool follows, const float at[3], uint8_t area)
+    bool leaving() { return g_way == Way::Loading || sa_clock::nowMsF() - g_outAt < 2000.0; }
+    bool frame(Host host, const float at[3], uint8_t area)
     {
         const double now = sa_clock::nowMsF();
+        const bool follows = host == Host::Mission;
+        if (host == Host::Cutscene)
+            g_held = false; // held by the cutscene from now on, which gives the controls back
         if (!follows || !g_have || now - g_heardAt > kSilentMs)
         {
             stop(), lightAgain();
             if (!follows)
                 g_first = true;
-            if (g_way == Way::Loading)
-                backOut(now, "the mission is over");
-            const bool out = g_way == Way::In && !follows && area == 0 && rd32(a::kCurrArea) == g_room;
-            if (!follows)
-                g_way = Way::Out;
-            return out;
+            return alone(follows ? Host::Silent : host, area, now);
         }
+        g_silentFrom = 0;
         if (g_first)
             g_first = false, g_fadesHere = g_is.fades;
         if (g_is.fades != g_fadesHere)
@@ -281,7 +311,7 @@ namespace gtasa::coopstory::scene
     }
     void worldGone()
     {
-        g_showing = false, g_held = g_darkHere = g_barsHere = false, g_have = false, g_first = true, g_way = Way::Out;
+        g_showing = false, g_held = g_darkHere = g_barsHere = false, g_have = false, g_first = true, g_way = Way::Out, g_outAt = -1e9, g_silentFrom = 0;
     }
     std::string report()
     {

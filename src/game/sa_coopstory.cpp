@@ -445,7 +445,7 @@ namespace gtasa::coopstory
         {
             std::lock_guard<std::mutex> lock(g_mu);
             if (!g_online || g_host)
-                hud::frame(false), props::frame(false), marks::frame(false), scene::frame(false, g_pos, H.area);
+                hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area);
             if (!g_online && !A.frozenCut && L.mission < 0)
                 return;
             // this game's own mission: over once its thread is gone and ONMISSION is clear for a moment
@@ -488,7 +488,10 @@ namespace gtasa::coopstory
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
             g_followsA.store(hostThere && (H.flags & kOnMission) && L.mission < 0, std::memory_order_relaxed);
             hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0, g_hostStill), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0), marks::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
-            if (const float at[3] = {H.x, H.y, H.z}; scene::frame(hostThere && (H.flags & kOnMission) && !(H.flags & kInCutscene) && !A.frozenCut && L.mission < 0, at, H.area))
+            using SceneHost = scene::Host;
+            const SceneHost sceneHost = !g_online ? SceneHost::Gone : !hostThere ? SceneHost::Silent : (H.flags & kInCutscene) || A.frozenCut ? SceneHost::Cutscene
+                                        : (H.flags & kOnMission) && L.mission < 0 ? SceneHost::Mission : SceneHost::Idle;
+            if (const float at[3] = {H.x, H.y, H.z}; scene::frame(sceneHost, at, H.area))
                 besideHostLocked(); // out of the room the mission had taken everybody into
             if (!hostThere)
             {
@@ -620,7 +623,7 @@ namespace gtasa::coopstory
                 std::memcpy(name, H.cutName, 8);
                 std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, scene);
                 if (!A.frozenCut)
-                    control(false), A.areaBefore = myArea(), A.carBefore = drivesHere();
+                    control(false), A.areaBefore = scene::leaving() ? uint8_t{0} : myArea(), A.carBefore = drivesHere();
                 A.frozenCut = scene, A.votes = 0xFF;
                 if (ownStory)
                     std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
