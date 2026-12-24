@@ -221,6 +221,29 @@ int main()
         check(numberOperand(loc, 3, v, len, kind) && kind == 2 && v == 7 && len == 3, "number: a local variable's index");
         check(!numberOperand(flt, 5, v, len, kind), "number: a float is not one");
     }
+    // [sa fork] the cylinder of a LOCATE check
+    {
+        const auto bits = [](float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+        const auto word = [&](bool global, uint32_t at) { return global && at == 0x40 ? bits(10.0f) : global && at == 0x48 ? bits(12.5f) : !global && at == 5 ? 2u : ~0u; };
+        std::vector<uint8_t> p;
+        const auto put = [&p](float f) { p.push_back(6), p.resize(p.size() + 4), std::memcpy(&p[p.size() - 4], &f, 4); };
+        p = {3, 1, 0, 2, 0x40, 0}; // a local's char, x in a global
+        put(20.0f), put(3.0f), put(4.0f), put(2.0f), put(2.0f), p.insert(p.end(), {4, 1});
+        Sphere s;
+        check(locateSphere(0x00FE, p.data(), p.size(), word, s) && s.pos[0] == 10.0f && s.pos[1] == 20.0f && s.pos[2] == 3.0f && s.radius == 4.0f && !s.ground, "LOCATE_CHAR_ANY_MEANS_3D: place and size");
+        check(!locateSphere(0x00FE, p.data(), p.size() - 1, word, s) && !locateSphere(0x00FE, p.data(), 0, word, s), "cut off: no cylinder");
+        check(!locateSphere(0x00F2, p.data(), p.size(), word, s), "another command: none");
+        p.back() = 0;
+        check(!locateSphere(0x00FE, p.data(), p.size(), word, s), "its flag is off: none");
+        p = {3, 1, 0, 7, 0x40, 0, 5, 0, 4, 0}; // element 2 of an array
+        put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
+        check(locateSphere(0x00EC, p.data(), p.size(), word, s) && s.pos[0] == 12.5f && s.radius == 5.0f && s.ground, "2D, out of an array: on the ground");
+        p[8] = 2; // an array of two
+        check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "outside its array: none");
+        p = {3, 1, 0, 2, 0x60, 0};
+        put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
+        check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "a variable with no number in it: none");
+    }
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 
     std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);

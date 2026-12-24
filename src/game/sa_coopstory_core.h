@@ -344,6 +344,62 @@ namespace gtasa::coopstory
         return true;
     }
 
+    // [sa fork] A number at `p` that a constant, a variable or an array of them holds (types 7 / 8, laid out as textVariable's arrays).
+    template <class Word>
+    bool floatValue(const uint8_t *p, size_t n, Word word, float &v, size_t &len)
+    {
+        if (floatOperand(p, n, v, len))
+            return true;
+        const uint8_t t = n ? p[0] : 0;
+        const auto u16 = [p](size_t k) { return (uint32_t)(p[k] | p[k + 1] << 8); };
+        const bool array = t == 7 || t == 8;
+        if ((t != 2 && t != 3 && !array) || n < (array ? 7u : 3u))
+            return false;
+        const bool global = t == 2 || t == 7;
+        uint32_t at = u16(1);
+        if (array)
+        {
+            const uint32_t index = word((p[6] & 0x80) != 0, u16(3));
+            if (index >= (p[5] ? p[5] : 256u))
+                return false;
+            at += index * (global ? 4u : 1u);
+        }
+        const uint32_t w = word(global, at);
+        std::memcpy(&v, &w, 4), len = array ? 7 : 3;
+        return v > -20000.0f && v < 20000.0f; // no NaN either
+    }
+
+    // [sa fork] The red cylinder a LOCATE_CHAR_* (as markerLocate, in both forms) or LOCATE_CAR_3D (01B0) check draws while its last operand is 1.
+    // `ground`: it has no height of its own. `p`: the operands.
+    struct Sphere
+    {
+        float pos[3] = {}, radius = 0;
+        bool ground = false;
+    };
+    inline bool drawsSphere(uint16_t op) { return (op >= 0x00EC && op <= 0x00EE) || (op >= 0x00FE && op <= 0x0103) || op == 0x01B0; }
+    template <class Word>
+    bool locateSphere(uint16_t op, const uint8_t *p, size_t n, Word word, Sphere &s)
+    {
+        if (!drawsSphere(op))
+            return false;
+        const int axes = op <= 0x00EE ? 2 : 3;
+        size_t at = operandLen(p, n), len = 0;
+        float v[6] = {};
+        if (!at)
+            return false; // whom it asks about
+        for (int k = 0; k < 2 * axes; ++k, at += len)
+            if (!floatValue(p + at, n - at, word, v[k], len))
+                return false;
+        int32_t on = 0;
+        int kind = 0;
+        if (!numberOperand(p + at, n - at, on, len, kind) || !(kind ? word(kind == 1, (uint32_t)on) : (uint32_t)on))
+            return false;
+        s.pos[0] = v[0], s.pos[1] = v[1], s.pos[2] = axes == 3 ? v[2] : 0.0f;
+        s.radius = std::max(v[axes], v[axes + 1]);
+        s.ground = axes == 2 || v[2] <= -100.0f;
+        return s.radius > 0.0f && s.radius < 200.0f;
+    }
+
     // The offsets in `img[from, to)` of the marker checks that lead to a story mission. The main script is cut into its scripts at
     // each 03A4 SCRIPT_NAME; each 0417 LOAD_AND_LAUNCH_MISSION <11..112> claims the nearest marker check before it in the same
     // script, at most `window` bytes back. One contact checks its marker once and then picks one of its missions, so a check can
