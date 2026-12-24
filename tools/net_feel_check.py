@@ -116,6 +116,7 @@ def afoot(p):
                 g.send("key Space up")
             g.send("press F 200")
             waitFor(lambda g=g: p.how(g) == "foot", 8)
+            time.sleep(2)  # as in crash(): a teleport before the last step takes the car along
 
 
 def board(p, model, seat=1):
