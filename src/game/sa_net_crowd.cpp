@@ -1459,7 +1459,7 @@ namespace gtasa::net::crowd
         // stands there may be a player's own, out of a garage, and would be gone for good.
         void clearDoubles(const Around &at)
         {
-            constexpr float kSamePlace = 2.5f;
+            constexpr float kSamePlace = 2.5f, kInEachOther = 1.8f; // another model: only when they stand in each other
             static double next = 0;
             if (makesOwn() || g_copies.empty() || (at.now < next && next < at.now + 1000.0))
                 return;
@@ -1478,7 +1478,7 @@ namespace gtasa::net::crowd
                 entityPosition(car, pos);
                 const int model = shownCar(car);
                 for (const auto &[key, c] : g_copies)
-                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && c.is.model == model && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < kSamePlace)
+                    if (static_cast<int>(key >> 16) == leader && c.is.flags & CrowdOne::Car && !c.is.driver && !(c.is.flags & CrowdOne::Dead) && metresApart(pos, c.is.pos) < (c.is.model == model ? kSamePlace : kInEachOther))
                         return void(tryRun(kDeleteCar, {i(h)}));
             });
         }

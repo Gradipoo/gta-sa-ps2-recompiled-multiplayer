@@ -1502,7 +1502,20 @@ namespace gtasa::net
             uint8_t room = 0;    // 0: none that this player rode into
             float door[3] = {}, last[3] = {}; // where it was before; the last place on the street
             double alone = 0;    // since when it is in there without a ride
+            double until = 0;    // when its driver was last heard
         } g_along;
+        void rideThrough(const PlayerState others[], const bool seen[], PlayerState &me, double now);
+        void rodeOffline(double now) // the game with the others is over, perhaps while this player was in there
+        {
+            static const PlayerState nobody[sa_net::kMaxPlayers] = {};
+            static const bool none[sa_net::kMaxPlayers] = {};
+            if (!g_along.room)
+                return;
+            if (rd32(a::kCurrArea) != g_along.room && now - g_along.until > 3000.0)
+                return void(g_along.room = 0); // later it may go in there by itself
+            PlayerState me;
+            rideThrough(nobody, none, me, now);
+        }
         void rideThrough(const PlayerState others[], const bool seen[], PlayerState &me, double now)
         {
             const uint32_t ped = ownPed(), in = ped ? vehicleOf(ped) : 0;
@@ -1521,7 +1534,7 @@ namespace gtasa::net
             if (driver >= 0 && seen[driver] && others[driver].flags & PlayerState::InVehicle && !others[driver].rides() && !(others[driver].flags & PlayerState::Through))
             {
                 const PlayerState &d = others[driver];
-                g_along.alone = 0;
+                g_along.alone = 0, g_along.until = now;
                 if (d.area != here || std::hypot(d.pos[0] - me.pos[0], d.pos[1] - me.pos[1], d.pos[2] - me.pos[2]) > 60.0f)
                 {
                     if (here == 0 && d.area)
@@ -1540,14 +1553,16 @@ namespace gtasa::net
                 }
                 return;
             }
-            if (!g_along.room || here != g_along.room || in)
+            if (!g_along.room || here != g_along.room)
                 return void(g_along.alone = 0);
             if (g_along.alone == 0)
                 g_along.alone = now;
-            if (now - g_along.alone < 1500.0 || g_seatTries)
+            if (now - g_along.alone < (in ? 5000.0 : 1500.0) || g_seatTries) // sitting: its driver has left the game, or was not heard for a moment
                 return;
-            std::fprintf(stderr, "[net] no longer in the car: out of room %u\n", here);
+            std::fprintf(stderr, "[net] no longer with the driver: out of room %u\n", here);
             goTo(g_along.door, 0);
+            if (in)
+                run(0x0840, {i(scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, in)), i(0)});
             run(0x00A1, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), f(g_along.door[0]), f(g_along.door[1]), f(g_along.door[2] - 0.5f)});
             g_along = {};
         }
@@ -2047,6 +2062,8 @@ namespace gtasa::net
                     std::vector<sa_net::ModEvent> out;
                     coop::frame(false, -1, none, {}, out);
                 }
+                if (here)
+                    rodeOffline(sa_clock::nowMsF());
                 return radio::hearDriver(0, sa_clock::nowMsF()), wholemap::frame(false, here, sa_clock::nowMsF());
             }
             if (!here && g_hadPlayer)
@@ -2071,7 +2088,7 @@ namespace gtasa::net
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (!g_session)
-                    return;
+                    return here ? rodeOffline(now) : void();
                 g_session->hold(here && sa_guest::onMission() && !g_missionLock && !freeroam::noStory()); // nobody gets in during a mission
                 for (shots::Fired b; shots::takeOwn(b);) // before poll(): it leaves at once
                 {
@@ -2169,8 +2186,7 @@ namespace gtasa::net
                 const int driver = g_rideCar && in && me.seat ? driverOf(g_rideCar) : -1;
                 radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now);
                 watchBoarding(now); // [sa fork]
-                if (in)
-                    rideThrough(others, seen, me, now); // [sa fork]
+                rideThrough(others, seen, me, now); // [sa fork]
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState *s = seen[p] ? &others[p] : nullptr;
@@ -2885,7 +2901,9 @@ namespace gtasa::net
             {
                 bool first = true;
                 uint16_t sub = 0;
-                const bool stale = e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventHarm || e.id == crowd::kEventPush;
+                if (e.id == crowd::kEventBoom && e.value[0] >> 8) // the bang is old, but the thing is gone
+                    e.id = crowd::kEventGone, e.count = 1;
+                const bool stale = e.id == crowd::kEventBoom || e.id == crowd::kEventPath || e.id == crowd::kEventShot || e.id == crowd::kEventHit || e.id == crowd::kEventHarm || e.id == crowd::kEventPush;
                 const auto kind = coop::isCoopEvent(e.id) ? coop::waits(e, first, sub) : stale ? sa_net::Standing::Kind::Stale : sa_net::Standing::Kind::Keep;
                 g_standing.add(e, kind, first, sub);
             }
