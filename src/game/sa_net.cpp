@@ -1197,7 +1197,8 @@ namespace gtasa::net
             const float away = s ? std::hypot(s->pos[0] - me.pos[0], s->pos[1] - me.pos[1], s->pos[2] - me.pos[2]) : 0.0f;
             const bool rides = s && s->flags & PlayerState::InVehicle && s->rides();
             const int32_t rideIn = rides ? carOfPlayer(s->ride, own) : 0;
-            const Body want = !s || s->flags & PlayerState::Through || s->area != me.area || away > (g.body == Body::None ? kShowWithin : kHideBeyond) || (rides && (!rideIn || g_boarded.count(carOf(rideIn)))) ? Body::None
+            // [sa fork] the car this player rides in is never too far away: a mission has put it somewhere else, and them with it
+            const Body want = !s || s->flags & PlayerState::Through || s->area != me.area || (away > (g.body == Body::None ? kShowWithin : kHideBeyond) && !(g_rideCar && g.car == g_rideCar)) || (rides && (!rideIn || g_boarded.count(carOf(rideIn)))) ? Body::None
                               : rides                                                                                                    ? Body::Ride
                               : s->flags & PlayerState::InVehicle                                                                        ? Body::Car
                                                                                                                                          : Body::Foot;

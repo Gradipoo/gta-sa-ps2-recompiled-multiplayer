@@ -38,6 +38,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
         constexpr float kDrivesOnM = 150.0f; // [sa fork] who drives this near keeps the car after a scene
+        constexpr float kLoadsM = 100.0f; // [sa fork] put on this far, the streets are loaded first
         constexpr float kHostJumpM = 30.0f; // the host's CJ, between two frames of the host's own game: nothing that drives or flies does that
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
         // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
@@ -178,6 +179,7 @@ namespace gtasa::coopstory
             int32_t carBefore = 0;  // [sa fork] and the vehicle this player drove (script handle): the game takes a driver out as a cutscene loads
             Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
             int regroups = 0;
+            Clock::time_point rodeAt{}; // [sa fork] rode along when they were to be put beside the host
             float hostAt[2] = {}; // [sa fork] where the host was then, or when this player was last brought to them
             bool fell = false; // they follow the hospital or the police station here, not a cutscene
             Clock::time_point cutAt{};
@@ -258,6 +260,13 @@ namespace gtasa::coopstory
             const net::PlayerView &me = net::playerView(g_myId);
             return me.known && (me.state.flags & sa_net::PlayerState::InVehicle);
         }
+        // [sa fork] in the vehicle the host sits in: it takes this player along wherever the mission puts it
+        bool ridesWithHostLocked()
+        {
+            const net::PlayerView &h = net::playerView(0), &me = net::playerView(g_myId);
+            using State = sa_net::PlayerState;
+            return h.known && me.known && me.vehicle && me.vehicle == h.vehicle && (h.state.flags & me.state.flags & State::InVehicle);
+        }
         // this game's CJ to (x, y, z), out of a vehicle and out of a room first
         void bringTo(float x, float y, float z, bool rides, bool fromRoom)
         {
@@ -305,6 +314,15 @@ namespace gtasa::coopstory
             {
                 std::fprintf(stderr, "[coopstory] the host is in interior %u: not following inside (walk in through the entrance)\n", H.area);
                 return false;
+            }
+            if (ridesWithHostLocked()) // [sa fork] perhaps the host has just been put on foot, and that is not heard yet: another look
+            {
+                if (std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kLoadsM) // the streets there, for the car that arrives with them
+                {
+                    script::call(0x04E4, {script::Arg::real(H.x), script::Arg::real(H.y)}, [](const script::Result &) {});                         // REQUEST_COLLISION
+                    script::call(0x03CB, {script::Arg::real(H.x), script::Arg::real(H.y), script::Arg::real(H.z)}, [](const script::Result &) {}); // LOAD_SCENE
+                }
+                return A.areaBefore = 0, A.rodeAt = Clock::now(), true;
             }
             const bool fromRoom = myArea() != 0 || A.areaBefore != 0, rides = ridesHereLocked(), stands = hostStandsLocked();
             // [sa fork] near enough, and one of the two rides (perhaps both in one car) or the host is in the air: nobody is pulled about
@@ -623,6 +641,12 @@ namespace gtasa::coopstory
                     A.hostAt[0] = H.x, A.hostAt[1] = H.y; // [sa fork]
                     besideHostLocked();
                 }
+            }
+            if (A.rodeAt != Clock::time_point{} && Clock::now() - A.rodeAt > std::chrono::seconds(2)) // [sa fork]
+            {
+                A.rodeAt = {};
+                if ((H.flags & kOnMission) && !scene && !A.frozenCut && H.area == 0 && !ridesWithHostLocked() && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
+                    besideHostLocked();
             }
             // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
