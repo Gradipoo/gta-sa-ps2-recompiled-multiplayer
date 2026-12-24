@@ -1109,6 +1109,8 @@ namespace gtasa::net
         // The driver gets out and somebody rides along: the car stays, with them (sa_net_crowd.h leaveBehind). The driver's game is gone: it is the
         // first passenger's from now on, the others look for a seat in it again. False: nobody sits in it
         double g_seatSoon = 0, g_seatNext = 0;
+        int32_t g_claimed = 0; // the car whose driver (or this player's line) went, this game's own since; the last one
+        bool g_seenThen[sa_net::kMaxPlayers] = {}; // the frame before
         std::string getIn(int seat);
         bool ownIt(int driver, int32_t car, double now)
         {
@@ -1122,7 +1124,7 @@ namespace gtasa::net
                 if (const PlayerState &s = g_told[q]; q != driver && g_toldGood[q] && s.flags & PlayerState::InVehicle && s.seat)
                     mine = mine && s.ride != driver && (s.rides() || metresApart(s.pos, at) > 8.0f); // or they heard of it first, and it is theirs already
             if (mine)
-                return g_rideCar = 0, crowd::claim(car, now), true;
+                return g_rideCar = 0, g_claimed = g_toldGood[driver] ? 0 : car, crowd::claim(car, now), true;
             return getOut(), g_seatSoon = now + 6000.0, g_seatNext = now + 1500.0, false;
         }
         bool leaveCar(int p, Ghost &g, const PlayerState *s, double now)
@@ -1149,6 +1151,36 @@ namespace gtasa::net
             }
             g = {};
             return true;
+        }
+        // The driver is back (perhaps by another number), and their game has had the car all the time: where both still stand at one place it is one car
+        // again. Whoever sits in it stays.
+        void giveBackClaimed(const bool seen[], double now)
+        {
+            const uint32_t ped = ownPed();
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                if (std::exchange(g_seenThen[p], seen[p]) || !seen[p] || !g_claimed) // only as they come: later it may be another one
+                    continue;
+                const int32_t car = g_claimed;
+                const uint32_t entity = carOf(car);
+                const PlayerState &s = g_told[p];
+                if (!entity || !(s.flags & PlayerState::InVehicle) || s.seat || sa_guest::rd16(entity + a::kEntModelIndex) != s.model || rd32(entity + n::kVehDriver))
+                    continue;
+                float at[3];
+                entityPosition(entity, at);
+                const bool me = ped && vehicleOf(ped) == entity;
+                bool empty = true;
+                for (uint32_t k = 0; k < std::min(8u, static_cast<uint32_t>(sa_guest::rd8(entity + n::kVehMaxPassengers))); ++k)
+                    empty = empty && !rd32(entity + n::kVehPassengers + 4 * k);
+                if (metresApart(at, s.pos) >= 4.0f || (!me && !empty))
+                    continue;
+                g_claimed = 0;
+                crowd::leaveBehind(p, car, now); // the driver's picture gets in there (takeBack)
+                if (me)
+                    g_rideCar = g_left[p] = car;
+                else
+                    run(kDeleteCar, {i(car)});
+            }
         }
         // the cars left behind: until their driver is back in, drives another one or is gone
         void watchLeft(const bool seen[], double now)
@@ -1777,7 +1809,7 @@ namespace gtasa::net
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
-            std::fill(std::begin(g_left), std::end(g_left), 0), riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::scene::worldGone();
+            std::fill(std::begin(g_left), std::end(g_left), 0), g_claimed = 0, riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::scene::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
             crowd::worldGone(), boom::forgetThings();
@@ -2213,7 +2245,7 @@ namespace gtasa::net
                             float pos[3], vel[3];
                             upon::place(under, others[p], pos, vel), placeEntity(ped, pos, vel);
                         }
-                watchLeft(seen, now);
+                watchLeft(seen, now), giveBackClaimed(seen, now);
                 for (const sa_net::ModEvent &e : shown)
                 {
                     const Ghost &g = g_ghosts[e.from];

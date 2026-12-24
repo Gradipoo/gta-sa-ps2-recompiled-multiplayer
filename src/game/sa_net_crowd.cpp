@@ -1832,6 +1832,7 @@ namespace gtasa::net::crowd
     void leaveBehind(int p, int32_t car, double now)
     {
         g_behind[p] = {car, now + 3000.0};
+        std::erase_if(g_adopted, [car](const Adopted &w) { return w.car == car; }); // it was this game's own meanwhile
         g_foreignCars.insert(car);
         run(kCarProofs, {i(car), i(0), i(0), i(0), i(0), i(0)}), run(kLockDoors, {i(car), i(1)}); // as a copy of the street's
     }
