@@ -868,6 +868,19 @@ namespace gtasa::net
             g_markTarget(rdram, ctx, runtime);
         }
 
+        // [sa fork] Somebody whom this layer puts down (a friend who has just got out: a new body beside the car) must not cost a car its life: the
+        // game's commands delete any car of the street that the person would touch, and that went for the car the friend came out of, in every game.
+        PS2Runtime::RecompiledFunction g_clearSpace = nullptr;
+        PS2_GUEST_CC void clearSpaceHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (const uint32_t who = GPR_U32(ctx, 5); ctx->pc == n::kFnClearSpace && script::running() && connected() && sa_guest::inRam(who, n::kPedPoolStride) && (sa_guest::rd8(who + n::kEntType) & n::kEntTypeMask) == n::kEntPed)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            g_clearSpace(rdram, ctx, runtime);
+        }
+
         // ---- players who hurt each other ----
         // Who shoots, hits or runs over a friend's copy does it in this game: the copy stands open to it and gets back its health every frame;
         // what was missing is told to the friend's own game, which decides what it costs (takeHit). Only what this player did counts: the
@@ -2883,6 +2896,7 @@ namespace gtasa::net
         radio::install(runtime);
         legs::install(runtime);
         core::hook::replace(runtime, n::kFnMarkTarget, &markTargetHook, g_markTarget, "net");
+        core::hook::replace(runtime, n::kFnClearSpace, &clearSpaceHook, g_clearSpace, "net");
         g_version = version;
         g_gameVersion = sa_util::crc32(reinterpret_cast<const uint8_t *>(version.data()), version.size());
         trainer::addFrameCallback(frame);

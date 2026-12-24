@@ -1281,6 +1281,9 @@ namespace gtasa::addr::net
     // The marker over a locked target (disassembly): MarkTarget(player, place *, red, green, blue, alpha, plain; f12 size) keeps it in an array, the
     // colour at +0x14 of player 0's. The player's frame (0x1A0CD0, the player in s1) calls it once and comes back to kMarkedByPlayer, with
     // red = 255 * (1 - health / full health) and green the rest; its other two callers mark in white.
+    // Room for somebody a script puts down (disassembly): ClearSpaceForMissionEntity(place *, entity) deletes every vehicle that the entity would
+    // stand in, unless it is locked or a script's own, and the people in it. 009A, 00A1, 0362 and others call it.
+    constexpr uint32_t kFnClearSpace = 0x0030AA10u;
     constexpr uint32_t kFnMarkTarget = 0x0013F5E0u, kMarkedByPlayer = 0x001A1640u, kPedLockTarget = 0x75Cu, kMarkColour = 0x00688264u;
     // Thrown and fired things (disassembly 0x130220 CProjectileInfo::AddProjectile, 0x1312C0 the end of one): 32 slots of 0x24 bytes, the weapon's
     // type at +0, who threw it +4, whom it follows +8, until when +0xC, in use (a byte) +0x10; the thing itself in a second table.
