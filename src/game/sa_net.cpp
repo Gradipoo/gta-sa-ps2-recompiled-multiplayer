@@ -19,6 +19,7 @@
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
+#include "game/sa_net_walk.h"
 #include "game/sa_coopstory.h"
 #include "game/sa_storyhud.h"
 #include "game/sa_storymarks.h"
@@ -139,6 +140,7 @@ namespace gtasa::net
             double burnAgain = 0, layAgain = 0;
             pose::Shown posed; // [sa fork]
             acts::Shown act;
+            walk::Shown walks;
             spray::Stream stream;
             bool two = false; // it was told to carry two guns
             bool thin = false; // nothing touches it: the own player stands inside it
@@ -693,6 +695,7 @@ namespace gtasa::net
                 return;
             if (was)
                 g.gait.now = -1, g.gait.until = 0, g.inAir = false;
+            walk::show(g.walks, p, ped, now, [p, ped, world]() -> walk::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].walks : nullptr; }); // [sa fork]
             if (const swing::Move m = g.aims ? swing::Move{} : swing::take(p, now); m.name) // [sa fork]
             {
                 run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});

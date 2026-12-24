@@ -17,6 +17,7 @@
 #include "game/sa_net_modnames.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
+#include "game/sa_net_walk.h"
 #include "util/clock.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_freeroam.h"
@@ -272,7 +273,7 @@ namespace gtasa::net::coop
                     carlook::heard(from, body, g_seats[from].open);
                 break;
             case kRiders: riders::heard(from, body); break;
-            case kSwing: swing::heard(from, body, sa_clock::nowMsF()); break;
+            case kSwing: walk::heard(from, body), swing::heard(from, body, sa_clock::nowMsF()); break;
             case kMark: marks::heard(from, body); break;
             case kFires: boom::firesHeard(from, body, sa_clock::nowMsF()); break;
             case kDensity: densityHeard(from, body); break;
@@ -312,7 +313,7 @@ namespace gtasa::net::coop
         {
             g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), tow::forget(p), moves::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0, acts::forget(p);
-            g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
+            g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0, walk::g_theirs[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
         }
         Seat g_lastOwn; // this player when last sendable (not in a train)
@@ -526,7 +527,7 @@ namespace gtasa::net::coop
             for (const auto &b : in)
                 put(kRiders, b, toAll, send);
         }
-        put(kSwing, swing::tell(), toAll, send);
+        put(kSwing, swing::tell(), toAll, send), put(kSwing, walk::tell(sa_clock::nowMsF()), toAll, send);
         {
             std::vector<sa_net::things::Fire> others;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
