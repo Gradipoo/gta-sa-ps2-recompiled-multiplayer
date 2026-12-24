@@ -132,7 +132,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 328 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (328 bytes)");
+    check(sizeof(StateMsg) == 336 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (336 bytes)");
 
     // [0.4.2] the host's interior and its "mission passed", appended: an older host's 156 bytes still read, with them zero
     StateMsg full{};
@@ -158,6 +158,16 @@ int main()
     std::memcpy(wire, &full, sizeof full);
     check(readState(wire, sizeof wire, in) && in.wantedSeq == 7 && in.wanted == (2 | kAtLeast) && readState(wire, kStateSizeV1, in) && in.wantedSeq == 0,
           "the wanted level's word travels, an older host has none");
+    full.limits = kLimitMax | kLimitCrime, full.maxWanted = 3, full.crime = 0.5f;
+    std::memcpy(wire, &full, sizeof full);
+    check(readState(wire, sizeof wire, in) && limitsOf(in).max == 3 && limitsOf(in).crime == 0.5f, "the mission's police limits travel");
+    check(readState(wire, sizeof wire - 8, in) && limitsOf(in).max == -1 && limitsOf(in).crime == -1.0f, "a state without them: this player's own stay");
+    in = full, in.limits = kLimitMax, in.maxWanted = 0;
+    check(limitsOf(in).max == 0 && limitsOf(in).crime == -1.0f, "no police at all is a limit too, and one comes without the other");
+    in = full, in.maxWanted = 7, in.crime = NAN;
+    check(limitsOf(in).max == -1 && limitsOf(in).crime == -1.0f, "limits the game does not know are not taken");
+    in.crime = -1.0f;
+    check(limitsOf(in).crime == -1.0f, "nor one below zero");
     check(storyMission(11) && storyMission(112) && !storyMission(10) && !storyMission(120), "a side job is not the story's");
     check(passCash("M_PASS", true, 5000) == 5000 && passCash("M_PASSS", true, 200) == 200 && passCash("M_PASSR", true, 5) == 0 && passCash("M_PASS", false, 5000) == 0 &&
               passCash("M_PASS", true, -5) == 0 && passCash("M_PASS", true, 2000000000) == 0,

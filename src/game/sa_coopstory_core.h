@@ -59,6 +59,11 @@ namespace gtasa::coopstory
         uint8_t reserved2;
         int32_t textNumber;   // [sa fork] the newest text's number
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
+        // [sa fork] the police limits the mission has set (01F0 SET_MAX_WANTED_LEVEL, 03C7 SET_WANTED_MULTIPLIER): see limitsOf
+        uint8_t limits;       // kLimitMax | kLimitCrime: which of the two
+        uint8_t maxWanted;    // 0 to 6 stars
+        uint8_t reserved3[2];
+        float crime;          // how fast stars come: 1 is the game's own
     };
     struct VoteMsg // joiner -> host
     {
@@ -68,7 +73,7 @@ namespace gtasa::coopstory
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
-    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(TextMsg) == 20 && sizeof(StateMsg) == 188 + kTextsBefore * sizeof(TextMsg) + 8 && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
     // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
     inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
     {
@@ -107,6 +112,23 @@ namespace gtasa::coopstory
     inline uint8_t wantedWord(int32_t level, bool atLeast) { return (uint8_t)(std::clamp(level, 0, 6) | (atLeast ? kAtLeast : 0)); }
     inline uint8_t wantedBoth(uint8_t before, uint8_t now) { return now & kAtLeast ? (uint8_t)((before & kAtLeast) | std::max(before & 7, now & 7)) : now; }
     inline int wantedLevel(uint8_t word) { return std::min(word & 7, 6); }
+
+    // [sa fork] The mission's police limits, as heard; -1: the mission has set none (or not one the game knows)
+    constexpr uint8_t kLimitMax = 1, kLimitCrime = 2;
+    struct Limits
+    {
+        int max = -1;
+        float crime = -1.0f;
+    };
+    inline Limits limitsOf(const StateMsg &s)
+    {
+        Limits l;
+        if ((s.limits & kLimitMax) && s.maxWanted <= 6)
+            l.max = s.maxWanted;
+        if ((s.limits & kLimitCrime) && s.crime >= 0.0f && s.crime <= 100.0f) // no NaN either
+            l.crime = s.crime;
+        return l;
+    }
 
     // more than half of the players in the game (the host counts)
     inline int votesNeeded(int players) { return std::max(1, players) / 2 + 1; }
