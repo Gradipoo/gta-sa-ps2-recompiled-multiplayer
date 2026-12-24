@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
 from net_play_check import together, waitFor  # noqa: E402
 
-SPOT = (1490.0, -2493.0, 13.6)  # the airport's runway: flat, open, no traffic
+SPOT = (1490.0, -2593.0, 13.6)  # the airport's southern runway: flat, open, no traffic. Below the northern one (y -2466) runs a road tunnel, and the report's nearest car was one of there
 FREE = (1455.0, -2545.0, 13.6)  # south of it: no cars left over from the parts before
 ADDRESS = "127.0.0.1:7833"
 LATE_MS = 150.0  # a shot, from one game to the other, over a line of 25 ms
