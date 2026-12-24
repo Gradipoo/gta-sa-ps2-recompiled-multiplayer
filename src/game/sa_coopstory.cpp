@@ -17,11 +17,13 @@
 #include "util/clock.h"
 #include "util/env.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_set>
@@ -242,6 +244,16 @@ namespace gtasa::coopstory
         }
         std::string cutLabel(const char *name) { return name[0] ? std::string(name) : std::string("the cutscene"); }
 
+        // [sa fork] A joiner's car on its way to the host: held where it was put until the ground is there
+        struct Bringing
+        {
+            int32_t car = 0;
+            float at[3] = {};
+            Clock::time_point since{};
+            int frames = 0;
+        } g_brought; // game thread only
+        std::atomic<bool> g_noRoad{false}; // no free spot for it: on foot, as before (a script call's callback: no g_mu there)
+
         void control(bool on)
         {
             script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
@@ -308,11 +320,125 @@ namespace gtasa::coopstory
                              bringTo(tx, ty, tz, rides, fromRoom);
                          });
         }
+        // [sa fork] the vehicle this player drives, 0: none
+        int32_t drivesHere()
+        {
+            const uint32_t me = sa_guest::rd32(addr::kPlayersPed), car = me ? net::world::vehicleOf(me) : 0;
+            return car && sa_guest::rd32(car + addr::net::kVehDriver) == me ? net::world::scriptHandleOf(addr::kVehPoolPtr, addr::kVehPoolStride, car) : 0;
+        }
+        // [sa fork] in the car another joiner drives: their game brings it, and this player with it
+        bool ridesWithFriendLocked()
+        {
+            const net::PlayerView &me = net::playerView(g_myId);
+            if (!ridesHereLocked() || !me.vehicle)
+                return false;
+            for (int p = 1; p < sa_net::kMaxPlayers; ++p)
+                if (const net::PlayerView &v = net::playerView(p); p != g_myId && v.known && v.vehicle == me.vehicle && (v.state.flags & sa_net::PlayerState::InVehicle) && !v.state.rides())
+                    return true;
+            return false;
+        }
+        // [sa fork] The car this player drives goes along, with everybody in it: to a free place on the road near the host. False: it is none for the road.
+        void tryRoadSpot(int32_t car, std::shared_ptr<const std::vector<RoadSpot>> spots, size_t k)
+        {
+            if (drivesHere() != car)
+                return; // got out meanwhile
+            if (k >= spots->size())
+            {
+                std::fprintf(stderr, "[coopstory] no free place on a road near the host: on foot\n");
+                return g_noRoad.store(true);
+            }
+            const RoadSpot s = (*spots)[k];
+            const auto real = [](float v) { return script::Arg::real(v); };
+            const auto whole = [](int32_t v) { return script::Arg::integer(v); };
+            script::call(0x0339, {real(s.pos[0] - 3.0f), real(s.pos[1] - 3.0f), real(s.pos[2] - 0.5f), real(s.pos[0] + 3.0f), real(s.pos[1] + 3.0f), real(s.pos[2] + 2.5f),
+                                  whole(0), whole(1), whole(1), whole(1), whole(0)},
+                         [=](const script::Result &r) { // IS_AREA_OCCUPIED: cars, people, objects
+                             const uint32_t at = net::world::carOf(car);
+                             if (r.ok && r.cond == 1)
+                                 return tryRoadSpot(car, spots, k + 1);
+                             if (!at || drivesHere() != car)
+                                 return;
+                             const float still[3] = {};
+                             const auto none = [](const script::Result &) {};
+                             net::world::writeVec(at + addr::net::kMoveSpeed, still), net::world::writeVec(at + addr::net::kTurnSpeed, still);
+                             script::call(0x00AB, {whole(car), real(s.pos[0]), real(s.pos[1]), real(s.pos[2])}, none); // SET_CAR_COORDINATES
+                             if (s.turned)
+                                 script::call(0x0175, {whole(car), real(s.heading)}, none); // SET_CAR_HEADING
+                             script::call(0x0519, {whole(car), whole(1)}, none);            // FREEZE_CAR_POSITION
+                             script::call(0x0373, {}, none);                                // SET_CAMERA_BEHIND_PLAYER
+                             if (g_brought.car && g_brought.car != car)
+                                 script::call(0x0519, {whole(g_brought.car), whole(0)}, none);
+                             g_brought = {car, {s.pos[0], s.pos[1], s.pos[2]}, Clock::now(), 0};
+                             std::fprintf(stderr, "[coopstory] the car goes along: %.1f, %.1f, %.1f (place %zu of %zu)\n", s.pos[0], s.pos[1], s.pos[2], k + 1, spots->size());
+                         });
+        }
+        bool bringCarLocked()
+        {
+            const int32_t car = drivesHere();
+            const uint32_t at = car ? net::world::carOf(car) : 0;
+            const uint8_t type = at ? sa_guest::rd8(at + 0x5D0u) : 0xFF; // eVehicleType: cars, big wheels, quads, bikes, bicycles (as sa_quicksave.cpp's onWheels)
+            if (!(type <= 2 || type == 9 || type == 10) || !(sa_guest::rdf(at + addr::net::kVehHealth) > 0.0f))
+                return false;
+            struct Asked
+            {
+                std::vector<RoadSpot> nodes;
+                int left = 0;
+            };
+            const auto asked = std::make_shared<Asked>();
+            const std::array<float, 3> host{H.x, H.y, H.z};
+            const int seat = g_myId;
+            const auto answered = [=] {
+                if (--asked->left == 0)
+                    tryRoadSpot(car, std::make_shared<const std::vector<RoadSpot>>(roadSpots(asked->nodes, host.data(), seat)), 0);
+            };
+            script::call(0x04E4, {script::Arg::real(H.x), script::Arg::real(H.y)}, [](const script::Result &) {});                         // REQUEST_COLLISION
+            script::call(0x03CB, {script::Arg::real(H.x), script::Arg::real(H.y), script::Arg::real(H.z)}, [](const script::Result &) {}); // LOAD_SCENE
+            constexpr int kLooks = 17; // at the host, and all around them at 25 and 50 m
+            asked->left = kLooks;
+            for (int k = 0; k < kLooks; ++k)
+            {
+                const float out = k == 0 ? 0.0f : k <= 8 ? 25.0f : 50.0f, turn = 0.7853982f * static_cast<float>(k);
+                if (!script::call(0x02C1, {script::Arg::real(H.x + out * std::cos(turn)), script::Arg::real(H.y + out * std::sin(turn)), script::Arg::real(H.z), script::Arg::out(), script::Arg::out(), script::Arg::out()},
+                                  [=](const script::Result &r) { // GET_CLOSEST_CAR_NODE
+                                      if (r.ok && r.out.size() >= 3)
+                                          asked->nodes.push_back({{r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()}, 0.0f, false});
+                                      answered();
+                                  }))
+                    answered();
+            }
+            return true;
+        }
+        // [sa fork] every frame, whatever became of the session: the car that was brought along is let go once the ground is there
+        void holdBrought()
+        {
+            const int32_t car = g_brought.car;
+            if (!car)
+                return;
+            const uint32_t at = net::world::carOf(car);
+            if (!at)
+                return void(g_brought = {});
+            const float still[3] = {};
+            net::world::writeVec(at + addr::net::kMoveSpeed, still), net::world::writeVec(at + addr::net::kTurnSpeed, still);
+            const auto letGo = [car] {
+                if (std::exchange(g_brought.car, 0) == car)
+                    script::call(0x0519, {script::Arg::integer(car), script::Arg::integer(0)}, [](const script::Result &) {}); // FREEZE_CAR_POSITION
+            };
+            if (Clock::now() - g_brought.since > std::chrono::seconds(4))
+                return letGo();
+            if (++g_brought.frames % 5)
+                return;
+            const float z = g_brought.at[2];
+            script::call(0x02CE, {script::Arg::real(g_brought.at[0]), script::Arg::real(g_brought.at[1]), script::Arg::real(z + 1.5f), script::Arg::out()}, [=](const script::Result &r) { // GET_GROUND_Z_FOR_3D_COORD
+                if (r.ok && !r.out.empty() && r.out[0].asFloat() != 0.0f && std::fabs(r.out[0].asFloat() - z) < 3.0f && g_brought.car == car)
+                    letGo();
+            });
+        }
         // [sa] Beside the host, outside: a joiner is never put into an interior (the entrance takes each player in by itself, with the
         // interior loaded; a teleport there left it unselected and CJ fell under the map: Ryder's barber, the pizza place). One that is
         // in an interior itself is brought out properly (back to the outside world first). False: the host is inside, nothing done.
         // [sa fork] `sceneOver`: the host's cutscene has just ended here: the interior the game shows is still the scene's, not this player's
-        bool besideHostLocked(bool sceneOver = false)
+        // `withCar`: who drives brings the car. `again`: the second look at who rode along (A.rodeAt)
+        bool besideHostLocked(bool sceneOver = false, bool withCar = true, bool again = false)
         {
             if (H.area != 0)
             {
@@ -332,6 +458,14 @@ namespace gtasa::coopstory
             // [sa fork] near enough, and one of the two rides (perhaps both in one car) or the host is in the air: nobody is pulled about
             if (A.areaBefore == 0 && (sceneOver || myArea() == 0) && (rides || !stands) && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) < kNearM)
                 return true;
+            if (!fromRoom && ridesWithFriendLocked()) // [sa fork] not torn out: on foot only if that friend has left the wheel by then
+            {
+                if (!again)
+                    A.rodeAt = Clock::now() + std::chrono::seconds(3);
+                return true;
+            }
+            if (withCar && !fromRoom && bringCarLocked()) // [sa fork]
+                return true;
             A.areaBefore = 0;
             if (!stands)
                 return toPathLocked(rides, fromRoom), true;
@@ -341,12 +475,6 @@ namespace gtasa::coopstory
             return true;
         }
 
-        // [sa fork] the vehicle this player drives, 0: none
-        int32_t drivesHere()
-        {
-            const uint32_t me = sa_guest::rd32(addr::kPlayersPed), car = me ? net::world::vehicleOf(me) : 0;
-            return car && sa_guest::rd32(car + addr::net::kVehDriver) == me ? net::world::scriptHandleOf(addr::kVehPoolPtr, addr::kVehPoolStride, car) : 0;
-        }
         // [sa fork] after the host's cutscene: back to the wheel. False: this player did not drive, or the car is gone, taken or far from the host
         bool backAtWheelLocked()
         {
@@ -444,6 +572,7 @@ namespace gtasa::coopstory
         void frame()
         {
             std::lock_guard<std::mutex> lock(g_mu);
+            holdBrought(); // [sa fork]
             if (!g_online || g_host)
                 hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area);
             if (!g_online && !A.frozenCut && L.mission < 0)
@@ -504,7 +633,7 @@ namespace gtasa::coopstory
                     std::fprintf(stderr, "[coopstory] the host is gone: control back\n");
                 }
                 if (!g_online)
-                    A = Applied{}, g_heard = false, g_specialReady.store(0);
+                    A = Applied{}, g_heard = false, g_specialReady.store(0), g_noRoad.store(false);
                 return;
             }
             hostStandsLocked(); // keeps its time
@@ -657,8 +786,10 @@ namespace gtasa::coopstory
             {
                 A.rodeAt = {};
                 if ((H.flags & kOnMission) && !scene && !A.frozenCut && H.area == 0 && !ridesWithHostLocked() && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
-                    besideHostLocked();
+                    besideHostLocked(false, true, true);
             }
+            if (g_noRoad.exchange(false) && (H.flags & kOnMission) && !scene && !A.frozenCut) // [sa fork]
+                besideHostLocked(false, false);
             // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
             // after about 17-20 s)

@@ -5,6 +5,7 @@
 // when it changes; a joiner sends its vote while a shared cutscene runs. Whole state each time, so a lost packet is replaced by
 // the next one.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
@@ -172,6 +173,60 @@ namespace gtasa::coopstory
         const float *d = kDir[(seat < 0 ? 0 : seat) % 8];
         x = hx + 2.0f * d[0];
         y = hy + 2.0f * d[1];
+    }
+
+    // [sa fork] Where a joiner's car is put when the mission starts or moves the host: `nodes` are the road's points around the host, as the game gave
+    // them. Each player begins with another one, never nearer to the host than kRoadClear; the first of the list that is free is taken. `turned`: `heading` (degrees,
+    // 0 north, against the clock) is along the road, to the next point; without another point near, the car keeps its own.
+    struct RoadSpot
+    {
+        float pos[3];
+        float heading;
+        bool turned;
+    };
+    constexpr float kRoadAway = 60.0f, kRoadClear = 8.0f, kRoadLevel = 25.0f;
+    inline std::vector<RoadSpot> roadSpots(const std::vector<RoadSpot> &nodes, const float host[3], int seat)
+    {
+        const auto apart = [](const float *a, const float *b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
+        std::vector<RoadSpot> all, own, out;
+        for (const RoadSpot &n : nodes)
+            if (apart(n.pos, host) <= kRoadAway && std::fabs(n.pos[2] - host[2]) <= kRoadLevel && // (no NaN either)
+                std::none_of(all.begin(), all.end(), [&](const RoadSpot &o) { return apart(o.pos, n.pos) < kRoadClear; }))
+                all.push_back({{n.pos[0], n.pos[1], n.pos[2]}, 0.0f, false});
+        std::sort(all.begin(), all.end(), [&](const RoadSpot &a, const RoadSpot &b) { return apart(a.pos, host) < apart(b.pos, host); });
+        // `on` metres along the road from it
+        const auto put = [&](const RoadSpot &n, float on) {
+            const RoadSpot *next = nullptr;
+            for (const RoadSpot &o : all)
+                if (const float d = apart(o.pos, n.pos); d > 0.0f && (!next || d < apart(next->pos, n.pos)))
+                    next = &o;
+            RoadSpot s = n;
+            if (next)
+            {
+                const float part = on / apart(next->pos, n.pos);
+                for (int k = 0; k < 3; ++k)
+                    s.pos[k] += (next->pos[k] - n.pos[k]) * part;
+                s.turned = true, s.heading = std::atan2(n.pos[0] - next->pos[0], next->pos[1] - n.pos[1]) * 57.29578f;
+                if (part > 0.6f)
+                    return;
+            }
+            else if (on != 0.0f)
+                return;
+            if (apart(s.pos, host) >= kRoadClear)
+                out.push_back(s);
+        };
+        for (const RoadSpot &n : all)
+            if (apart(n.pos, host) >= kRoadClear)
+                own.push_back(n);
+        const size_t many = own.size(), first = static_cast<size_t>(std::max(1, seat) - 1);
+        if (!many)
+            return out;
+        put(own[first % many], kRoadClear * static_cast<float>(first / many));
+        for (size_t k = 0; k < many; ++k) // taken: a car's length on from one of them, which is nobody's first
+            put(own[(first + k) % many], kRoadClear * static_cast<float>(first / many + 1));
+        for (size_t k = 0; first >= many && k < 2 * many; ++k) // more drivers than places: any that is free
+            put(own[(first + k) % many], k < many ? kRoadClear : 0.0f);
+        return out;
     }
 
     // [sa fork] One of the looks after a cutscene (or the hospital: `fell`): is this player, `apart` metres from the host, brought to them? Only when the

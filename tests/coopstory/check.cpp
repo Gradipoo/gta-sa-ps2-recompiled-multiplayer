@@ -2,6 +2,7 @@
 // python3 tools/coopstory_check.py
 #include "game/sa_coopstory_core.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -196,6 +197,33 @@ int main()
     check(!leftBehind(60.0f, 0.0f, false) && !leftBehind(60.0f, 5.0f, false), "who walks away from a host who stands there is left alone");
     check(leftBehind(30.0f, 30.0f, false) && !leftBehind(15.0f, 30.0f, false), "the host went on: whoever is behind is brought along");
     check(leftBehind(300.0f, 0.0f, true) && !leftBehind(10.0f, 0.0f, true), "from the hospital: back to the host");
+    // [sa fork] a joiner's car goes along: where to
+    {
+        const float host[3] = {100.0f, 100.0f, 10.0f};
+        const auto node = [](float x, float y, float z) { return RoadSpot{{x, y, z}, 0.0f, false}; };
+        // a road to the north, one point beside the host; twice the same; too far; another level; no number
+        const std::vector<RoadSpot> road = {node(102, 100, 10), node(102, 120, 10), node(102, 120, 10), node(102, 140, 10), node(102, 80, 10), node(300, 100, 10), node(110, 110, 90), node(NAN, 0, 0)};
+        const auto apart = [](const RoadSpot &a, const RoadSpot &b) { return std::hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]); };
+        std::vector<RoadSpot> first;
+        bool clear = true, sane = true;
+        for (int seat = 1; seat <= 7; ++seat)
+        {
+            const std::vector<RoadSpot> spots = roadSpots(road, host, seat);
+            sane = sane && !spots.empty();
+            for (const RoadSpot &s : spots)
+                clear = clear && std::hypot(s.pos[0] - 100.0f, s.pos[1] - 100.0f) >= kRoadClear && std::hypot(s.pos[0] - 100.0f, s.pos[1] - 100.0f) <= kRoadAway && s.pos[0] == 102.0f && s.pos[2] == 10.0f && s.turned;
+            if (seat <= 3 && sane)
+                first.push_back(spots[0]);
+        }
+        check(sane && clear, "a car goes to the road near the host, never to the host's own place, and along the road");
+        check(first.size() == 3 && apart(first[0], first[1]) >= kRoadClear && apart(first[0], first[2]) >= kRoadClear && apart(first[1], first[2]) >= kRoadClear, "each driver a place of their own");
+        check(std::fabs(std::fabs(std::fmod(first[0].heading, 180.0f))) < 0.1f, "it faces along the road (north or south)");
+        const std::vector<RoadSpot> west = roadSpots({node(120, 100, 10), node(100, 100, 10)}, host, 1);
+        check(!west.empty() && std::fabs(west[0].heading - 90.0f) < 0.1f, "west is 90 degrees");
+        const std::vector<RoadSpot> one = roadSpots({node(120, 100, 10)}, host, 1);
+        check(one.size() == 1 && !one[0].turned, "one point only: the car keeps its direction");
+        check(roadSpots({}, host, 1).empty() && roadSpots({node(101, 100, 10), node(300, 100, 10)}, host, 1).empty(), "no road near: no place");
+    }
     // [sa fork] a label in a script variable
     {
         const auto word = [](bool global, uint32_t at) { return global && at == 0x40 ? 2u : !global && at == 5 ? 1u : 99u; };
