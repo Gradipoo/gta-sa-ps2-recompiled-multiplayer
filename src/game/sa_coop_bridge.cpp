@@ -11,6 +11,7 @@
 #include "game/sa_net_acts.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_carlook.h"
+#include "game/sa_net_tow.h"
 #include "game/sa_net_marks.h"
 #include "game/sa_net_modnames.h"
 #include "game/sa_net_riders.h"
@@ -261,7 +262,12 @@ namespace gtasa::net::coop
             case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
-            case kCarLook: carlook::heard(from, body, g_seats[from].open); break;
+            case kCarLook:
+                if (!body.empty() && body[0] == tow::kTow)
+                    tow::heard(from, body, sa_clock::nowMsF());
+                else
+                    carlook::heard(from, body, g_seats[from].open);
+                break;
             case kRiders: riders::heard(from, body); break;
             case kSwing: swing::heard(from, body, sa_clock::nowMsF()); break;
             case kMark: marks::heard(from, body); break;
@@ -301,7 +307,7 @@ namespace gtasa::net::coop
         // nothing is heard of this player any more: without their dents or horn until they tell of them again. Their clothes stay until they leave (frame)
         void forgetPlayer(int p)
         {
-            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
+            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), tow::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0, acts::forget(p);
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -399,7 +405,7 @@ namespace gtasa::net::coop
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_damage[p] = {}, g_matching[p] = {}, marks::forget(p), modnames::g_theirs[p] = {};
-            carlook::forget(-1), riders::forget(-1);
+            carlook::forget(-1), tow::forget(-1), riders::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0, acts::forget(p);
@@ -502,6 +508,7 @@ namespace gtasa::net::coop
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 cars[p].car = p == own ? 0 : seats[p].car;
             carlook::frame(own, cars, t, looks);
+            tow::tell(sa_clock::nowMsF(), looks);
             for (const auto &b : looks)
                 put(kCarLook, b, toAll, send);
         }
