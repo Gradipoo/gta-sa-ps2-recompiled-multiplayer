@@ -792,7 +792,7 @@ namespace gtasa::net::crowd
                 if (isCar && e.value[1] < kCarGone) // [sa fork]
                     hurtBy(entity, e.from);
                 else if (isCar) // it blew up over there, and whom that hurt has been told: not once more
-                    hurtNear(pos, e.from), hurtBy(entity, kNotOurs);
+                    hurtNear(pos, e.from), hurtBy(entity, kTold);
                 if (isCar && e.value[1] >= kCarGone)
                     run(kExplodeCar, {i(handle)});
                 else if (isCar) // not to 0, which says "blown up": it burns first, and the copies blow up when it does
@@ -1932,7 +1932,7 @@ namespace gtasa::net::crowd
         if (const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car); h && !g_foreignCars.count(h))
         {
             const auto was = g_hurtBy.find(h);
-            if (!nudge || was == g_hurtBy.end() || now > was->second.until) // a touch does not hide who shot at it
+            if (was == g_hurtBy.end() || now > was->second.until || (!nudge && was->second.player != kTold)) // a touch does not hide who shot at it
                 g_hurtBy[h] = {player, now + (nudge ? 10000.0 : 60000.0)};
         }
     }
@@ -1951,10 +1951,11 @@ namespace gtasa::net::crowd
         const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
         if (!h || g_foreignCars.count(h))
             return kNotOurs;
-        if (!isStreetCar(car))
-            return own;
         const auto it = g_hurtBy.find(h);
-        return it == g_hurtBy.end() || sa_clock::nowMsF() > it->second.until ? kNobody : it->second.player;
+        const int by = it == g_hurtBy.end() || sa_clock::nowMsF() > it->second.until ? kNobody : it->second.player;
+        if (car == vehicleOf(rd32(a::kPlayersPed)) || (by == kNobody && !isStreetCar(car)))
+            return own; // what this player drives, or has driven and nobody shot at since
+        return by;
     }
     bool isStreetCar(uint32_t car)
     {

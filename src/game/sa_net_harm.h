@@ -29,8 +29,13 @@ namespace gtasa::net::harm
     // `ped`, a mission's, was hit by player `by` (their person here; script handles) in that player's game: it feels a hit from them, and does what
     // its script has it do about hits, then goes on with its task. Its health stays: what the hit cost was told and taken already.
     void feel(int32_t ped, int32_t by, uint32_t weapon);
-    // sa_net_boom.cpp: `car` blows up here, `who` is who did it as the game has it. The players (a bit each) it hurts through blast(); 0: none that
-    // way. A player's doing hurts the others only when players can, and then this player's goes the usual way (hurtGhost in sa_net.cpp).
-    uint8_t blastFor(uint32_t car, uint32_t who, const float at[3]);
-    void blast(uint8_t whom, const float at[3], const std::function<void()> &run); // `run`: the game's own blast
+    struct Blast
+    {
+        uint8_t whom = 0;   // the players (a bit each) it hurts through blast(); 0: none that way
+        bool spare = false; // this player and their car lose nothing: another player's doing while players cannot hurt each other, or what it costs comes from that player's game
+    };
+    // sa_net_boom.cpp: `car` blows up here, `who` is who did it as the game has it.
+    // A player's doing hurts the others only when players can, and then this player's goes the usual way (hurtGhost in sa_net.cpp).
+    Blast blastFor(uint32_t car, uint32_t who, const float at[3]);
+    void blast(const Blast &b, const float at[3], const std::function<void()> &run); // `run`: the game's own blast
 }

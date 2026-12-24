@@ -47,7 +47,7 @@ namespace gtasa::net::boom
         uint32_t g_own = 0, g_nextNumber = 1, g_launch = 0, g_picture = 0;
         uint32_t g_silent = 0; // [sa fork] silent()
         bool g_harmless = false; // the explosion being made is a picture
-        uint8_t g_hurts = 0;     // [sa fork] the players it hurts although it is not one of them who made it (harm::blastFor)
+        harm::Blast g_hurts;     // [sa fork] the players it hurts although it is not one of them who made it, and whether it spares this one (harm::blastFor)
         double g_nextPath = 0;
         std::vector<ModEvent> g_out;
         Budget g_throws[sa_net::kMaxPlayers], g_booms[sa_net::kMaxPlayers];
@@ -210,10 +210,10 @@ namespace gtasa::net::boom
                         g_slots[k].number = 0; // said
                 }
             }
-            const uint8_t was = g_hurts; // [sa fork] it may set off another one before it is done
+            const harm::Blast was = g_hurts; // [sa fork] it may set off another one before it is done
             float place[3];
             readVec(at, place);
-            g_hurts = g_harmless ? uint8_t{0} : harm::blastFor(getRegU32(ctx, 4), getRegU32(ctx, 5), place);
+            g_hurts = g_harmless ? harm::Blast{} : harm::blastFor(getRegU32(ctx, 4), getRegU32(ctx, 5), place);
             g_explode(rdram, ctx, runtime);
             g_hurts = was;
         }
@@ -222,7 +222,7 @@ namespace gtasa::net::boom
             const uint32_t from = getRegU32(ctx, 31);
             if (ctx->pc == n::kFnBlast && g_harmless && from > n::kFnAddExplosion && from < n::kFnExplosions)
                 return leaveOut(ctx);
-            if (ctx->pc == n::kFnBlast && g_hurts && from > n::kFnAddExplosion && from < n::kFnExplosions) // [sa fork]
+            if (ctx->pc == n::kFnBlast && (g_hurts.whom || g_hurts.spare) && from > n::kFnAddExplosion && from < n::kFnExplosions) // [sa fork]
             {
                 float at[3];
                 readVec(getRegU32(ctx, 4), at);

@@ -3,6 +3,7 @@
 
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_fight.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 
@@ -132,24 +133,27 @@ namespace gtasa::net::harm
             return s;
         });
     }
-    uint8_t blastFor(uint32_t car, uint32_t who, const float at[3])
+    Blast blastFor(uint32_t car, uint32_t who, const float at[3])
     {
         const int by = playerBehind(who), did = by >= 0 ? by : crowd::whoHurt(car, g_own);
         if (g_own < 0 || did == crowd::kNotOurs)
-            return 0;
+            return {};
+        if (did == crowd::kTold)
+            return {0, true};
         if (did >= 0)
             crowd::hurtNear(at, did); // one car sets off the next
+        const bool spare = did >= 0 && did != g_own && !(fight::fighting() ? fight::against(did) : g_all);
         if (by == g_own || !crowd::isStreetCar(car))
-            return 0;
-        return g_all || did < 0 ? 0xFFu : did == g_own ? uint8_t{0} : static_cast<uint8_t>(1u << did);
+            return {0, spare};
+        return {g_all || did < 0 ? uint8_t{0xFF} : did == g_own ? uint8_t{0} : static_cast<uint8_t>(1u << did), spare};
     }
-    void blast(uint8_t whom, const float at[3], const std::function<void()> &run)
+    void blast(const Blast &b, const float at[3], const std::function<void()> &run)
     {
         constexpr float kReach = 30.0f; // farther than any blast
         std::function<void()> all = run;
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
         {
-            const uint32_t ped = p != g_own && whom >> p & 1 ? g_peds[p] : 0, car = ped ? g_cars[p] : 0;
+            const uint32_t ped = p != g_own && b.whom >> p & 1 ? g_peds[p] : 0, car = ped ? g_cars[p] : 0;
             float pos[3];
             if (!ped || (vehicleOf(ped) && !car) || !(rdf(ped + n::kPedHealth) > 0.0f) || (car && !(rdf(car + n::kVehHealth) > 0.0f))) // who rides along: the car is its driver's
                 continue;
@@ -162,6 +166,14 @@ namespace gtasa::net::harm
                 wrf(ped + n::kPedArmour, armour);
             };
         }
+        const uint32_t me = b.spare ? g_peds[g_own] : 0, mine = me ? vehicleOf(me) : 0;
+        uint8_t had[2] = {};
+        for (const int k : {0, 1})
+            if (const uint32_t entity = k ? mine : me)
+                had[k] = static_cast<uint8_t>(sa_guest::rd8(entity + a::kPhysProofs)), sa_guest::wr8(entity + a::kPhysProofs, had[k] | a::kPhysProofsAll);
         all();
+        for (const int k : {0, 1})
+            if (const uint32_t entity = k ? mine : me)
+                sa_guest::wr8(entity + a::kPhysProofs, static_cast<uint8_t>((sa_guest::rd8(entity + a::kPhysProofs) & ~a::kPhysProofsAll) | (had[k] & a::kPhysProofsAll)));
     }
 }
