@@ -1115,8 +1115,12 @@ namespace gtasa::net
             if (g_session->phase() == sa_net::Phase::Off) // this player has left the game, not the driver: the car is still theirs over there
                 return getOut(), false;
             bool mine = true;
+            float at[3] = {};
+            if (const uint32_t entity = carOf(car))
+                entityPosition(entity, at);
             for (int q = 0; q < g_session->id(); ++q)
-                mine = mine && !(q != driver && g_toldGood[q] && g_told[q].flags & PlayerState::InVehicle && g_told[q].seat && g_told[q].ride == driver);
+                if (const PlayerState &s = g_told[q]; q != driver && g_toldGood[q] && s.flags & PlayerState::InVehicle && s.seat)
+                    mine = mine && s.ride != driver && (s.rides() || metresApart(s.pos, at) > 8.0f); // or they heard of it first, and it is theirs already
             if (mine)
                 return g_rideCar = 0, crowd::claim(car, now), true;
             return getOut(), g_seatSoon = now + 6000.0, g_seatNext = now + 1500.0, false;
