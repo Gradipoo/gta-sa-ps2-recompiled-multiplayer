@@ -4,6 +4,7 @@
 #include "game/sa_coopstory.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net_garage.h"
 #include "game/sa_net_harm.h"
 #include "game/sa_net_lying.h"
 #include "game/sa_net_shots.h"
@@ -308,7 +309,7 @@ namespace gtasa::net::crowd
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
                 if (room <= 0 || car == mine || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end() || g_foreignCars.count(h) || !plainVehicle(static_cast<int>(sa_guest::rd16(car + a::kEntModelIndex))))
                     return;
-                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); by != 1 && by != 3)
+                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); (by != 1 && by != 3) || garage::keeps(car)) // [sa fork] garage: it would be gone from there
                     return;
                 int32_t inside[9] = {};
                 for (uint32_t s = 0; s < 9; ++s)
@@ -574,8 +575,13 @@ namespace gtasa::net::crowd
                     consider(ped, h, false);
             });
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
-                if (car != myCar && shownCar(car) >= 0 && !g_foreignCars.count(h))
-                    consider(car, h, true);
+                if (car == myCar || shownCar(car) < 0 || g_foreignCars.count(h))
+                    return;
+                static std::unordered_set<int32_t> kept;
+                if (!garage::keeps(car))
+                    return void(kept.erase(h)), consider(car, h, true);
+                if (kept.insert(h).second) // [sa fork] this player's own, in a garage: nobody can take what nobody hears of
+                    takeLog(fmt<64>("kept in its garage (made by %u)", sa_guest::rd8(car + a::kVehMadeBy)).c_str(), 0, h);
             });
             const size_t count = std::min(near.size(), kTellMost);
             std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(count), near.end(), [](const Near &x, const Near &y) { return x.order < y.order; });
@@ -794,6 +800,8 @@ namespace gtasa::net::crowd
             entityPosition(entity, pos);
             if (!entity || entity == me || (e.id != kEventTaken && metresApart(pos, at.others[e.from].pos) > 2 * kTellWithin)) // a car that was taken may be anywhere by now
                 return;
+            if (isCar && garage::keeps(entity)) // [sa fork] put there a moment ago, that player still had a copy of it
+                return void(e.id == kEventTaken ? refuse(e) : void());
             if (touch::Push push; e.id == kEventPush)
             {
                 if (isCar && touch::readPush(e, push) && touch::give(entity, push, false, at.now))
@@ -1469,7 +1477,7 @@ namespace gtasa::net::crowd
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
                 if (car == mine || g_foreignCars.count(h) || (g_reachFor == h && at.now < g_reachUntil) || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end())
                     return;
-                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); by != kMadeByParking || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
+                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); by != kMadeByParking || garage::keeps(car) || std::any_of(g_adopted.begin(), g_adopted.end(), [h](const Adopted &w) { return w.car == h; }))
                     return;
                 for (uint32_t s = 0; s < 9; ++s)
                     if (rd32(car + n::kVehDriver + 4 * s))
@@ -1564,7 +1572,7 @@ namespace gtasa::net::crowd
             const int from = static_cast<int>(key >> 16);
             const uint32_t ped = pedOf(c.ped), car = carOf(c.car);
             const bool dead = c.is.flags & CrowdOne::Dead, alive = ped && rdf(ped + n::kPedHealth) > 0.0f; // a wreck or a body as well, once it is one here too
-            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead != dead || (dead && at.now - c.deadAt < 500.0) || c.is.flags & CrowdOne::Mission || (!car && c.is.flags & CrowdOne::OfScript) || g_held.count(key) || !(ped || car) ||
+            if (from >= sa_net::kMaxPlayers || !ownerGone(at, from, c.area) || !makesOwn() || !c.made || c.busy || c.dead != dead || (dead && at.now - c.deadAt < 500.0) || c.is.flags & CrowdOne::Mission || (car && !c.is.driver && garage::holds(c.is.pos)) || (!car && c.is.flags & CrowdOne::OfScript) || g_held.count(key) || !(ped || car) ||
                 metresApart(c.is.pos, at.me.pos) > kInheritWithin || !nearestLeader(at, c.is.pos) || special(c.is.driver) || (!car && special(c.is.model)) || (ped && !alive && !(c.is.flags & (CrowdOne::Dead | CrowdOne::DriverDead))))
                 return false;
             douse(c);
@@ -1686,7 +1694,9 @@ namespace gtasa::net::crowd
             obey(e, at);
         keepDriven(at);
         for (Behind &b : g_behind)
-            if (b.car && (!carOf(b.car) || at.now > b.until))
+            if (const uint32_t car = b.car && at.now > b.until ? carOf(b.car) : 0; car && garage::keeps(car, true)) // [sa fork] its driver has put it away: not this player's as well
+                tryRun(kDeleteCar, {i(b.car)}) ? void(b = {}) : void();
+            else if (b.car && (!carOf(b.car) || at.now > b.until))
                 carOf(b.car) ? claim(b.car, at.now) : void(b = {});
         out.insert(out.end(), g_answers.begin(), g_answers.end()), g_answers.clear();
         for (auto it = g_gone.begin(); it != g_gone.end();)

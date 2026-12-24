@@ -98,6 +98,7 @@
 #include "net/protocol.h"
 #include "game/sa_net.h"       // [sa] experimental multiplayer (SA_NET_HOST / SA_NET_JOIN; off without them)
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net_garage.h" // [sa fork] cars in a garage stay their player's
 #include "game/sa_coop.h"      // [sa] two-player mode: Controller mode, prompts, Start co-op now
 #include "game/sa_fork.h"
 #include "game/sa_coopmods_bundled.h" // [sa fork] the shipped co-op mod folders
@@ -1057,6 +1058,8 @@ int main(int argc, char *argv[])
             std::cerr << "Cannot read disc image " << isoPath.string() << ": " << iso.error() << std::endl;
             return gtasa::disc::kExitDiscUnreadable;
         }
+
+        gtasa::net::garage::install(iso); // [sa fork]
 
         const fs::path data = dataDirectory();
         std::cout << "[" << knownDisc().id << "] data folder: " << data.string() << std::endl;
