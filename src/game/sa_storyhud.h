@@ -43,7 +43,7 @@ namespace gtasa::coopstory::hud
     void tell(double now, bool on, std::vector<std::vector<uint8_t>> &out);
     // a joiner
     void heard(const uint8_t *body, size_t n);
-    void frame(bool follow); // follow: the host is on a mission and this game shows it
+    void frame(bool follow, bool still = false); // follow: the host is on a mission and this game shows it; still: the host's game stands still, its clock too
     void beforeSave(); // this game's own values in the variables that show the host's
     void worldGone();
     std::string report();

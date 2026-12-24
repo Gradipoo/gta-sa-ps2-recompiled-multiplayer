@@ -101,6 +101,7 @@ namespace gtasa::coopstory
         int g_myId = -1;
         std::set<int> g_players;
         float g_pos[3] = {};
+        bool g_hostStill = false; // [sa fork] a joiner: the host's game stands still (its pause menu)
         // this game's own story (game thread, g_mu)
         struct Local
         {
@@ -483,7 +484,7 @@ namespace gtasa::coopstory
             restLocked();
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
             g_followsA.store(hostThere && (H.flags & kOnMission) && L.mission < 0, std::memory_order_relaxed);
-            hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
+            hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0, g_hostStill), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
             if (!hostThere)
             {
                 if (A.cut != Applied::kNone)
@@ -960,7 +961,7 @@ namespace gtasa::coopstory
                 A = Applied{}, g_specialReady.store(0);
             A.first = true; // another host's counters, or this one's started anew: nothing in them is news
         }
-        g_online = online, g_host = host, g_myId = myId, g_players = players;
+        g_online = online, g_host = host, g_myId = myId, g_players = players, g_hostStill = hostStill && !host;
         g_onlineA.store(online && myId >= 0, std::memory_order_relaxed);
         g_joinedA.store(online && !host && myId >= 0, std::memory_order_relaxed);
         g_pos[0] = x, g_pos[1] = y, g_pos[2] = z;

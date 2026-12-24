@@ -245,7 +245,7 @@ namespace gtasa::coopstory::hud
                 else
                     setValue(it->first, it->second.value), it = g_own.erase(it);
         }
-        void showValues(bool follow)
+        void showValues(bool follow, bool still)
         {
             for (auto &[var, own] : g_own) // the save is written
                 if (std::exchange(own.saving, false))
@@ -256,10 +256,18 @@ namespace gtasa::coopstory::hud
                 Shown want = follow ? (k ? g_theirs.counter[k - 1] : g_theirs.clock) : Shown{};
                 if (!mayHold(want.var))
                     want = {};
+                if (still && !k && want.var)
+                    want.line = 1;
                 Shown &is = g_here[k];
                 const bool same = is.var == want.var && is.way == want.way && (k == 0 || is.line == want.line) && !std::memcmp(is.label, want.label, 8);
                 if (is.var && !same)
                 {
+                    if (!k && is.line) // the game's switch for it goes on for the next clock
+                    {
+                        if (!tryRun(kClockStands, {i(0)}))
+                            return;
+                        is.line = 0;
+                    }
                     bool &busy = g_own[is.var].busy; // the clock runs on until the command has run
                     busy = true;
                     if (!script::call(k ? kCounterOff : kClockOff, {Arg::global(is.var)}, [var = is.var, round = g_round](const script::Result &) {
@@ -344,13 +352,13 @@ namespace gtasa::coopstory::hud
             }
         }
     }
-    void frame(bool follow)
+    void frame(bool follow, bool still)
     {
         if (!follow && !g_follows && g_shown.empty() && g_own.empty())
             return;
         const bool dressing = std::any_of(g_shown.begin(), g_shown.end(), [](const auto &s) { return s.second.busy; });
         g_follows = follow;
-        showValues(follow), showBlips(follow);
+        showValues(follow, still), showBlips(follow);
         g_follows = follow || std::any_of(std::begin(g_here), std::end(g_here), [](const Shown &s) { return s.var; });
         g_news = dressing || std::any_of(g_shown.begin(), g_shown.end(), [](const auto &s) { return s.second.busy; }); // a new one gets its colour once it is there
     }
