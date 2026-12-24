@@ -1614,8 +1614,8 @@ namespace gtasa::net
             const bool pressed = down && !g_triangle;
             g_triangle = down;
             const uint32_t ped = ownPed();
-            if (g_rideCar && ped && vehicleOf(ped) && vehicleOf(ped) != carOf(g_rideCar))
-                g_rideCar = 0; // in a car of its own again
+            if (g_rideCar && ped && (vehicleOf(ped) ? vehicleOf(ped) != carOf(g_rideCar) : !g_seatTries))
+                g_rideCar = 0; // in a car of its own again, or no longer in any: thrown off, dead
             if (g_outAt > 0 && (now > g_outAt || !ped || !vehicleOf(ped)))
             {
                 if (g_rideCar && ped && vehicleOf(ped))
