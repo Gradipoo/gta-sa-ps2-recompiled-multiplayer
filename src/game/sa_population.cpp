@@ -672,6 +672,12 @@ namespace gtasa::population
             HookScope scope(rdram, ctx, runtime);
             const uint32_t veh = GPR_U32(ctx, 4);
             applyGen(carKeepNow(veh & sa_guest::kKsegMask));
+            if (net::crowd::besideFriend(veh & sa_guest::kKsegMask)) // [sa fork] left here by this player, and a friend stands next to it
+            {
+                applyGen();
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
             if (spawn::deferVehicleRemoval(veh)) // in view: the removal waits until it is out of sight
             {
                 ctx->pc = GPR_U32(ctx, 31);

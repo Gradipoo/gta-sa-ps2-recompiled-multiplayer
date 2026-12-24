@@ -198,6 +198,7 @@ namespace gtasa::net::crowd
         size_t g_told = 0;
         double g_nextTell = 0;
         std::atomic<bool> g_makesOwn{true}, g_empty{false};
+        std::vector<std::array<float, 3>> g_friends; // [sa fork] where the other players of this area are
         std::array<int32_t, 8> g_drove{}; // the cars this player drove last: theirs, also when they got out
 
         // [sa fork] The leader opens the pause menu: its game tells of the same people a little longer, standing. Then the next one leads, and what
@@ -1726,6 +1727,10 @@ namespace gtasa::net::crowd
     std::vector<ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<ModEvent> &events, std::vector<CrowdOne> &send)
     {
         std::vector<ModEvent> out;
+        g_friends.clear();
+        for (int p = 0; at.connected && p < sa_net::kMaxPlayers; ++p)
+            if (p != at.own && at.seen[p] && at.others[p].area == at.me.area)
+                g_friends.push_back({at.others[p].pos[0], at.others[p].pos[1], at.others[p].pos[2]});
         chooseOwner(at);
         g_myNumber = at.connected ? at.own : -1;
         markForeign(at); // before anything below forgets one
@@ -1964,6 +1969,18 @@ namespace gtasa::net::crowd
     }
     bool provoked(int player, double now) { return g_provoked[player] > 0 && now >= g_provoked[player] && now - g_provoked[player] < 60000.0; }
     int policeCopies() { return g_policeCopies.load(std::memory_order_relaxed); }
+    bool besideFriend(uint32_t car)
+    {
+        constexpr float kFriendNear = 90.0f;
+        if (sa_guest::inRam(rd32(car + n::kVehDriver), 4) || !(rdf(car + n::kVehHealth) > 0.0f))
+            return false;
+        const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+        if (std::find(g_drove.begin(), g_drove.end(), h) == g_drove.end())
+            return false;
+        float pos[3];
+        entityPosition(car, pos);
+        return std::any_of(g_friends.begin(), g_friends.end(), [&](const std::array<float, 3> &p) { return metresApart(pos, p.data()) < kFriendNear; });
+    }
     void eachOwnCar(const std::function<void(uint32_t, uint32_t)> &fn)
     {
         for (const auto &[key, m] : g_mine)

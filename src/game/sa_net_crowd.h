@@ -72,6 +72,8 @@ namespace gtasa::net::crowd
     bool provoked(int player, double now); // [sa fork] that player has hurt somebody of this game's a moment ago
     int policeCopies();                    // [sa fork] the others' policemen here: the game counts them as its own (sa_population.cpp)
     // [sa fork] the cars this game told of lately (address, number); the copies of the others' (owner << 16 | number, script handle)
+    // the car this player drove and left, with another player near it: the game does not take it away, however far this player is
+    bool besideFriend(uint32_t car);
     void eachOwnCar(const std::function<void(uint32_t car, uint32_t number)> &fn);
     void eachCopyCar(const std::function<void(uint32_t which, int32_t car)> &fn);
     // who sits beside and behind the driver of the streets' cars: what to tell the others, and what they told (sa_net_riders.h carries it)
