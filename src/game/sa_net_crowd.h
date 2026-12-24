@@ -57,7 +57,7 @@ namespace gtasa::net::crowd
     bool isForeignCar(int32_t handle); // it stands for another game's, or a player's
     // [sa fork] player `p` got out of the car (the copy of it here) and somebody still sits in it: it stays, as the street's copy of that car as soon as
     // the player's game tells of it. Nobody tells of it: this game's own.
-    void leaveBehind(int p, int32_t car, double now);
+    void leaveBehind(int p, int32_t car, double now, bool empty = false); // empty: nobody does; the same car stays as well, but it goes when nobody tells of it
     int32_t takeBack(int p, int model, const float pos[3], double now); // the player gets in again: that car, no longer the street's; 0: none
     bool keeps(int32_t car); // it was left behind and is another game's still
     void claim(int32_t car, double now); // this game's own from now on; its owner, if it has one, hears so

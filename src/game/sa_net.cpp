@@ -1119,20 +1119,25 @@ namespace gtasa::net
                 return g_rideCar = 0, crowd::claim(car, now), true;
             return getOut(), g_seatSoon = now + 6000.0, g_seatNext = now + 1500.0, false;
         }
-        bool leaveCar(int p, Ghost &g, const PlayerState *s, double now)
+        bool isToy(uint32_t m) // [sa fork]
+        {
+            return m == 441 || m == 464 || m == 465 || m == 501 || m == 564 || m == 594;
+        }
+        bool leaveCar(int p, Ghost &g, const PlayerState *s, bool near, double now)
         {
             const uint32_t ped = ownPed();
             if (g.body != Body::Car || g.wreck || !carOf(g.car) || (s && s->flags & PlayerState::InVehicle))
                 return false;
             const bool me = ped && g_rideCar == g.car && vehicleOf(ped) == carOf(g.car);
-            if (!me && (!s || std::none_of(std::begin(g_ghosts), std::end(g_ghosts), [&](const Ghost &o) { return o.body == Body::Ride && o.car == g.car; })))
+            const bool empty = !me && std::none_of(std::begin(g_ghosts), std::end(g_ghosts), [&](const Ghost &o) { return o.body == Body::Ride && o.car == g.car; });
+            if (empty && (!s || !near || isToy(static_cast<uint32_t>(g.model))))
                 return false;
             const int32_t car = g.car;
             riders::carGoes(car);
             if (pedOf(g.ped))
                 run(kDeleteChar, {i(g.ped)});
             if (s)
-                crowd::leaveBehind(p, car, now), g_left[p] = car;
+                crowd::leaveBehind(p, car, now, empty), g_left[p] = car;
             else
             {
                 for (Ghost &o : g_ghosts)
@@ -1202,11 +1207,6 @@ namespace gtasa::net
                 }
             });
         }
-        bool isToy(uint32_t m) // [sa fork]
-        {
-            return m == 441 || m == 464 || m == 465 || m == 501 || m == 564 || m == 594;
-        }
-
         // one remote player, one frame; `s` null: not here
         void update(int p, const PlayerState *s, const PlayerState &me, int own, double now)
         {
@@ -1236,7 +1236,7 @@ namespace gtasa::net
             const bool right = g.body == want && (want == Body::None || ped) && (want != Body::Car || (car && g.model == s->model && g.extra[0] == s->extra[0] && g.extra[1] == s->extra[1] && g.seat == s->seat)) && (want != Body::Ride || g.car == rideIn) && (want == Body::None || g.skin == skinOf(*s)) &&
                                (want != Body::Ride || now - g.satAt < 2000.0 || !wrongSeat(car, ped, s->seat));
             if (!right || g.wreck || (g.dead && s && !(s->flags & PlayerState::Dead)))
-                if (!leaveCar(p, g, s, now))
+                if (!leaveCar(p, g, s, s && s->area == me.area && away <= kHideBeyond, now))
                     removeGhost(g);
             if (want == Body::None)
                 return;
