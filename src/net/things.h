@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -119,6 +120,23 @@ namespace sa_net::things
             out.push_back(at);
         }
         return true;
+    }
+
+    // More of them than may be told: first those that `told` has already, in its order, then the nearest. Else flames would jump from one to another.
+    inline std::vector<Fire> orderFires(std::vector<std::pair<float, Fire>> all, const std::vector<Fire> &told) // how far away, where
+    {
+        constexpr float kSame = 0.3f; // metres, as firesHeard has it
+        std::sort(all.begin(), all.end());
+        std::vector<Fire> out;
+        for (const Fire &t : told)
+        {
+            const auto it = std::find_if(all.begin(), all.end(), [&t](const auto &f) { return std::hypot(f.second[0] - t[0], f.second[1] - t[1], f.second[2] - t[2]) < kSame; });
+            if (it != all.end())
+                out.push_back(it->second), all.erase(it);
+        }
+        for (const auto &f : all)
+            out.push_back(f.second);
+        return out;
     }
 
     // The numbers of a push between two cars (src/game/sa_net_touch.cpp). That they are finite is not enough: two huge ones times a speed are

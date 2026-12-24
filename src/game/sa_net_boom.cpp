@@ -538,15 +538,18 @@ namespace gtasa::net::boom
         std::erase_if(g_burning, [now](const auto &x) { return now - x.second.seen > 300.0 || now < x.second.seen - 1000.0; });
         if (now - at < kFastestMs && now >= at)
             return {};
-        std::vector<std::pair<uint32_t, Fire>> all;
+        std::vector<std::pair<float, Fire>> all;
         for (const auto &[fire, b] : g_burning)
-            if (now - b.since > kLiesMs && std::any_of(others.begin(), others.end(), [&b](const Fire &o) { return metresApart(o.data(), b.at.data()) < kTellWithin; }) && onGround(fire, b.at))
-                all.emplace_back(fire, b.at);
-        std::sort(all.begin(), all.end()); // the same ones in the same order: nothing new to say
-        std::vector<Fire> places;
-        for (const auto &x : all)
-            places.push_back(x.second);
-        std::vector<uint8_t> b = packFires(places);
+        {
+            float away = kTellWithin;
+            for (const Fire &o : others)
+                away = std::min(away, metresApart(o.data(), b.at.data()));
+            if (now - b.since > kLiesMs && away < kTellWithin && onGround(fire, b.at))
+                all.emplace_back(away, b.at);
+        }
+        std::vector<Fire> told;
+        unpackFires(last, told);
+        std::vector<uint8_t> b = packFires(orderFires(std::move(all), told)); // the same ones in the same order: nothing new to say
         if (b == last && (b.size() == 1 || now - at < kFiresAgainMs))
             return {};
         last = b, at = now;

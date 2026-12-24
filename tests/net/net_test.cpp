@@ -1406,6 +1406,19 @@ static void thrownThings()
         ok = ok && unpackFires(packFires(burn), got) && got.size() == kMostFires;
         b.assign(1 + 6 * (kMostFires + 1), kMostFires + 1), ok = ok && !unpackFires(b, got);
         check(ok, "the fires on the ground: places survive to a decimetre, none off the map, no more than there may be, nothing cut off");
+        std::vector<std::pair<float, Fire>> near; // 20 fires in a row, seen from one end and then from the other
+        for (int k = 0; k < 20; ++k)
+            near.push_back({static_cast<float>(20 - k), {static_cast<float>(2 * k), 0, 0}});
+        std::vector<Fire> first, then;
+        unpackFires(packFires(orderFires(near, {})), first);
+        ok = first.size() == kMostFires && first[0][0] == 38 && first[15][0] == 8;
+        for (auto &f : near)
+            f.first = 21 - f.first;
+        unpackFires(packFires(orderFires(near, first)), then), ok = ok && then == first;
+        near.erase(near.begin() + 10); // one is out: the nearest of the others in its place
+        unpackFires(packFires(orderFires(near, first)), then);
+        ok = ok && then.size() == kMostFires && std::count(then.begin(), then.end(), Fire{20, 0, 0}) == 0 && then.back()[0] == 0 && then[0] == first[0];
+        check(ok, "more fires than may be told: the ones told stay, the nearest come first");
     }
     Thing on = t;
     on.what = static_cast<uint32_t>(Stuck::Crowd), on.which = 2u << 16 | 77, on.at[0] = 1, on.at[1] = -2, on.at[2] = 0.5f;
