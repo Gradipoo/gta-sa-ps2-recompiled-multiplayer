@@ -10,6 +10,7 @@
 #include "net/protocol.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 #include <vector>
 
@@ -85,6 +86,39 @@ namespace sa_net::things
                 return false;
         }
         return say == Say::Thrown ? isThrown(t.what) : say == Say::Boom ? t.what <= kLastKind : true;
+    }
+
+    // [sa fork] The fires that burn on the ground around a player, as a body over sa_coop_bridge: how many, then for each i16 x, y, z in tenths of a
+    // metre. None: a zero alone.
+    using Fire = std::array<float, 3>;
+    constexpr size_t kMostFires = 16;
+    inline std::vector<uint8_t> packFires(const std::vector<Fire> &all)
+    {
+        std::vector<uint8_t> b{0};
+        for (const Fire &at : all)
+        {
+            if (b[0] == kMostFires || std::any_of(at.begin(), at.end(), [](float v) { return !inRange(v, -3200.0f, 3200.0f); }))
+                continue;
+            ++b[0];
+            for (const float v : at)
+                sa_util::putLe16(b, static_cast<uint16_t>(static_cast<int16_t>(std::lround(v * 10.0f))));
+        }
+        return b;
+    }
+    // false: not such a body
+    inline bool unpackFires(const std::vector<uint8_t> &b, std::vector<Fire> &out)
+    {
+        out.clear();
+        if (b.empty() || b[0] > kMostFires || b.size() != 1 + 6 * static_cast<size_t>(b[0]))
+            return false;
+        for (size_t k = 1; k < b.size(); k += 6)
+        {
+            Fire at;
+            for (size_t c = 0; c < 3; ++c)
+                at[c] = static_cast<float>(static_cast<int16_t>(sa_util::le16(&b[k + 2 * c]))) / 10.0f;
+            out.push_back(at);
+        }
+        return true;
     }
 
     // The numbers of a push between two cars (src/game/sa_net_touch.cpp). That they are finite is not enough: two huge ones times a speed are

@@ -4,6 +4,7 @@
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_harm.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/clock.h"
@@ -26,12 +27,7 @@ namespace gtasa::net::shots
         uint32_t g_shown = 0; // the muzzle's address while fireCopy() lets a copy shoot
 
         uint32_t g_showing = 0; // [sa fork] the copy that shoots for the looks now: its bullet hits no person and no car
-        struct Count
-        {
-            uint8_t shots = 0;
-            double at = 0;
-        };
-        std::unordered_map<uint32_t, Count> g_people; // [sa fork] who of the streets has shot
+        std::unordered_map<uint32_t, Shot> g_people; // [sa fork] who of the streets has shot
 
         int playerOf(uint32_t ped)
         {
@@ -57,8 +53,13 @@ namespace gtasa::net::shots
                 {
                     if (g_people.size() > 200)
                         g_people.clear();
-                    if (Count &c = g_people[by]; sa_clock::nowMsF() - c.at > 5.0) // a shotgun's pellets are one
-                        ++c.shots, c.at = sa_clock::nowMsF();
+                    if (Shot &c = g_people[by]; sa_clock::nowMsF() - c.at > 5.0) // a shotgun's pellets are one
+                    {
+                        ++c.count, c.at = sa_clock::nowMsF(), c.victim = victim;
+                        readVec(getRegU32(ctx, 7), c.from), readVec(getRegU32(ctx, victim ? 9 : 8), c.to);
+                    }
+                    if (harm::carHit(by, victim, [&] { g_impact(rdram, ctx, runtime); })) // [sa fork] at the car a player drives
+                        return;
                 }
                 return g_impact(rdram, ctx, runtime);
             }
@@ -71,6 +72,8 @@ namespace gtasa::net::shots
             if (const uint32_t weapon = rd32(getRegU32(ctx, 4)); p == g_own && !pellet && isGun(weapon) && g_mine.size() < 32)
                 g_mine.push_back({static_cast<uint8_t>(weapon), {s.to[0], s.to[1], s.to[2]}});
             const uint32_t kind = victim ? static_cast<uint32_t>(sa_guest::rd8(victim + n::kEntType)) & n::kEntTypeMask : 0;
+            if (p == g_own && kind == n::kEntVehicle) // [sa fork]
+                crowd::hurtBy(victim, p);
             if (p != g_own && (kind == n::kEntVehicle || kind == n::kEntPed))
             {
                 ctx->pc = getRegU32(ctx, 31);
@@ -97,6 +100,12 @@ namespace gtasa::net::shots
                 SET_GPR_U32(ctx, 10, g_shown + 0x20u);
                 g_shown = 0;
             }
+            if (ctx->pc == n::kFnWeaponFire && p >= 0 && p == g_own && rd32(getRegU32(ctx, 4)) == 37u) // [sa fork] the flamethrower: the cars it may set alight
+            {
+                float at[3];
+                entityPosition(g_peds[p], at);
+                crowd::hurtNear(at, p);
+            }
             g_fire(rdram, ctx, runtime);
         }
     }
@@ -115,7 +124,12 @@ namespace gtasa::net::shots
     uint8_t shotsOf(uint32_t ped)
     {
         const auto it = g_people.find(ped);
-        return it == g_people.end() ? 0 : it->second.shots & 15;
+        return it == g_people.end() ? 0 : it->second.count & 15;
+    }
+    const Shot *lastOf(uint32_t ped)
+    {
+        const auto it = g_people.find(ped);
+        return it == g_people.end() ? nullptr : &it->second;
     }
     const Shot &last(int player) { return g_last[player]; }
     bool takeOwn(Fired &out)

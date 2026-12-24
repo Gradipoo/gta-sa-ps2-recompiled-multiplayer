@@ -148,6 +148,15 @@ int main()
     check(!readState(wire, kStateSizeV1 - 1, in), "shorter than an older host's: not read");
     check(missionPassedLabel("M_PASSR") && missionPassedLabel("M_PASSS") && !missionPassedLabel("M_FAIL") && !missionPassedLabel("M_PAS"),
           "mission passed texts: M_PASS.., not M_FAIL");
+    check(wantedWord(2, false) == 2 && wantedWord(9, false) == 6 && wantedWord(-1, true) == kAtLeast && wantedLevel(0xFF) == 6 && wantedLevel(wantedWord(3, true)) == 3,
+          "a wanted level: 0 to 6");
+    check(wantedBoth(4, 0) == 0 && wantedBoth(0, wantedWord(2, true)) == 2 && wantedBoth(4, wantedWord(2, true)) == 4 &&
+              wantedBoth(wantedWord(1, true), wantedWord(3, true)) == wantedWord(3, true) && wantedBoth(wantedWord(5, true), 1) == 1,
+          "two words on the wanted level told as one");
+    full.wantedSeq = 7, full.wanted = wantedWord(2, true);
+    std::memcpy(wire, &full, sizeof full);
+    check(readState(wire, sizeof wire, in) && in.wantedSeq == 7 && in.wanted == (2 | kAtLeast) && readState(wire, kStateSizeV1, in) && in.wantedSeq == 0,
+          "the wanted level's word travels, an older host has none");
     check(storyMission(11) && storyMission(112) && !storyMission(10) && !storyMission(120), "a side job is not the story's");
     check(passCash("M_PASS", true, 5000) == 5000 && passCash("M_PASSS", true, 200) == 200 && passCash("M_PASSR", true, 5) == 0 && passCash("M_PASS", false, 5000) == 0 &&
               passCash("M_PASS", true, -5) == 0 && passCash("M_PASS", true, 2000000000) == 0,
