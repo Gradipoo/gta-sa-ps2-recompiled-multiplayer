@@ -1889,6 +1889,7 @@ namespace gtasa::net::crowd
     bool isForeignCar(int32_t handle) { return g_foreignCars.count(handle) != 0; }
     void leaveBehind(int p, int32_t car, double now, bool empty)
     {
+        touch::solid(carOf(car));
         if (empty)
             return handOn(p, car, now);
         g_behind[p] = {car, now + 3000.0};
@@ -1929,6 +1930,7 @@ namespace gtasa::net::crowd
     }
     void claim(int32_t car, double now)
     {
+        touch::solid(carOf(car));
         for (Behind &b : g_behind)
             if (b.car == car)
                 b = {};
