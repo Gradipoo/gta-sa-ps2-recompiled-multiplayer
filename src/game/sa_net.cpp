@@ -681,7 +681,7 @@ namespace gtasa::net
             const uint8_t was = g.posed.is;
             const int32_t ped = g.ped;
             const uint32_t world = g_world;
-            if (pose::show(g.posed, ped, s.pose(), s.vel, now, [p, ped, world]() -> pose::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].posed : nullptr; }))
+            if (pose::show(g.posed, ped, s.pose(), s.vel, g.aims, now, [p, ped, world]() -> pose::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].posed : nullptr; }))
                 return;
             if (was)
                 g.gait.now = -1, g.gait.until = 0, g.inAir = false;
@@ -766,7 +766,7 @@ namespace gtasa::net
         // The shots are seen and heard here, whom they hit is for the shooter's own game to say (sa_net_shots.h).
         void shootGhost(Ghost &g, const PlayerState &s, Body body, double now)
         {
-            const bool gun = body == Body::Foot ? shots::canAim(g.weapon) : g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && shots::isGun(g.weapon) && s.flags & PlayerState::Firing; // [sa fork] a rocket or a flame is never made by a copy
+            const bool gun = body == Body::Foot ? shots::canAim(g.weapon) && (!s.pose() || s.pose() == PlayerState::Jetpack) : g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && shots::isGun(g.weapon) && s.flags & PlayerState::Firing; // [sa fork] a rocket or a flame is never made by a copy
             const uint32_t ped = pedOf(g.ped);
             float point[3];
             aimPoint(ped, s, point);
@@ -1300,7 +1300,7 @@ namespace gtasa::net
                 g.crouched = low, run(kCrouch, {i(g.ped), i(low)});
             std::copy(s->vel, s->vel + 3, to.vel); // against what it stands on
             animateGhost(p, g, to, now);
-            if (g.aims && !(s->flags & (PlayerState::Crouched | PlayerState::InAir)))
+            if (g.aims && !s->pose() && !(s->flags & (PlayerState::Crouched | PlayerState::InAir)))
             {
                 float point[3];
                 aimPoint(ped, *s, point);
