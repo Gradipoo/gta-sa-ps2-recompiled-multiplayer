@@ -1,5 +1,6 @@
 // [sa] Multiplayer without the game (docs/MULTIPLAYER.md): the packets (round trip, every cut-off length, changed and random bytes),
 // addresses, the interpolation, and whole sessions over 127.0.0.1 with a made-up clock. Run by tools/net_check.py.
+#include "net/acts.h"
 #include "net/finder.h"
 #include "net/firewall.h"
 #include "net/invite.h"
@@ -1799,6 +1800,25 @@ static int guestAlone(int argc, char **argv)
     return 0;
 }
 
+// [sa fork] net/acts.h: what a script has a player do travels as a number of a list
+void scriptedActs()
+{
+    namespace acts = sa_net::acts;
+    std::printf("what a script has a player do\n");
+    bool good = true;
+    for (uint8_t k = 1; k <= acts::kLastAct; ++k)
+        good = good && acts::numberOf(acts::kActs[k].name) == k && std::strlen(acts::kActs[k].name) <= acts::kLongestName && std::strlen(acts::kActs[k].block) < 16;
+    check(good, "every name is there once and fits what the game keeps of one");
+    check(acts::numberOf("eat_burger") == acts::numberOf("EAT_Burger") && !acts::numberOf("") && !acts::numberOf("EAT_Burge") && !acts::numberOf("EAT_Burgers") && !acts::numberOf("PARA_float"), "the case does not count, another name is none of them");
+    bool phone = false;
+    acts::Now now;
+    check(acts::read(acts::write(true, {acts::kLastAct, 255}), phone, now) && phone && now == acts::Now{acts::kLastAct, 255} && acts::read(acts::write(false, {}), phone, now) && !phone && now == acts::Now{}, "it arrives as it was, with the phone");
+    size_t taken = 0;
+    for (int v = 0; v < 65536; ++v)
+        taken += acts::read({static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v), 1}, phone, now) && now.is <= acts::kLastAct;
+    check(taken == 2u * (acts::kLastAct + 1u) && now.is <= acts::kLastAct && !acts::read({}, phone, now) && !acts::read({1}, phone, now) && !acts::read({1, 1}, phone, now) && !acts::read({1, 1, 1, 1}, phone, now), "a number that is not in the list and a body of another length are not taken");
+}
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -1826,6 +1846,7 @@ int main(int argc, char **argv)
     thrownThings();
     whoseStreets();
     whileStanding();
+    scriptedActs();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

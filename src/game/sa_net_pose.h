@@ -137,9 +137,9 @@ namespace gtasa::net::pose
             world::run(kDropObject, {world::Arg::integer(w.prop)});
         w.prop = 0, ++w.turn;
     }
-    // true: posed, nothing else moves this copy
+    // true: posed, nothing else moves this copy. `armed`: it holds a gun up; with a jetpack on that is all it shows, a stand played now would lower it
     template <class Find> // Find: the Shown again when the game has answered, nullptr: gone
-    bool show(Shown &w, int32_t ped, uint8_t pose, const float vel[3], double now, Find find)
+    bool show(Shown &w, int32_t ped, uint8_t pose, const float vel[3], bool armed, double now, Find find)
     {
         using world::Arg;
         if (pose != w.is)
@@ -187,6 +187,8 @@ namespace gtasa::net::pose
                 }))
                 stop();
         }
+        if (armed && pose == PlayerState::Jetpack)
+            return w.anim = nullptr, true;
         const Look l = lookOf(pose, vel);
         const uint32_t who = world::pedOf(ped);
         if (now < w.again || (w.anim == l.anim && who && world::taskOf(who, a::kNamedAnimVtbl)))

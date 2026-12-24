@@ -8,6 +8,7 @@
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
+#include "game/sa_net_acts.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_carlook.h"
 #include "game/sa_net_marks.h"
@@ -96,6 +97,15 @@ namespace gtasa::net::coop
         int32_t g_phonePed[sa_net::kMaxPlayers] = {};   // the ghost that was given the phone task (0: none)
         bool g_phoneOn[sa_net::kMaxPlayers] = {};
         double g_phoneSentAt = -1e9, g_phoneNext[sa_net::kMaxPlayers] = {};
+
+        // ---- what else a script has a player do: sa_net_acts.h ----
+        sa_net::acts::Now g_myAct;
+        void gearHeard(int from, const std::vector<uint8_t> &b)
+        {
+            sa_net::acts::Now act;
+            if (sa_net::acts::read(b, g_phone[from], act))
+                acts::heard(from, act, sa_clock::nowMsF());
+        }
 
         // ---- a driver's horn: while it is held, their car's copy here sounds (found on the PC: CVehicle +0x51C counts down the
         // horn's frames, +0x520 its pattern; the game counts it down, so it is written every frame) ----
@@ -258,7 +268,7 @@ namespace gtasa::net::coop
             case kFires: boom::firesHeard(from, body, sa_clock::nowMsF()); break;
             case kDensity: densityHeard(from, body); break;
             case kModNames: modnames::heard(from, body); break;
-            case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
+            case kGear: gearHeard(from, body); break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
             }
@@ -288,11 +298,11 @@ namespace gtasa::net::coop
                 p = Partial{};
             }
         }
-        // the player of this seat has left (or is out of reach): whoever sits there next starts clean, without their clothes, dents or horn
+        // nothing is heard of this player any more: without their dents or horn until they tell of them again. Their clothes stay until they leave (frame)
         void forgetPlayer(int p)
         {
-            g_looks[p] = {}, g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
-            g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0;
+            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
+            g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0, acts::forget(p);
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
         }
@@ -358,8 +368,8 @@ namespace gtasa::net::coop
             if (g_seats[p].here && !seats[p].here)
                 forgetPlayer(p);
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-            if (g_seats[p].member && !seats[p].member) // the marker stays until they leave
-                marks::forget(p);
+            if (g_seats[p].member && !seats[p].member) // the marker and the clothes stay until they leave: whoever sits there next starts clean
+                marks::forget(p), g_looks[p] = {};
         std::copy(std::begin(seats), std::end(seats), g_seats);
         if (!in)
         {
@@ -392,7 +402,8 @@ namespace gtasa::net::coop
             carlook::forget(-1), riders::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
+                g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0, acts::forget(p);
+            acts::tidy(sa_clock::nowMsF(), g_lastOwn.area != 0, true);
             g_myPhone = false, g_phoneSentAt = -1e9;
             std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
             std::fill(std::begin(g_siren), std::end(g_siren), false), g_mySiren = false, g_lastOwn = {};
@@ -540,8 +551,11 @@ namespace gtasa::net::coop
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             puppet::LocalState ls;
             const bool phone = puppet::localState(ls) && ls.phone && !ls.inVehicle;
-            if (phone != g_myPhone || t - g_phoneSentAt > 3000.0)
-                g_myPhone = phone, g_phoneSentAt = t, put(kGear, std::vector<uint8_t>{static_cast<uint8_t>(phone ? 1 : 0)}, toAll, send);
+            const uint32_t me = sa_guest::rd32(a::kPlayersPed);
+            const sa_net::acts::Now act = acts::own(me && own >= 0 && seats[own].here && !seats[own].inVehicle ? me : 0);
+            if (phone != g_myPhone || !(act == g_myAct) || t - g_phoneSentAt > 3000.0)
+                g_myPhone = phone, g_myAct = act, g_phoneSentAt = t, put(kGear, sa_net::acts::write(phone, act), toAll, send);
+            acts::tidy(sa_clock::nowMsF(), g_lastOwn.area != 0 || act.is, false);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             {
                 const int32_t ped = p == own || seats[p].inVehicle ? 0 : seats[p].ped;
