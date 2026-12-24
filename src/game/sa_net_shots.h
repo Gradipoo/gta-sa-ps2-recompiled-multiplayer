@@ -41,6 +41,8 @@ namespace gtasa::net::shots
     // [sa fork] shots this person of this game's streets has fired from a gun, modulo 16
     uint8_t shotsOf(uint32_t ped);
     const Shot *lastOf(uint32_t ped); // the newest of them, nullptr: none
+    // [sa fork] a friend's bullet hit that object of this game's (script handle; sa_storyprops.h): the object takes it as this player's own, `times` times
+    void hitObject(int32_t object, uint32_t weapon, int times, const float from[3], const float at[3]);
     // another player has shot: flash, sound and bullet of their person here, with the weapon it holds; `car`: it sits in one
     void fireCopy(int32_t ped, const Fired &shot, bool car); // [sa fork] also a copy of the streets
 }

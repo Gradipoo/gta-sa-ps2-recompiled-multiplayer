@@ -300,6 +300,41 @@ int main()
         put(1.0f), put(2.0f), put(5.0f), p.insert(p.end(), {4, 1});
         check(!locateSphere(0x00EC, p.data(), p.size(), word, s), "a variable with no number in it: none");
     }
+    // [sa fork] a joiner's bullet into a thing of the mission
+    {
+        HitMsg h{kSubHit, 30, 1, 0, 0x501, {1, 2, 3}, {10, 2, 3}}, r;
+        const auto reads = [&r](const HitMsg &m, size_t n = sizeof(HitMsg)) { return readHit(reinterpret_cast<const uint8_t *>(&m), n, r); };
+        const auto with = [&h](auto change) { HitMsg m = h; change(m); return m; };
+        check(reads(h) && r.which == 0x501 && r.weapon == 30 && r.at[0] == 10.0f, "a hit arrives as it was");
+        check(!reads(h, sizeof h - 1) && !readHit(nullptr, 0, r), "cut off: none");
+        check(!reads(with([](HitMsg &m) { m.weapon = 35; })) && !reads(with([](HitMsg &m) { m.weapon = 0; })) && reads(with([](HitMsg &m) { m.weapon = 38; })), "only what fires bullets");
+        check(!reads(with([](HitMsg &m) { m.times = 0; })) && !reads(with([](HitMsg &m) { m.times = 31; })), "between 1 and 30 at a time");
+        check(!reads(with([](HitMsg &m) { m.at[1] = NAN; })) && !reads(with([](HitMsg &m) { m.from[2] = INFINITY; })) && !reads(with([](HitMsg &m) { m.at[0] = 900.0f; })), "no such place, or farther than a bullet goes");
+    }
+    // [sa fork] what the mission does to the map's buildings
+    {
+        const auto model = [](float x, uint16_t from, uint16_t to) { return Swap{{x, 0, 0}, 20.0f, from, to, kOtherModel, {}}; };
+        const auto shown = [](float x, uint16_t m, uint8_t there) { return Swap{{x, 0, 0}, 40.0f, m, m, there, {}}; };
+        std::vector<Swap> all, back;
+        noteSwap(all, model(5, 100, 200)), noteSwap(all, model(5, 200, 100));
+        check(all.size() == 1 && all[0].base == 100 && all[0].now == 100, "a building swapped and swapped back: one, as it was");
+        noteSwap(all, model(5, 100, 200)), noteSwap(all, model(5, 200, 400));
+        check(all.size() == 1 && all[0].base == 100 && all[0].now == 400, "swapped twice: what stood there first is still known");
+        noteSwap(all, model(50, 100, 200)), noteSwap(all, shown(5, 300, 0)), noteSwap(all, shown(5, 301, 1)), noteSwap(all, shown(5, 300, 1));
+        check(all.size() == 4 && all[2].there == 1, "another place, another model: each its own; the last word counts");
+        const std::vector<uint8_t> b = packSwaps(all);
+        check(readSwaps(b.data(), b.size(), back) && back == all, "they arrive as they were");
+        check(!readSwaps(b.data(), b.size() - 1, back) && !readSwaps(b.data(), 0, back) && back == all, "cut off: nothing changes");
+        std::vector<uint8_t> bad = b;
+        bad[4 + 20] = 3;
+        check(!readSwaps(bad.data(), bad.size(), back), "neither there, gone nor swapped: not taken");
+        for (int k = 0; k < 40; ++k)
+            noteSwap(all, shown(100.0f + 10.0f * k, 300, 0));
+        check(all.size() == kMostSwaps && packSwaps(all).size() == 4 + kMostSwaps * sizeof(Swap), "never more than a message carries");
+        check(readSwaps(packSwaps({}).data(), 4, back) && back.empty(), "none at all is a message too");
+        noteSwap(back, model(NAN, 1, 2)), noteSwap(back, model(5, 0, 2));
+        check(back.empty(), "a place or a model that is none is left out");
+    }
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 
     std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);

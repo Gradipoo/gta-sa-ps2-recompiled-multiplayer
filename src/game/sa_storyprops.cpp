@@ -1,5 +1,7 @@
 // [sa fork] see sa_storyprops.h
 #include "game/sa_storyprops.h"
+#include "game/sa_coopstory_core.h"
+#include "game/sa_net_shots.h"
 #include "game/sa_net_world.h"
 #include "game/sa_wideids.h"
 #include "util/clock.h"
@@ -51,9 +53,15 @@ namespace gtasa::coopstory::props
             uint8_t kind = 0;    // the object's own, while a save is written
             float at[3] = {}, last[4] = {};
             double next = 0;
+            double hitAt = -1e9; // this player's last bullet into it
+            bool drawn = false;  // it was shown a frame ago
+            bool broke = false;  // it has gone to pieces here since
         };
         std::map<uint32_t, Here> g_shown;
-        uint32_t g_round = 0;
+        uint32_t g_round = 0, g_hitsTaken = 0;
+        std::vector<HitMsg> g_hits; // to be told
+        constexpr size_t kMostHits = 16;
+        constexpr double kBrokeMs = 1500.0; // so long the host has to say that it broke there too
 
         bool makesObject(uint16_t op) { return op == kMakeObject || op == kMakeObjectExact; }
         bool makesPickup(uint16_t op) { return op == kMakePickup || op == kMakePickupAmmo || op == kMakeCash; }
@@ -262,8 +270,12 @@ namespace gtasa::coopstory::props
             const bool still = apart < 0.01f, solid = still && p.flags & Solid;
             for (int k = 0; k < 3; ++k) // told five times a second
                 h.at[k] = apart > 8.0f || apart < 0.03f ? p.pos[k] : h.at[k] + (p.pos[k] - h.at[k]) * 0.25f;
-            uint8_t flags = static_cast<uint8_t>(sa_guest::rd8(e + n::kEntFlags) & ~(n::kEntCollides | kEntVisible));
-            flags |= static_cast<uint8_t>((solid ? n::kEntCollides : 0u) | (p.flags & Visible ? kEntVisible : 0u));
+            uint8_t flags = static_cast<uint8_t>(sa_guest::rd8(e + n::kEntFlags));
+            // shot to pieces by this player: it stays so until the host's answer can be here
+            h.broke = now - h.hitAt < kBrokeMs && (h.broke || (h.drawn && !(flags & kEntVisible)));
+            h.drawn = p.flags & Visible && !h.broke;
+            flags &= static_cast<uint8_t>(~(n::kEntCollides | kEntVisible));
+            flags |= static_cast<uint8_t>((solid && !h.broke ? n::kEntCollides : 0u) | (h.drawn ? kEntVisible : 0u));
             sa_guest::wr8(e + n::kEntFlags, flags);
             static const float kStill[3] = {};
             writeVec(e + n::kMoveSpeed, kStill), writeVec(e + n::kTurnSpeed, kStill);
@@ -315,13 +327,60 @@ namespace gtasa::coopstory::props
             if (const auto it = g_shown.find(which); p.area == area && metresApart(p.pos, at) < kShownWithin && (it == g_shown.end() || (!it->second.busy && !it->second.handle && now >= it->second.next)) && room-- > 0)
                 make(p, now);
     }
+    void shot(uint32_t object, uint32_t weapon, const float from[3], const float at[3])
+    {
+        for (auto &[which, h] : g_shown)
+        {
+            if (!object || h.busy || !h.handle || objectOf(h.handle) != object)
+                continue;
+            h.hitAt = sa_clock::nowMsF();
+            for (HitMsg &x : g_hits)
+                if (x.which == which && x.weapon == weapon)
+                    return void(x.times = static_cast<uint8_t>(std::min<int>(x.times + 1, kMostTimes)));
+            HitMsg x{};
+            x.sub = kSubHit, x.weapon = static_cast<uint8_t>(weapon), x.times = 1, x.which = which;
+            std::copy(from, from + 3, x.from), std::copy(at, at + 3, x.at);
+            if (!(which & kPickupBit && g_theirs.count(which) && g_theirs[which].flags & Pickup) && g_hits.size() < kMostHits)
+                g_hits.push_back(x);
+            return;
+        }
+    }
+    void tellHits(std::vector<std::vector<uint8_t>> &out)
+    {
+        for (const HitMsg &x : g_hits)
+        {
+            std::vector<uint8_t> b(sizeof x);
+            std::memcpy(b.data(), &x, sizeof x);
+            out.push_back(std::move(b));
+        }
+        g_hits.clear();
+    }
+    bool isMine(uint32_t object)
+    {
+        return object && std::any_of(g_mine.begin(), g_mine.end(), [object](int32_t h) { return objectOf(h) == object; });
+    }
+    void hitHeard(const uint8_t *body, size_t n)
+    {
+        constexpr float kFarthest = 30.0f; // from the thing's middle: a wall or a container is long
+        HitMsg x;
+        if (!readHit(body, n, x))
+            return;
+        const int32_t h = static_cast<int32_t>(x.which);
+        const uint32_t e = std::find(g_mine.begin(), g_mine.end(), h) != g_mine.end() ? objectOf(h) : 0;
+        float at[3];
+        if (!e)
+            return;
+        entityPosition(e, at);
+        if (metresApart(at, x.at) < kFarthest)
+            net::shots::hitObject(h, x.weapon, x.times, x.from, x.at), ++g_hitsTaken;
+    }
     void beforeSave()
     {
         for (auto &[which, h] : g_shown)
             if (const uint32_t e = h.handle ? objectOf(h.handle) : 0; e && !h.kind)
                 h.kind = static_cast<uint8_t>(sa_guest::rd8(e + kObjectKind)), sa_guest::wr8(e + kObjectKind, 1); // the map's: those are not saved
     }
-    void worldGone() { ++g_round, g_shown.clear(), forgetMine(); }
+    void worldGone() { ++g_round, g_shown.clear(), g_hits.clear(), forgetMine(); }
     std::string list()
     {
         std::string s = "ok";
@@ -340,7 +399,7 @@ namespace gtasa::coopstory::props
     }
     std::string report()
     {
-        return sa_str::fmt<200>(" propsMine=%zu pickupsMine=%zu propsHeard=%zu propsShown=%d", g_mine.size(), g_minePickups.size(), g_theirs.size(),
-                                static_cast<int>(std::count_if(g_shown.begin(), g_shown.end(), [](const auto &s) { return s.second.handle != 0; })));
+        return sa_str::fmt<200>(" propsMine=%zu pickupsMine=%zu propsHeard=%zu propsShown=%d propHits=%u", g_mine.size(), g_minePickups.size(), g_theirs.size(),
+                                static_cast<int>(std::count_if(g_shown.begin(), g_shown.end(), [](const auto &s) { return s.second.handle != 0; })), g_hitsTaken);
     }
 }

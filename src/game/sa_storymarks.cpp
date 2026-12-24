@@ -47,16 +47,6 @@ namespace gtasa::coopstory::marks
         std::map<uint32_t, Here> g_shown;
         uint32_t g_round = 0;
 
-        // a variable of `script`, as sa_coopstory.cpp reads them; ~0 (no number) when there is none
-        uint32_t wordOf(uint32_t script, bool global, uint32_t at)
-        {
-            constexpr uint32_t kIsMission = 0xDC, kLocals = 0x3C;
-            const bool mission = sa_guest::rd8(script + kIsMission) != 0;
-            if (global ? at < 8 || at >= 0x20000 || at & 3 : at >= (mission ? 1024u : 32u))
-                return ~0u;
-            const uint32_t from = global ? a::kScriptSpace + at : (mission ? a::kMissionLocals : script + kLocals) + 4u * at;
-            return sa_guest::inRam(from, 4) ? rd32(from) : ~0u;
-        }
         bool good(const Mark &m)
         {
             for (int k = 0; k < 3; ++k)
@@ -94,6 +84,16 @@ namespace gtasa::coopstory::marks
         }
     }
 
+    // a variable of `script`, as sa_coopstory.cpp reads them; ~0 (no number) when there is none
+    uint32_t wordOf(uint32_t script, bool global, uint32_t at)
+    {
+        constexpr uint32_t kIsMission = 0xDC, kLocals = 0x3C;
+        const bool mission = sa_guest::rd8(script + kIsMission) != 0;
+        if (global ? at < 8 || at >= 0x20000 || at & 3 : at >= (mission ? 1024u : 32u))
+            return ~0u;
+        const uint32_t from = global ? a::kScriptSpace + at : (mission ? a::kMissionLocals : script + kLocals) + 4u * at;
+        return sa_guest::inRam(from, 4) ? rd32(from) : ~0u;
+    }
     bool watches(uint16_t op) { return g_making || op == kMakeCheckpoint || drawsSphere(op); }
     void observe(uint32_t script, uint32_t ip, uint16_t op, bool mission)
     {
