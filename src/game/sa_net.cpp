@@ -1482,6 +1482,62 @@ namespace gtasa::net
                     run(kClearTasks, {i(me)});
             }
         }
+        // [sa fork] Riding along when the driver goes through a mod garage's door (or any other one with the car): this game goes to the same room, so
+        // the car and everybody in it stay. Who gets out in there has no way out of the shop, only its driver does: back to the street before the door.
+        struct Along
+        {
+            uint8_t room = 0;    // 0: none that this player rode into
+            float door[3] = {}, last[3] = {}; // where it was before; the last place on the street
+            double alone = 0;    // since when it is in there without a ride
+        } g_along;
+        void rideThrough(const PlayerState others[], const bool seen[], PlayerState &me, double now)
+        {
+            const uint32_t ped = ownPed(), in = ped ? vehicleOf(ped) : 0;
+            const uint8_t here = static_cast<uint8_t>(rd32(a::kCurrArea));
+            const int driver = g_rideCar && in && in == carOf(g_rideCar) ? driverOf(g_rideCar) : -1;
+            const auto goTo = [&](const float at[3], uint8_t area) {
+                run(0x04BB, {i(area)}), run(0x0860, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(area)}); // SELECT_INTERIOR, SET_CHAR_AREA_VISIBLE
+                run(0x04E4, {f(at[0]), f(at[1])}), run(0x03CB, {f(at[0]), f(at[1]), f(at[2])});                      // REQUEST_COLLISION, LOAD_SCENE
+            };
+            if (here == 0)
+            {
+                entityPosition(ped, g_along.last);
+                if (g_along.room && !(driver >= 0 && seen[driver] && others[driver].area))
+                    g_along.room = 0;
+            }
+            if (driver >= 0 && seen[driver] && others[driver].flags & PlayerState::InVehicle && !others[driver].rides() && !(others[driver].flags & PlayerState::Through))
+            {
+                const PlayerState &d = others[driver];
+                g_along.alone = 0;
+                if (d.area != here || std::hypot(d.pos[0] - me.pos[0], d.pos[1] - me.pos[1], d.pos[2] - me.pos[2]) > 60.0f)
+                {
+                    if (here == 0 && d.area)
+                        std::copy(g_along.last, g_along.last + 3, g_along.door);
+                    if (d.area != here)
+                    {
+                        std::fprintf(stderr, "[net] riding along from room %u to %u\n", here, d.area);
+                        goTo(d.pos, d.area);
+                        run(0x0840, {i(g_rideCar), i(d.area)}); // SET_VEHICLE_AREA_VISIBLE
+                        for (const Ghost &g : g_ghosts)
+                            if (pedOf(g.ped) && g.car == g_rideCar)
+                                run(0x0860, {i(g.ped), i(d.area)});
+                    }
+                    g_along.room = d.area;
+                    std::copy(d.pos, d.pos + 3, me.pos), me.area = d.area; // the car is put there in this frame, this player with it
+                }
+                return;
+            }
+            if (!g_along.room || here != g_along.room || in)
+                return void(g_along.alone = 0);
+            if (g_along.alone == 0)
+                g_along.alone = now;
+            if (now - g_along.alone < 1500.0 || g_seatTries)
+                return;
+            std::fprintf(stderr, "[net] no longer in the car: out of room %u\n", here);
+            goTo(g_along.door, 0);
+            run(0x00A1, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), f(g_along.door[0]), f(g_along.door[1]), f(g_along.door[2] - 0.5f)});
+            g_along = {};
+        }
         // the game's "enter a car" button: next to another player's car it takes a passenger seat, in one it gets out
         // the press that does neither is the streets' (sa_net_crowd.cpp: a copy of a car becomes this game's own)
         bool rideButton(double now)
@@ -2097,6 +2153,8 @@ namespace gtasa::net
                 const int driver = g_rideCar && in && me.seat ? driverOf(g_rideCar) : -1;
                 radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now);
                 watchBoarding(now); // [sa fork]
+                if (in)
+                    rideThrough(others, seen, me, now); // [sa fork]
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     const PlayerState *s = seen[p] ? &others[p] : nullptr;
