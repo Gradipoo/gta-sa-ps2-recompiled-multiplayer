@@ -68,6 +68,8 @@ class Party:
             if self.how(g) != "foot":
                 g.send("native 0362 1 %ff %ff %ff" % (SPOT[0], SPOT[1] + 8 * k, SPOT[2]))
                 waitFor(lambda: self.how(g) == "foot", 6)
+        time.sleep(0.5)  # everybody is out first: a car that goes while friends sit in it is theirs, and stays
+        for g in of or self.games:
             lua(g, "if V then pcall(world.deleteVehicle, V) end V = nil")  # the streets are shared: left here, the others could get into it
             g.send("trainer tp %f %f %f" % (SPOT[0] - 12, SPOT[1] + 8 * k, SPOT[2]))
         time.sleep(1)
@@ -94,11 +96,14 @@ class Party:
 
     def moves(self, g):
         """whoever stayed on foot is not stuck"""
-        x, y, _ = self.at(g)
+        def at():  # also without a session, where "net" tells of no place
+            return [float(v) for v in lua(g, "local x, y = player.position() return x .. ' ' .. y").split()[-2:]]
+
+        x, y = at()
         for key in ("W", "S", "A"):
             g.send("press %s 900" % key)
             time.sleep(1.3)
-            u, v, _ = self.at(g)
+            u, v = at()
             if abs(u - x) + abs(v - y) > 1.0:
                 return True
         return False
