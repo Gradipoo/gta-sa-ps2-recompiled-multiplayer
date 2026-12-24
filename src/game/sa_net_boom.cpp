@@ -47,7 +47,7 @@ namespace gtasa::net::boom
         uint32_t g_own = 0, g_nextNumber = 1, g_launch = 0, g_picture = 0;
         uint32_t g_silent = 0; // [sa fork] silent()
         bool g_harmless = false; // the explosion being made is a picture
-        uint8_t g_hurts = 0;     // [sa fork] the players it hurts although it is not one of them who made it (harm::blastFor)
+        harm::Blast g_hurts;     // [sa fork] the players it hurts although it is not one of them who made it, and whether it spares this one (harm::blastFor)
         double g_nextPath = 0;
         std::vector<ModEvent> g_out;
         Budget g_throws[sa_net::kMaxPlayers], g_booms[sa_net::kMaxPlayers];
@@ -210,10 +210,10 @@ namespace gtasa::net::boom
                         g_slots[k].number = 0; // said
                 }
             }
-            const uint8_t was = g_hurts; // [sa fork] it may set off another one before it is done
+            const harm::Blast was = g_hurts; // [sa fork] it may set off another one before it is done
             float place[3];
             readVec(at, place);
-            g_hurts = g_harmless ? uint8_t{0} : harm::blastFor(getRegU32(ctx, 4), getRegU32(ctx, 5), place);
+            g_hurts = g_harmless ? harm::Blast{} : harm::blastFor(getRegU32(ctx, 4), getRegU32(ctx, 5), place);
             g_explode(rdram, ctx, runtime);
             g_hurts = was;
         }
@@ -222,7 +222,7 @@ namespace gtasa::net::boom
             const uint32_t from = getRegU32(ctx, 31);
             if (ctx->pc == n::kFnBlast && g_harmless && from > n::kFnAddExplosion && from < n::kFnExplosions)
                 return leaveOut(ctx);
-            if (ctx->pc == n::kFnBlast && g_hurts && from > n::kFnAddExplosion && from < n::kFnExplosions) // [sa fork]
+            if (ctx->pc == n::kFnBlast && (g_hurts.whom || g_hurts.spare) && from > n::kFnAddExplosion && from < n::kFnExplosions) // [sa fork]
             {
                 float at[3];
                 readVec(getRegU32(ctx, 4), at);
@@ -538,15 +538,18 @@ namespace gtasa::net::boom
         std::erase_if(g_burning, [now](const auto &x) { return now - x.second.seen > 300.0 || now < x.second.seen - 1000.0; });
         if (now - at < kFastestMs && now >= at)
             return {};
-        std::vector<std::pair<uint32_t, Fire>> all;
+        std::vector<std::pair<float, Fire>> all;
         for (const auto &[fire, b] : g_burning)
-            if (now - b.since > kLiesMs && std::any_of(others.begin(), others.end(), [&b](const Fire &o) { return metresApart(o.data(), b.at.data()) < kTellWithin; }) && onGround(fire, b.at))
-                all.emplace_back(fire, b.at);
-        std::sort(all.begin(), all.end()); // the same ones in the same order: nothing new to say
-        std::vector<Fire> places;
-        for (const auto &x : all)
-            places.push_back(x.second);
-        std::vector<uint8_t> b = packFires(places);
+        {
+            float away = kTellWithin;
+            for (const Fire &o : others)
+                away = std::min(away, metresApart(o.data(), b.at.data()));
+            if (now - b.since > kLiesMs && away < kTellWithin && onGround(fire, b.at))
+                all.emplace_back(away, b.at);
+        }
+        std::vector<Fire> told;
+        unpackFires(last, told);
+        std::vector<uint8_t> b = packFires(orderFires(std::move(all), told)); // the same ones in the same order: nothing new to say
         if (b == last && (b.size() == 1 || now - at < kFiresAgainMs))
             return {};
         last = b, at = now;
