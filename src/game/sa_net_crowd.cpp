@@ -39,6 +39,7 @@ namespace gtasa::net::crowd
 
                 constexpr float kTellWithin = 170.0f, kShowWithin = 180.0f; // of a car or person from another player / from this one
         constexpr size_t kTellMost = 2 * sa_net::kCrowdMax;
+        constexpr float kStays = 25.0f; // metres: this much nearer must another one be to take the place of one that is told of
         constexpr double kTellEveryMs = 66.0, kForgetMs = 1000.0;
         constexpr int kMakingMost = 3; // at once
         constexpr size_t kModelsMost = 48;
@@ -547,7 +548,7 @@ namespace gtasa::net::crowd
             const uint32_t me = rd32(a::kPlayersPed), myCar = rd32(me + n::kPedFlags) & n::kPedInVehicle ? rd32(me + n::kPedVehicle) : 0;
             struct Near
             {
-                float away;
+                float order;
                 uint32_t entity;
                 int32_t handle;
                 bool car;
@@ -557,13 +558,16 @@ namespace gtasa::net::crowd
             const auto consider = [&](uint32_t entity, int32_t handle, bool car) {
                 if (!sa_guest::inRam(rd32(entity + n::kEntMatrix), 0x40u))
                     return;
-                float pos[3], best = kTellWithin;
+                // [sa fork] who was told of a moment ago stays, unless somebody else is clearly nearer: at the limit they would come and go
+                const auto known = g_mine.find(static_cast<uint32_t>(handle) | (car ? kCarBit : 0));
+                const float stays = known != g_mine.end() && known->second.round + 1 == g_round ? kStays : 0.0f, within = kTellWithin + std::min(stays, 8.0f);
+                float pos[3], best = within;
                 entityPosition(entity, pos);
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                     if (p != at.own && at.seen[p] && at.others[p].area == at.me.area)
                         best = std::min(best, metresApart(pos, at.others[p].pos));
-                if (best < kTellWithin)
-                    near.push_back({best, entity, handle, car});
+                if (best < within)
+                    near.push_back({best - stays, entity, handle, car});
             };
             eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
                 if (ped != me && !(rd32(ped + n::kPedFlags) & n::kPedInVehicle) && shownPerson(ped) && !g_foreignPeds.count(h))
@@ -574,7 +578,7 @@ namespace gtasa::net::crowd
                     consider(car, h, true);
             });
             const size_t count = std::min(near.size(), kTellMost);
-            std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(count), near.end(), [](const Near &x, const Near &y) { return x.away < y.away; });
+            std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(count), near.end(), [](const Near &x, const Near &y) { return x.order < y.order; });
             near.resize(count);
             for (const Near &w : near)
             {
