@@ -1193,6 +1193,10 @@ namespace gtasa::net
                 }
             });
         }
+        bool isToy(uint32_t m) // [sa fork]
+        {
+            return m == 441 || m == 464 || m == 465 || m == 501 || m == 564 || m == 594;
+        }
 
         // one remote player, one frame; `s` null: not here
         void update(int p, const PlayerState *s, const PlayerState &me, int own, double now)
@@ -1271,6 +1275,8 @@ namespace gtasa::net
                 if (told && !g.through)
                     g_pushes.push_back(touch::message(static_cast<uint8_t>(p), crowd::kPlayersCar, push));
                 touch::pass(g.passing, car, now, g.through);
+                if (isToy(s->model)) // [sa fork] steered from afar: its driver's own game does not draw them either (sa_trainer_rc.inc)
+                    sa_guest::wr8(ped + 0x4ACu, static_cast<uint8_t>(sa_guest::rd8(ped + 0x4ACu) | 2u));
                 g.wrote[1] = wheels::healthFor(car, s->carHealth);
                 wrf(car + n::kVehHealth, g.wrote[1]);
                 wheels::show(car, s->steered(), s->flags & PlayerState::Braking);
