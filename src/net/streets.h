@@ -35,16 +35,18 @@ namespace sa_net::streets
         bool here = false, wanted = false, still = false; // still: its game makes nobody now (the pause menu, a race)
         uint8_t area = 0;
         float pos[3] = {};
+        bool job = false; // on a side job: a taxi's fares are people of its own game's streets, not copies
     };
     // with[p]: whose traffic player p shares, -1: p's own game makes it (or nobody is there). Going in: what p said last.
-    // Wanted players come first (shared police: the police after a player are made by that player's game), then the lower number.
+    // Wanted players come first (shared police: the police after a player are made by that player's game), then who is on a side job, then the lower number.
     inline void choose(const Seat (&seats)[kMaxPlayers], int (&with)[kMaxPlayers])
     {
         int order[kMaxPlayers], count = 0, now[kMaxPlayers];
         bool leads[kMaxPlayers] = {};
-        for (const bool w : {true, false})
+        const auto rank = [](const Seat &s) { return s.wanted ? 0 : s.job ? 1 : 2; };
+        for (const int r : {0, 1, 2})
             for (int p = 0; p < kMaxPlayers; ++p)
-                if (seats[p].here && seats[p].wanted == w)
+                if (seats[p].here && rank(seats[p]) == r)
                     order[count++] = p;
         for (int &q : now)
             q = -1;

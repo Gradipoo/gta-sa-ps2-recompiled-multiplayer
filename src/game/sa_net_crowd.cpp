@@ -263,7 +263,7 @@ namespace gtasa::net::crowd
                 {
                     const PlayerState &s = p == at.own ? at.me : at.others[p];
                     // a game that stands still makes nobody, nor does one in a race. [sa fork] For a moment it still tells of its people (stillCrowd)
-                    seats[p] = {true, (s.flags & PlayerState::Wanted) != 0, p != at.own && ((s.flags & PlayerState::NoStreets) != 0 || longPaused(p, at.now) || silent(at, p)), s.area, {s.pos[0], s.pos[1], s.pos[2]}};
+                    seats[p] = {true, (s.flags & PlayerState::Wanted) != 0, p != at.own && ((s.flags & PlayerState::NoStreets) != 0 || longPaused(p, at.now) || silent(at, p)), s.area, {s.pos[0], s.pos[1], s.pos[2]}, (s.how & PlayerState::Job) != 0};
                 }
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != at.own)

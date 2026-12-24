@@ -386,6 +386,8 @@ namespace gtasa::net
                 if (wanted && sa_guest::inSpan(wanted + pop::kWantedStars, 4) && sa_guest::rd32(wanted + pop::kWantedStars) > 0)
                     s.flags |= PlayerState::Wanted;
             }
+            if (freeroam::noStory() && sa_guest::onMission()) // [sa fork]
+                s.how |= PlayerState::Job;
             s.heading = facingOf(ped);
             {
                 // where it points a weapon: the way the camera looks

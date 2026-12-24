@@ -1727,6 +1727,14 @@ static void whoseStreets()
     s[2].still = true;
     streets::choose(s, with);
     check(with[2] == -1 && with[1] == -1, "one in the pause menu does not");
+    s[2] = at(115), s[2].job = true;
+    streets::choose(s, with);
+    check(with[2] == -1 && with[1] == 2, "who is on a side job leads: the fares are people of its own streets");
+    s[1].wanted = true;
+    streets::choose(s, with);
+    check(with[1] == -1 && with[2] == 1, "but the police come first");
+    s[1].wanted = false, s[2].job = false, s[2].still = true;
+    streets::choose(s, with);
     s[2] = at(115), s[2].area = 3;
     streets::choose(s, with);
     check(with[2] == -1, "nor is anybody shared with a room");
