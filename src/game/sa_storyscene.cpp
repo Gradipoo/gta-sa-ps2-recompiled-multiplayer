@@ -60,6 +60,18 @@ namespace gtasa::coopstory::scene
             if (on != g_held)
                 g_held = on, run(kControl, {i(0), i(on ? 0 : 1)});
         }
+        // A scene may begin while a cutscene is still being cleared away, which gives the controls back and takes the bars off.
+        void holdAgain(double now)
+        {
+            static double next = 0;
+            if (now < next && next - now < 1000.0)
+                return;
+            next = now + 200.0;
+            if (g_held && !sa_guest::rd16(a::kPad0DisableControls))
+                run(kControl, {i(0), i(0)});
+            if (g_barsHere && !sa_guest::rd8(a::kTheCamera + 0x3Du))
+                run(kBars, {i(1)});
+        }
         void stop()
         {
             g_showing = false;
@@ -248,6 +260,7 @@ namespace gtasa::coopstory::scene
         hold(shows);
         if (const bool bars = shows && g_is.flags & Bars; bars != g_barsHere)
             g_barsHere = bars, run(kBars, {i(bars)});
+        holdAgain(now);
         return follow(at, area, now);
     }
     bool camera(float src[3], float front[3], float up[3], float &fov)
