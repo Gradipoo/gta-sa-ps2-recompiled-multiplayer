@@ -1,5 +1,6 @@
 // [sa] See sa_net_crowd.h.
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_acts.h"
 
 #include "game/sa_coopstory.h"
 #include "game/sa_net_boom.h"
@@ -521,7 +522,7 @@ namespace gtasa::net::crowd
                 if (const uint32_t who = rd32(car + n::kVehDriver + 4 * (s + 1)); sa_guest::inRam(who, n::kPedPoolStride) && who != rd32(a::kPlayersPed))
                     if (const int model = shownPerson(who); model && !g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who)))
                         is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f), safe(who), gunOf(who)};
-            const uint32_t driver = rd32(car + n::kVehDriver);
+            const uint32_t driver = rd32(car + n::kVehDriver) == rd32(a::kPlayersPed) ? 0 : rd32(car + n::kVehDriver);
             const bool driverSafe = sa_guest::inRam(driver, n::kPedPoolStride) && safe(driver);
             const uint8_t driverGun = sa_guest::inRam(driver, n::kPedPoolStride) && driver != rd32(a::kPlayersPed) && leansOut(driver, now) ? gunOf(driver) : uint8_t{0};
             const bool none = !driverSafe && !driverGun && std::none_of(is.begin(), is.end(), [](const RiderIs &r) { return r.model; });
@@ -547,7 +548,7 @@ namespace gtasa::net::crowd
         {
             g_nextTell = at.now + kTellEveryMs;
             ++g_round;
-            const uint32_t me = rd32(a::kPlayersPed), myCar = rd32(me + n::kPedFlags) & n::kPedInVehicle ? rd32(me + n::kPedVehicle) : 0;
+            const uint32_t me = rd32(a::kPlayersPed), myCar = rd32(me + n::kPedFlags) & n::kPedInVehicle && !acts::steppedOut(me) ? rd32(me + n::kPedVehicle) : 0; // stands beside it: parked for the others
             struct Near
             {
                 float order;
@@ -598,7 +599,7 @@ namespace gtasa::net::crowd
                     readPose(w.entity, e.pos, e.quat);
                     e.colour[0] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours)), e.colour[1] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours + 1));
                     extrasOf(w.entity, e.extra);
-                    if (const uint32_t d = rd32(w.entity + n::kVehDriver); sa_guest::inRam(d, n::kPedPoolStride))
+                    if (const uint32_t d = rd32(w.entity + n::kVehDriver); d != me && sa_guest::inRam(d, n::kPedPoolStride))
                     {
                         if (!(rdf(d + n::kPedHealth) > 0.0f))
                             e.flags |= CrowdOne::DriverDead;
