@@ -56,7 +56,7 @@ The pages of GTA San Andreas PS2 Recompiled.
 | [AGENT_MODDING.md](AGENT_MODDING.md) | for an AI assistant or a person in a hurry: which kind of mod needs what, the commands (`tools/mods.py`, `mods report`, `lua exec`), the rules for a mod and a pull request, the host calls PC mods still lack |
 | [TRASH_TALK.md](TRASH_TALK.md) | CJ Trash Talk, a co-op mod: taunts, escalation, a fistfight with the street watching; the host's switch, what off means, the new co-op message type 12 |
 | [mods/emotes.md](mods/emotes.md) | Emotes, a co-op mod: what each CJ and a crew can do, and how the street reacts |
-| [mods/wingman.md](mods/wingman.md) | Wingman, a co-op mod: two CJs hype each other up in front of somebody on the street |
+| [mods/wingman.md](mods/wingman.md) | Wingman, a co-op mod: people on the street follow you, and two CJs hype each other up in front of somebody on the street |
 | [mods/open-map.md](mods/open-map.md) | Open map, a mod: every part of the map open from the start, alone and online |
 | [CLEO.md](CLEO.md) | PC CLEO scripts (.cs) in mods: how they run, what is supported, the safety checks |
 | [AUDIO.md](AUDIO.md) | 3D sound: where the game hears from, distance attenuation, the `audio3d` report |

@@ -84,6 +84,12 @@ namespace gtasa::net::crowd
     // [sa fork] the trainer puts this player at the wheel of a car it found: may it be had (not a mission's, a locked one, a player's), and it is this game's now
 bool mayTake(uint32_t car);
 void take(uint32_t car, double now);
+    // [sa fork] Wingman: somebody of the streets, ours or a copy, walks with this player from now on, as one the player recruited the game's own way
+    // (follows, gets into the car, fights along). Not a script's people, players, or anybody in a car. Script handles, game thread.
+    bool mayRecruit(int32_t ped);
+    bool recruit(int32_t ped, double now, std::function<void(bool)> then); // false: may not. `then` hears whether they are in the group (not at all: no answer)
+    void isRecruit(int32_t ped, std::function<void(bool)> then);
+    void sendOff(int32_t ped); // out of the group, on their way
 bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
     bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
     bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's
