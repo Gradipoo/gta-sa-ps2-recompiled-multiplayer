@@ -40,6 +40,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpLaunchMission = 0x0417, kOpLoadCutscene = 0x02E4, kOpStartCutscene = 0x02E7, kOpClearCutscene = 0x02EA;
         constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5,
                            kOpPrint = 0x00BB, kOpPrintNumber = 0x01E4, kOpPrintNumberNow = 0x01E5, kOpPrintHelpOn = 0x0512; // 01E4 and 01E5: as PRINT and PRINT_NOW, with a number; 0512: a hint that stays until the script takes it away; [sa fork] PRINT: as PRINT_NOW, but behind the texts that wait
+        constexpr uint16_t kOpClearPrints = 0x00BE, kOpClearHelp = 0x03E6; // [sa fork] they travel among the texts, with a label that is not one
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
         constexpr float kDrivesOnM = 150.0f; // [sa fork] who drives this near keeps the car after a scene
@@ -130,6 +131,7 @@ namespace gtasa::coopstory
             int32_t textNumber = 0; // [sa fork]
             TextMsg before[kTextsBefore] = {}; // [sa fork] the ones before it, the newest first
             Clock::time_point textAt{};
+            bool printsGone = true, helpGone = true; // [sa fork] cleared, and none shown since
             uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
             char specials[10][9] = {};       // what its scripts loaded into the special character slots 1..10
             uint8_t here = 0;                // the interior its CJ is in now (net thread: netTick)
@@ -783,6 +785,11 @@ namespace gtasa::coopstory
                         script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
                     else if (t.op == kOpPrintNumberBig || t.op == kOpPrintNumber || t.op == kOpPrintNumberNow) // [sa fork]
                         script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.number), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
+                    else if (t.op == kOpClearPrints || t.op == kOpClearHelp)
+                    {
+                        script::call(t.op, {}, [](const script::Result &) {});
+                        continue;
+                    }
                     else
                         continue;
                     g_textsShown.fetch_add(1);
@@ -981,6 +988,13 @@ namespace gtasa::coopstory
             const auto now = Clock::now();
             if (op == L.textOp && !std::memcmp(label, L.textLabel, 8) && now - L.textAt < std::chrono::milliseconds(kSameTextMs))
                 return; // shown again every frame: it does not push the others out
+            if (op == kOpClearPrints || op == kOpClearHelp)
+            {
+                if (std::exchange(op == kOpClearPrints ? L.printsGone : L.helpGone, true))
+                    return; // some clear them every frame
+            }
+            else
+                (op == kOpPrintHelp ? L.helpGone : L.printsGone) = false;
             for (int k = kTextsBefore - 1; k > 0; --k)
                 L.before[k] = L.before[k - 1];
             L.before[0].op = L.textOp, L.before[0].flag = L.textFlag, L.before[0].time = L.textTime, L.before[0].number = L.textNumber;
@@ -1064,7 +1078,7 @@ namespace gtasa::coopstory
         }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
             op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpPrint && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
-            op != kOpPrintNumberBig && op != kOpPrintNumber && op != kOpPrintNumberNow && op != kOpPrintHelpOn && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime && op != kOpDoor)
+            op != kOpPrintNumberBig && op != kOpPrintNumber && op != kOpPrintNumberNow && op != kOpPrintHelpOn && op != kOpClearPrints && op != kOpClearHelp && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime && op != kOpDoor)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -1125,6 +1139,11 @@ namespace gtasa::coopstory
             noteText(op == kOpPrintHelpOn ? kOpPrintHelp : op, label, time, flag, 0); // a hint that stays: nobody tells the joiners when it goes, so theirs is an ordinary one
             break;
         }
+        case kOpClearPrints: // [sa fork]
+        case kOpClearHelp:
+            if (L.mission >= 0 && L.shared && ram()[script + kScriptIsMission])
+                noteText(op, "-\0\0\0\0\0\0\0", 0, 0, 0);
+            break;
         case kOpLoadSpecial:
         case kOpUnloadSpecial:
         {
