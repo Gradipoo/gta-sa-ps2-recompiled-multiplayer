@@ -142,7 +142,7 @@ void startCrew(Snapshot &s, int e, int64_t now)
     });
     g_crews[c.id] = c;
     sendBody(s, bytes(crewMsg(c, cInvite)), kEmoteRepeats);
-    playAnim(h, kBeckon, false, 1500);
+    playOnce(h, kBeckon);
     sayLine(h, say::kHiMale, -1, 200);
     trainer::showToast(sa_str::fmt<96>("%s: waiting for your crew to join (5 s)", crewName(e)), 3.0f);
 }
@@ -198,6 +198,9 @@ void placeMe(const Snapshot &s, const Crew &c, int slot)
     (void)s;
 }
 
+// the animations a crew emote needs, asked for before it starts
+const char *crewBlock(int e) { return e == kRaise ? "RIOT" : e == kCrewLine ? "DANCING" : e == kHype ? "LOWRIDER" : "GANGS"; }
+
 // a member's part, on their ped here
 void playPart(const Snapshot &s, const Crew &c, int slot, uint32_t ped, bool mine)
 {
@@ -206,12 +209,13 @@ void playPart(const Snapshot &s, const Crew &c, int slot, uint32_t ped, bool min
     if (!ped)
         return;
     dropJobsOf(ped);
+    keepLook(c.roster[(size_t)slot], 800, crewMs(c.emote));
     switch (c.emote)
     {
     case kRaise:
     {
         playAnim(ped, chant, true, 4 * kBeatMs);
-        playAnim(ped, punches, false, 1500, 4 * kBeatMs);
+        playOnce(ped, punches, 4 * kBeatMs);
         sayLine(ped, slot == 0 ? say::kGangbang : say::kGangbangYes, say::kBoxingCheer, 300 + 250 * slot);
         if (mine) // all step forward together
         {
@@ -229,7 +233,7 @@ void playPart(const Snapshot &s, const Crew &c, int slot, uint32_t ped, bool min
             sayLine(ped, say::kBoxingCheer, say::kGangbangYes, 600);
         break;
     case kHandshake:
-        playAnim(ped, slot == 0 ? shakeA : shakeB, false, crewMs(kHandshake));
+        playOnce(ped, slot == 0 ? shakeA : shakeB);
         sayLine(ped, say::kGreetMale, say::kHiMale, slot ? 900 : 200);
         break;
     default:
@@ -253,7 +257,7 @@ void endCrew(Snapshot &s, uint32_t id, bool hanging, int hangingWho)
                 // left hanging: arm still out a moment, then a head shake and an insult. [sa fork] Counted on every game even
                 // where the player's body is not there this moment (on upstream's network a ghost can be between two bodies)
                 if (ped)
-                    playAnim(ped, kBeckon, false, 1500, 500), sayLine(ped, say::kInsultMale, -1, 900);
+                    playOnce(ped, kBeckon, 500), sayLine(ped, say::kInsultMale, -1, 900);
                 else
                     std::fprintf(stderr, "[emotes] left hanging: player %d has no body here\n", p);
                 ++g_hanging;
@@ -311,7 +315,7 @@ void onCrew(Snapshot &s, int from, const CrewMsg &m, int64_t at)
         if (from == me || myCrew(s) || !g_cfg.crew)
             return;
         if (const uint32_t ph = playerPed(s, from))
-            playAnim(ph, kBeckon, false, 1500); // the starter waves the others over
+            playOnce(ph, kBeckon), keepLook(from, 500, 2000); // the starter waves the others over
         const uint32_t cj = myCj();
         float p[3];
         const CrewSpec sp = crewSpec(m.emote);
@@ -444,6 +448,8 @@ void crewFrame(Snapshot &s, int64_t now)
     const int me = ownerId(s);
     if (g_invite.id && now > g_invite.until)
         g_invite = Invite{};
+    if (g_invite.id)
+        wantBlock(crewBlock(g_invite.emote), now);
     if (g_testStop.load() && myCrew(s))
         g_testStop.store(0), leaveCrew(s, now, false);
     for (auto it = g_crews.begin(); it != g_crews.end();)
@@ -451,6 +457,7 @@ void crewFrame(Snapshot &s, int64_t now)
         Crew &c = it->second;
         const uint32_t id = it->first;
         ++it; // (endCrew may erase c)
+        wantBlock(crewBlock(c.emote), now);
         if (c.phase == 1)
         {
             if (c.starter != me)
@@ -500,7 +507,7 @@ void crewFrame(Snapshot &s, int64_t now)
                 src.anchor = c.startAt, src.move = mGroove;
             for (size_t i = 0; i < c.roster.size() && i < (size_t)kCrewMax; ++i)
                 if (c.roster[i] != c.leader && !playerInCar(s, c.roster[i]) && !(c.roster[i] == me && walking))
-                    playBeat(playerPed(s, c.roster[i]), c.roster[i], src, c.playedMove[i], c.playedBeat[i], now);
+                    keepLook(c.roster[i], 300, 300), playBeat(playerPed(s, c.roster[i]), c.roster[i], src, c.playedMove[i], c.playedBeat[i], now);
         }
         if (lead && now - c.stateAt >= 500)
             c.stateAt = now, sendBody(s, bytes(crewMsg(c, cState)), 1);

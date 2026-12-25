@@ -53,7 +53,7 @@ namespace gtasa::emotes
         constexpr uint16_t kOpGiveWeapon = 0x01B2, kOpSetCurrentWeapon = 0x01B9, kOpNoLongerNeeded = 0x01C2;
         constexpr uint16_t kOpRequestModel = 0x0247, kOpHasModelLoaded = 0x0248, kOpReleaseModel = 0x0249, kOpCurrentWeapon = 0x0470;
         constexpr uint16_t kOpRequestAnim = 0x04ED, kOpHasAnimLoaded = 0x04EE, kOpRemoveAnim = 0x04EF, kOpRemoveWeapon = 0x0555;
-        constexpr uint16_t kOpGoStraight = 0x05D3, kOpFleePoint = 0x05DC, kOpKillCharOnFoot = 0x05E2, kOpPlayAnim = 0x0605;
+        constexpr uint16_t kOpGoStraight = 0x05D3, kOpFleePoint = 0x05DC, kOpKillCharOnFoot = 0x05E2, kOpPlayAnim = 0x0605, kOpHandsUp = 0x05C4;
         constexpr uint16_t kOpAimAtChar = 0x0635, kOpClearTasks = 0x0687, kOpSetRelationship = 0x077A, kOpClearRelationship = 0x077B;
         constexpr uint16_t kOpFollowFootsteps = 0x0850, kOpSay = 0x0947, kOpPlayAnimSecondary = 0x0A1A;
         constexpr int kCameraWeapon = 43, kCameraModel = 367;
@@ -104,6 +104,7 @@ namespace gtasa::emotes
         {
             int from;
             Event ev;
+            int variant; // as the player's own game picked it
         };
         struct ReactIn
         {
@@ -232,7 +233,7 @@ namespace gtasa::emotes
             Event ev;
             ev.player = from, ev.emote = (Emote)m.emote, ev.inCar = m.inCar != 0, ev.x = m.x, ev.y = m.y, ev.z = m.z, ev.heading = m.heading;
             ev.seed = m.seed ^ (uint32_t)m.variant << 24;
-            g_s.events.push_back({from, ev});
+            g_s.events.push_back({from, ev, m.variant});
             ++g_s.heardEmotes;
         }
         else if (body[0] == kSubTalk && n == sizeof(TalkMsg))
@@ -568,7 +569,8 @@ namespace gtasa::emotes
 
         uint32_t g_anims = 0, g_lines = 0;
         // an animation of the game's on a ped (a block not loaded yet: asked for, and a stand-in from the always-loaded "ped"
-        // block meanwhile)
+        // block meanwhile). `ms`: how long, which can be longer than the animation. kOnce: it plays through one time
+        constexpr int kOnce = -1;
         void playAnim(uint32_t ped, const Anim &a, bool loop, int ms, int delayMs = 0, const Anim *standIn = nullptr)
         {
             const int64_t now = msNow();
@@ -585,6 +587,7 @@ namespace gtasa::emotes
                               Arg::integer(loop ? 1 : 0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(ms)},
                 ped, nullptr, delayMs);
         }
+        void playOnce(uint32_t ped, const Anim &a, int delayMs = 0) { playAnim(ped, a, false, kOnce, delayMs); }
         // a partial (upper-body) animation over whatever the ped does: walking, jogging
         void playPartial(uint32_t ped, const Anim &a, int ms)
         {
@@ -668,6 +671,18 @@ namespace gtasa::emotes
         const Anim kShove = {"FightA_2", "ped"}, kBeckon = {"endchat_03", "ped"}, kGangTalk = {"prtial_gngtlkA", "GANGS"};
 
         bool dancing(const Snapshot &s, int player); // sa_emotes_dance.inc
+
+        // How long a player's copy is left to its emote (holdsCopy()): `firmMs` whatever happens, then until `ms` or its first step
+        struct Look
+        {
+            int64_t firm = 0, until = 0;
+        };
+        Look g_looks[kMaxPlayers];
+        void keepLook(int player, int firmMs, int ms)
+        {
+            if (player >= 0 && player < kMaxPlayers)
+                g_looks[player] = {msNow() + firmMs, msNow() + ms};
+        }
         bool inWar(uint32_t h);                      // sa_emotes_war.inc: this game's version of a gang war's member
 
         // a cop gives chase: the player's own game makes them wanted, also when it has no copy of that cop just now
@@ -765,14 +780,14 @@ namespace gtasa::emotes
             }
             case rLaugh:
                 if (kind == kGang)
-                    playAnim(h, kPointShout, false, 2000), playAnim(h, kLaugh, false, 2500, 1800);
+                    playOnce(h, kPointShout), playOnce(h, kLaugh, 1800);
                 else
-                    playAnim(h, kLaugh, false, 2500);
+                    playOnce(h, kLaugh);
                 if (v % 2 || kind == kGang)
                     sayLine(h, fem ? say::kInsultFemale : say::kInsultMale, say::kShocked, 500);
                 break;
             case rInsult:
-                playAnim(h, kind == kGang ? kPointShout : (v % 2 ? kInsultAnim : kAngry), false, 2500);
+                playOnce(h, kind == kGang ? kPointShout : (v % 2 ? kInsultAnim : kAngry));
                 sayLine(h, fem ? say::kInsultFemale : say::kInsultMale, say::kInsultMale, 200 + 150 * (v % 4));
                 break;
             case rFlee:
@@ -788,18 +803,18 @@ namespace gtasa::emotes
                 sayLine(h, v % 2 ? say::kPainPanic : say::kShocked, say::kShocked);
                 break;
             case rAngry:
-                playAnim(h, kAngry, false, 3000);
+                playOnce(h, kAngry);
                 sayLine(h, say::kEyeingThreat, say::kInsultMale, 200);
                 break;
             case rBrawl:
                 // walk up and shove, then a fistfight (the owner's ped fights; a copy shoves and squares up)
-                playAnim(h, kShove, false, 900, 600);
+                playOnce(h, kShove, 600);
                 if (own && target)
                     job(kOpKillCharOnFoot, {Arg::integer((int32_t)h), Arg::integer((int32_t)target)}, h, nullptr, 1500);
                 sayLine(h, say::kFight, say::kInsultMale, 100 + 250 * (v % 3));
                 break;
             case rCopWarn:
-                playAnim(h, kPointAnim, false, 2500);
+                playOnce(h, kPointAnim);
                 sayLine(h, say::kEyeingPlayer, say::kArrest, 200);
                 break;
             case rCopChase:
@@ -808,11 +823,11 @@ namespace gtasa::emotes
                     chased(s, d);
                 break;
             case rCopArrest:
-                playAnim(h, kPointAnim, false, 3000);
+                playOnce(h, kPointAnim);
                 sayLine(h, (v & 3) >= 3 ? say::kSurrounded : say::kArrest, say::kArrest, 300);
                 break;
             case rFlinch:
-                playAnim(h, kFlinch, false, 1200);
+                playOnce(h, kFlinch);
                 sayLine(h, say::kDodge, say::kShocked);
                 break;
             case rWaveBack:
@@ -830,21 +845,21 @@ namespace gtasa::emotes
                 break;
             }
             case rRefuse:
-                playAnim(h, kBeckon, false, 1500);
+                playOnce(h, kBeckon);
                 sayLine(h, say::kDismiss, say::kAnsNo, 200);
                 break;
             case rRing:
                 playAnim(h, v & 1 ? kClap : kWatch, true, 30000, 150 * (v % 5), &kWatch);
                 break;
             case rGloat:
-                playAnim(h, kChallengeAnim, false, 2500);
-                playAnim(h, kLaugh, false, 2000, 2400);
+                playOnce(h, kChallengeAnim);
+                playOnce(h, kLaugh, 2400);
                 sayLine(h, say::kGloat, fem ? say::kInsultFemale : say::kInsultMale, 200);
                 if (d.player == ownerId(s))
                     trainer::showToast("You lost the dance challenge. Everyone is laughing.", 4.0f);
                 break;
             case rFan:
-                playAnim(h, kAngry, false, 2000);
+                playOnce(h, kAngry);
                 sayLine(h, say::kDanceHigh, say::kGangbangYes, 300);
                 m.nextAt = now + 2200; // then follows (managedFrame)
                 if (d.player == ownerId(s))
@@ -1119,17 +1134,79 @@ namespace gtasa::emotes
     namespace
     {
         // ---- one-shot emotes ------------------------------------------------------------------------------------------
-        void playEmote(uint32_t ped, Emote e, int variant, bool car)
+        const Anim &emoteAnim(Emote e, int variant) { return def(e).anims[e == kPointLaugh ? 0 : variant % variantCount(e)]; } // point always comes before the laugh
+        struct Shown // the last one of each player on this game, for `emotes status`
         {
+            int emote = 0, variant = 0;
+            uint32_t count = 0;
+        };
+        Shown g_shown[kMaxPlayers];
+        void playEmote(int player, uint32_t ped, Emote e, int variant, bool car)
+        {
+            if (player >= 0 && player < kMaxPlayers)
+                g_shown[player] = {e, variant, g_shown[player].count + 1};
             const EmoteDef &d = def(e);
             if (car)
                 return sayLine(ped, d.sayCar, -1);
-            const Anim &a = d.anims[variant % variantCount(e)];
-            if (a.name)
-                playAnim(ped, a, d.loop, d.ms);
-            if (e == kPointLaugh) // point, then laugh
-                playAnim(ped, d.anims[1], false, 1800, 1400);
+            // a new emote replaces what is left of the last one (the laugh after a point); each plays one time
+            dropJobsOf(ped);
+            if (e == kSurrender) // the game's own: the hands go up once and stay there until the time is over
+                job(kOpHandsUp, {Arg::integer((int32_t)ped), Arg::integer(d.ms)}, ped);
+            else if (e == kPointLaugh) // point, then laugh
+                playOnce(ped, emoteAnim(e, variant)), playOnce(ped, d.anims[1], 1400);
+            else if (const Anim &a = emoteAnim(e, variant); a.name)
+                playOnce(ped, a);
             sayLine(ped, d.sayFoot, e == kSurrender ? -1 : say::kInsultMale, 150);
+        }
+
+        // The others' emotes. Their copy here is shown a little in the past, and this game may not have the animation loaded yet: the emote
+        // waits until the copy stands and the animation is there, else the copy's last steps end it, or something else is shown.
+        constexpr int kStandMs = 500, kLoadMs = 2000; // waits this long for each at most
+        struct Waiting
+        {
+            bool on = false;
+            Emote emote = kNone;
+            int variant = 0;
+            int64_t since = 0, seenAt = 0;
+            float x = 0, y = 0;
+        };
+        Waiting g_waiting[kMaxPlayers];
+        void waitingFrame(const Snapshot &s, int64_t now)
+        {
+            for (int p = 0; p < kMaxPlayers; ++p)
+            {
+                Waiting &w = g_waiting[p];
+                if (!w.on)
+                    continue;
+                const int64_t age = now - w.since;
+                const uint32_t ped = playerPed(s, p), ent = pedEntity(ped);
+                float at[3];
+                if (!playerHere(s, p) || dancing(s, p) || !ent || !pedPos(ent, at))
+                {
+                    w.on = !dancing(s, p) && playerHere(s, p) && age < kLoadMs; // between two bodies, or gone
+                    continue;
+                }
+                const bool car = inVehicle(ent);
+                bool loaded = true, stands = false;
+                if (!car)
+                {
+                    const Anim &a = emoteAnim(w.emote, w.variant);
+                    if (a.name)
+                        wantBlock(a.block, now), loaded = blockReady(a.block);
+                    if (w.emote == kPointLaugh)
+                        wantBlock(def(w.emote).anims[1].block, now), loaded = loaded && blockReady(def(w.emote).anims[1].block);
+                    if (w.seenAt && now > w.seenAt)
+                        stands = std::sqrt(dist2(at[0], at[1], w.x, w.y)) * 1000.0f / (float)(now - w.seenAt) < 0.6f; // metres a second
+                    if (now > w.seenAt)
+                        w.x = at[0], w.y = at[1], w.seenAt = now;
+                }
+                if (!car && ((!loaded && age < kLoadMs) || (!stands && age < kStandMs)))
+                    continue;
+                w.on = false;
+                playEmote(p, ped, w.emote, w.variant, car);
+                if (!car)
+                    keepLook(p, 500, def(w.emote).ms + 1500);
+            }
         }
 
         void fire(Snapshot &s, Emote e, int64_t now)
@@ -1157,7 +1234,7 @@ namespace gtasa::emotes
             ++g_fired;
             const uint32_t seed = mix((uint32_t)now, (uint32_t)(ownerId(s) + 1) * 7919u + g_fired);
             const int variant = (int)(seed % 7u);
-            playEmote(h, e, variant, car);
+            playEmote(ownerId(s), h, e, variant, car);
             Event ev;
             ev.player = ownerId(s), ev.emote = e, ev.inCar = car, ev.x = p[0], ev.y = p[1], ev.z = p[2], ev.heading = pedHeading(cj);
             ev.seed = seed ^ (uint32_t)variant << 24, ev.ms = now;
@@ -1425,8 +1502,10 @@ namespace gtasa::emotes
             for (In &in : s.events)
             {
                 in.ev.ms = now;
-                if (const uint32_t ph = playerPed(s, in.from))
-                    playEmote(ph, in.ev.emote, (int)(in.ev.seed >> 24), in.ev.inCar || inVehicle(pedEntity(ph)));
+                if (in.ev.emote > kDance && in.ev.emote < kEmoteCount)
+                    g_waiting[in.from] = {true, in.ev.emote, in.variant, now};
+                else if (in.ev.inCar) // singing along
+                    sayLine(playerPed(s, in.from), def(in.ev.emote).sayCar);
                 decideAndApply(s, in.ev);
             }
             // the other owners' reactions, on this game's copies of their people
@@ -1443,6 +1522,7 @@ namespace gtasa::emotes
             }
             for (const Raw &r : s.raw)
                 dispatch(s, r.from, r.p, r.at);
+            waitingFrame(s, now); // after a dance's end, which clears the copy
             // [sa] Wingman's provocations (a slap by a gang member, a cop waving a pair off): decided like a flip-off for this game's people
             {
                 std::vector<Event> pv;
@@ -1482,8 +1562,12 @@ namespace gtasa::emotes
                 g_cameraLoaded ? 1 : 0, onMission() ? 1 : 0, g_cfg.dance, g_cfg.crew, g_cfg.challenges, g_cfg.gangWar, g_cfg.gunChance, g_cfg.biggerWar,
                 g_cfg.fansFight, g_cfg.crowd);
             for (int i = 0; i < kMaxPlayers; ++i)
+            {
                 if (g_s.talking[i])
                     out += sa_str::fmt<32>(" talking=%d", i);
+                if (g_shown[i].count)
+                    out += sa_str::fmt<48>(" shown%d=%d:%d:%u", i, g_shown[i].emote, g_shown[i].variant, g_shown[i].count);
+            }
             out += danceStatus() + crewStatus() + challengeStatus() + warStatus();
             return out;
         }
@@ -1518,6 +1602,18 @@ namespace gtasa::emotes
 
     // [sa] Wingman's ties (sa_emotes.h)
     int fanCount(int player) { return g_on.load() ? fansOf(player, false) : 0; }
+    bool holdsCopy(int player, bool moves)
+    {
+        if (!g_on.load() || player < 0 || player >= kMaxPlayers)
+            return false;
+        Look &l = g_looks[player];
+        const int64_t now = msNow();
+        if (now < l.firm)
+            return true;
+        if (moves)
+            l = {};
+        return now < l.until;
+    }
     void setListener(EmoteListener fn) { g_listener = std::move(fn); }
     bool provoke(int player, float x, float y, float z, float heading)
     {

@@ -23,6 +23,9 @@ namespace gtasa::emotes
     int fanCount(int player); // the fans of that CJ this game sees (dance challenge fans)
     using EmoteListener = std::function<void(int player, int emote, float x, float y, float heading)>;
     void setListener(EmoteListener fn); // every cheer (7) and point-and-laugh (5) on foot, anyone's, as this game sees it
+    // The network layer (sa_net.cpp, game thread): a copy of `player` shows an emote now, so it is given no walk and no stand that would
+    // end it. `moves`: that player walks again, which ends the emote.
+    bool holdsCopy(int player, bool moves);
     // a flip-off by `player` at (x, y), facing `heading` (radians), decided for this game's own people: a gang group's heat, a cop's
     // warning then chase. false: the mod is off here.
     bool provoke(int player, float x, float y, float z, float heading);

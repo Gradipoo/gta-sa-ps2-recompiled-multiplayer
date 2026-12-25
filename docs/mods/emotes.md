@@ -36,6 +36,10 @@ code; `python3 tools/emotes_check.py` tests them headless).
 | 8 | Crew emotes... | the crew list: 1 Raise 'em up, 2 Crew line, 3 Hype buddies, 4 Handshake | - |
 | N | Talk | upper-body chat gestures (the gang-talk partial animations) layered over walking, and street-chat lines every few seconds | - |
 
+Emotes 2 to 7 play **one time** per press. Surrender puts the hands up once and keeps them up for four seconds. Only Dance and
+Talk go on until you stop them. On a friend's screen an emote starts when your CJ has come to a stand there and the animation is
+loaded (at most two seconds later), and is the same one of the variants that you see.
+
 ### The freestyle dance
 
 Dance starts a loop. While dancing, the **move stick picks the move**: released, the groove (one of the club dances, a different
