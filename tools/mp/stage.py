@@ -225,30 +225,40 @@ def abort(games):
 def skip(games, calm=5.0, limit=120.0):
     """the host presses Cross while a scene plays, until none has played for `calm` seconds. How many scenes there were"""
     host, quiet, seen, end = games[0], time.time(), set(), time.time() + limit
+    begin, first, presses = quiet, None, 0
     while time.time() - quiet < calm:
         s = story(host)
         if s.get("inCut") == "1":
             quiet = time.time()
+            first = first or quiet
             seen.add(s.get("cutSeq"))
             host.send("press Shift 150")
+            presses += 1
             if quiet > end:
                 raise Failed("the scene %s does not end" % s.get("cut"))
         time.sleep(0.5)
+    if first:
+        note("- to scene", first - begin)
+        note("- in scene", quiet - first, presses=presses)
+    note("- calm", time.time() - quiet)
     return len(seen)
 
 
 def mission(games, number, scenes=False):
     host = games[0]
     abort(games)
+    begin = time.time()
     r = host.send("trainer quest start %d" % number, 120)
     if not r.startswith("ok"):
         raise RuntimeError("mission %d did not start: %s" % (number, r))
-    want = str(number)
+    want, started = str(number), time.time()
 
     def heard():
         return [story(host).get("mission")] + [story(g).get("hostMission") for g in games[1:]]
     if not until(lambda: all(m == want for m in heard()), 20):
         raise Failed("mission %d runs, but not for everybody: %s (the host's, then what each friend has of it)" % (number, heard()))
+    note("- start", started - begin, mission=number)  # "-": a part of the mission line
+    note("- shared", time.time() - started, mission=number)
     return 0 if scenes else skip(games)
 
 
