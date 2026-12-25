@@ -96,6 +96,23 @@ class SourceTimes(unittest.TestCase):
         self.settle()
         self.assertEqual(self.newer(), ["src/b.cpp", "src/new.cpp"])
 
+    def test_the_bundle_leaves_no_file_an_older_version_had(self):
+        """0.4's src/game/sa_mod_install.cpp stayed in the source folder and stopped 0.5.0's build."""
+        new = os.path.join(self.dir, "bundle")
+        for rel, text in dict(self.NEW, VERSION="2").items():
+            put(new, rel, text)
+        self.unpack(dict(self.OLD, VERSION="1", **{"src/game/gone.cpp": "gone", "tools/gone.py": "gone"}), time.time() - DAY)
+        kept = {"deps/manifest.json": "{}", "third_party/parallel-gs/mine.cpp": "mine", "sa.ini": "settings"}
+        for rel, text in kept.items():
+            put(self.root, rel, text)
+        with mock.patch.dict(sa_paths.PATHS, {"build": self.build}):
+            sa_paths.sync_source(new, self.root, log=lambda *a: None)
+        self.assertEqual(set(st.build_files(self.root)) - {"third_party/parallel-gs/mine.cpp"}, set(st.build_files(new)))
+        for rel in kept:
+            self.assertTrue(os.path.isfile(os.path.join(self.root, *rel.split("/"))), rel)
+        for rel in ("src/game/gone.cpp", "tools/gone.py"):  # set aside, not deleted
+            self.assertTrue(os.path.isfile(os.path.join(self.root + "-dropped", *rel.split("/"))), rel)
+
     def test_an_old_build_that_is_not_certain_is_made_again(self):
         for what, inputs, log in (("another source", "0", "x"), ("an object was compiled twice", None, "1\t2\t3\ta.o\tx\n1\t2\t3\ta.o\ty\n")):
             with self.subTest(what):

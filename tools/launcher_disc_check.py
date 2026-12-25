@@ -170,6 +170,9 @@ def main():
             f.write("not a disc\n" * 4000)
         r = result(launcher, "--check-disc", text)
         check(r.get("code") == "not_iso", "a text file called .iso is still 'not_iso' (%s)" % r.get("code"))
+        r = result(launcher, "--check-disc", outside)
+        check(r.get("code") == "not_iso" and "This is a folder" in r.get("message", ""), "a folder is said to be one (%s)" % r.get("message", "")[:60])
+        check(sa_disc.check(outside)["code"] == "not_iso", "... and tools/sa_disc.py says so too")
         short = os.path.join(outside, "short.iso")
         make_iso(short, 1_900_000_000, sectors=1_000_000)  # the header says 2.0 GB: this one is whole enough? 1.9 < 2.05 GB -> cut off
         r = result(launcher, "--check-disc", short)

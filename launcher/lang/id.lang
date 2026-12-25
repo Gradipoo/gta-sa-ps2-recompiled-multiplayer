@@ -476,6 +476,8 @@ FRAME GENERATION (LOSSLESS SCALING)	PEMBUATAN FRAME (LOSSLESS SCALING)
 Fastest	Tercepat
 File found, not checked yet	File ditemukan, belum diperiksa
 File not found	File tidak ditemukan
+This is a folder. Choose the disc image itself (.iso or .chd).	Ini folder. Pilih image disc-nya langsung (.iso atau .chd).
+Still using {0}.	Tetap memakai {0}.
 File not found: {0}	File tidak ditemukan: {0}
 File: {0}	File: {0}
 Files	File

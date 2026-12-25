@@ -1728,6 +1728,20 @@ namespace launcher
         }
     }
 
+    bool App::offerDisc(const fs::path &path)
+    {
+        // a drop reaches the window on any page, also while a build runs: "Try again" would then build from what was dropped
+        if (!partTab && disc.ok)
+            if (const DiscResult offered = checkDisc(path); !offered.ok && checkDisc(iso).ok)
+            {
+                const std::string name = documents::isUri(iso) ? documents::displayName(iso) : pathText(iso.filename());
+                say(offered.message + " " + trf("Still using {0}.", {name}));
+                return false;
+            }
+        chooseDisc(path);
+        return true;
+    }
+
     std::vector<fs::path> App::appOwnedFolders() const
     {
         std::vector<fs::path> out;

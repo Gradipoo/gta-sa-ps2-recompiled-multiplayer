@@ -114,6 +114,8 @@ namespace launcher
         const bool document = documents::isUri(picked);
         const fs::path path = documents::openable(picked);
         std::error_code ec;
+        if (fs::is_directory(path, ec))
+            return fail("not_iso", tr("This is a folder. Choose the disc image itself (.iso or .chd)."));
         if (!fs::is_regular_file(path, ec))
             return fail("not_found", trf("File not found: {0}", {pathText(picked)}));
         const std::string ext = core::lowerAscii(document ? fs::path(documents::displayName(picked)).extension().string() : pathText(path.extension()));
