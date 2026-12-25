@@ -4,6 +4,7 @@ costs a run with three games, and another one on main to show that the game was 
 import glob
 import os
 import re
+import struct
 import sys
 import tempfile
 import time
@@ -13,7 +14,9 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "mp")]
+import cleo_survey  # noqa: E402
 import gamectl  # noqa: E402
+import mission_steps  # noqa: E402
 import netview  # noqa: E402
 import stage  # noqa: E402
 
@@ -72,6 +75,32 @@ class Words(unittest.TestCase):
                     elif re.match(r"net (host|join) \S+ [a-z]+$", text):
                         wrong.append(where + "'%s' stands where the join code belongs (netview.CODE)" % w[-1])
         self.assertEqual(wrong, [], "\n".join(wrong))
+
+
+class Steps(unittest.TestCase):
+    """tools/mission_steps.py on a made-up script file with one mission"""
+
+    def script(self, code):
+        head, at = b"", 0
+        parts = [b"\0" * 9, struct.pack("<BI", 0, 0), None, struct.pack("<BII", 2, 0, 0), b"\0" * 5]  # variables, names, missions, streamed, the rest
+        size = sum(7 + (len(p) if p is not None else 21) for p in parts)
+        for p in parts:
+            p = struct.pack("<BIIIII", 1, size, len(code), 1, 0, size) if p is None else p
+            at += 7 + len(p)
+            head += b"\x02\x00\x01" + struct.pack("<i", at) + p
+        return head + code
+
+    def test_a_loop_that_waits(self):
+        # 0: WAIT 0; 4: IF not 0256 $8; GOTO_IF_FALSE -> 0; PRINT_NOW 'HELLO' 3000 1; then a command nobody knows
+        code = (b"\x01\x00\x04\x00" + b"\x56\x82\x02\x08\x00" + b"\x4d\x00\x01" + struct.pack("<i", 0) + b"\x02\x00\x01" + struct.pack("<i", -4)
+                + b"\xbc\x00\x09HELLO\0\0\0\x05\xb8\x0b\x04\x01" + b"\x49\x0a")
+        arity = {0x0001: (1, False), 0x0256: (1, False), 0x004D: (1, False), 0x0002: (1, False), 0x00BC: (3, False)}
+        d = self.script(code)
+        rows, stop = mission_steps.listing(d, 0, arity, cleo_survey.load_table(), {0x0256})
+        self.assertEqual(stop, len(code) - 2)
+        self.assertEqual(mission_steps.show(rows), ["     0  WAIT 0", "L_4:", "     4  NOT IS_PLAYER_PLAYING $8", "    16  goto L_4   loop", "    23  PRINT_NOW 'HELLO' 3000 1"])
+        with self.assertRaises(mission_steps.scm.Bad):
+            mission_steps.listing(d, 1, arity, {}, ())
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in game is a script, which Windows does not start as a program")

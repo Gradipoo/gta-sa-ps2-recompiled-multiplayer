@@ -72,26 +72,30 @@ otherwise a live script. Never skip, loosen or delete a test to get a pass.
 
 ### How to test fast
 
-Most of the time went into starting games, driving to the place, waiting, and tools that failed for their own reasons. So:
+Measured on one mission: 55 of about 70 minutes went into playing it again because the test did not do what the mission waits for; the
+last clean pass took 3. Starting games came second, tools that failed for their own reasons are the third. So:
 
-1. **One set of games, kept open.** `tools/mp/stage.py up -n 3` once per build; every check and mission after that uses those games.
+1. **Read the mission before playing it.** `tools/mission_steps.py 17 --iso GAME.iso` prints what each step waits for: the place, the car,
+   who has to be dead, the talk that has to end. Write the test to wait for those same conditions, then play one clean pass. When a pass
+   stops, look up where the mission stands before changing the test.
+2. **One set of games, kept open.** `tools/mp/stage.py up -n 3` once per build; every check and mission after that uses those games.
    Start again only for a new build, a crash, or a check whose subject is the start or the join itself.
-2. **Jump, don't drive.** `stage.py mission 17` starts a mission at its marker and fails unless every friend has it; `stage.py abort` puts
+3. **Jump, don't drive.** `stage.py mission 17` starts a mission at its marker and fails unless every friend has it; `stage.py abort` puts
    the story back for the next try. Do not jump *inside* a mission's script: that makes faults no player can meet. A fault that was only
    seen after a jump is checked once from the real marker before anybody works on it.
-3. **Wait in fast-forward, judge in real time.** `stage.py wait 60` runs a minute of game time as fast as the computer can. The network
+4. **Wait in fast-forward, judge in real time.** `stage.py wait 60` runs a minute of game time as fast as the computer can. The network
    keeps to the real clock, so movement, shooting, sync, scenes and frame rate are never judged in it.
-4. **Wait for a state, not for a time.** Ask the game until it is so, with a limit (`gamectl.until`). A fixed sleep is too long on a fast
+5. **Wait for a state, not for a time.** Ask the game until it is so, with a limit (`gamectl.until`). A fixed sleep is too long on a fast
    computer and too short on a slow one, and the second kind costs a rerun.
-5. **Suspect the tool first, for a minute.** Before a run on `main` to compare, look at the raw answer of the command that failed. A tool
+6. **Suspect the tool first, for a minute.** Before a run on `main` to compare, look at the raw answer of the command that failed. A tool
    that was wrong gets its case in `tests/tools/test_mp_tools.py`, where no game is needed to see it again.
-6. **Test what the change can reach.** A changed text or menu needs no mission; a changed sync message needs its own check and one mission
+7. **Test what the change can reach.** A changed text or menu needs no mission; a changed sync message needs its own check and one mission
    that uses it. What passed and cannot be reached by the change is not run again: name the commit it passed on.
-7. **One branch for the features that go out together.** Each is tried there once, after its own cheap checks, not alone and then again
+8. **One branch for the features that go out together.** Each is tried there once, after its own cheap checks, not alone and then again
    in the combined build.
-8. **Whole missions are played once per release**, by the build that goes out: two or three that differ (on foot with a gun, a shoot-out from
+9. **Whole missions are played once per release**, by the build that goes out: two or three that differ (on foot with a gun, a shoot-out from
    a car, a drive with a partner). In between, only the stretch that a fix concerns.
-9. **Know where the minutes go.** `stage.py times` says it per kind of step. Put it into the report, and speed up what is at the top.
+10. **Know where the minutes go.** `stage.py times` says it per kind of step. Put it into the report, and speed up what is at the top.
 
 A second set of games beside the first (`MP_PORT_OFFSET`, `MP_RUNS`) is worth it only for checks that measure no frame rate and no timing,
 and only after one try has shown that both keep their frame rate.

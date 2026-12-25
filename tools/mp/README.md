@@ -11,7 +11,8 @@ SA_ISO, or iso= in REPO/build/sa.ini (or REPO/sa.ini). No disc path is stored he
     python3 tools/mp/stage.py wait 60      # a minute of game time without a frame limit (for waiting only)
     python3 tools/mp/stage.py check | times | down
 
-It needs the test save "outside" once (`tools/make_test_save.py`). If your shell ends its programs with itself, run `up --stay` in the
+Before a test plays a mission: `python3 tools/mission_steps.py 17` prints what it waits for (from your own disc; no game runs).
+stage.py needs the test save "outside" once (`tools/make_test_save.py`). If your shell ends its programs with itself, run `up --stay` in the
 background. How to spend the time: "How to test fast" in [the build and test loop](../../.claude/skills/build-test-loop/SKILL.md).
 The tools themselves are tested without a game: `python3 -m unittest tests/tools/test_mp_tools.py`.
 
