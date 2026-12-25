@@ -64,7 +64,7 @@ def main():
                     firstPage(g)
                 page(g, "Start the game")
                 picture("4_invite")
-                friend = comes(row(g, "Join code"))
+                friend = comes(row(g, "Copy the join code")[-9:])  # the secret is its second half
                 check(waitFor(lambda: "Let Ryder" in g.send("mppage state"), 20), "somebody asks")
                 time.sleep(1)
                 picture("5_asks")
@@ -98,7 +98,10 @@ def main():
             picture("3_host")
             check(f.tapRow("Start the game for others") and waitFor(lambda: g.send("net").startswith("ok hosting"), 10), "hosting")
             check("Copy invite" in mppageRows(g)[1], "and the page shows how a friend gets in")
-            code = row(g, "Join code")
+            code = row(g, "Copy the join code")
+            check(re.fullmatch(r"[2-9A-Z]{4}(-[2-9A-Z]{4}){3}", code), "a join code of 16 letters and digits (%s)" % code)
+            check(f.tapRow("Copy the join code") and g.send("mppage clip").strip().endswith(code), "a tap copies it and nothing else")
+            code = code[-9:]  # the secret alone, for the stand-in
             picture("4_invite")
             check("addresses" in f.places() or f.tapRow("Copy invite") and "Code: " in g.send("mppage clip"), "a tap copies the invite")
             f.tap(*f.places()["close"])

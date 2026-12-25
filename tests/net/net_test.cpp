@@ -331,10 +331,37 @@ static void addresses()
         std::string lower = joinCodeText(pub, "K7M2PQRS");
         for (char &c : lower)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        check(parseInvite(joinCodeText(pub, "K7M2PQRS"), back) && back.fromJoinCode && back.at.size() == 1 && back.at[0] == pub && back.code == "K7M2PQRS" &&
+        check(parseInvite("ABCDE-FGH23-K7M2-PQRS", back) && back.fromJoinCode && back.code == "K7M2PQRS" && parseInvite(joinCodeText(pub, "K7M2PQRS"), back) && back.fromJoinCode && back.at.size() == 1 && back.at[0] == pub && back.code == "K7M2PQRS" &&
                   parseInvite(lower, back) && back.at[0] == pub && parseInvite("join: " + joinCodeText(pub, "ABCD2345EFGH") + " ok", back) && back.code == "ABCD2345EFGH" &&
                   parseInvite(joinCodeText(pub, ""), back) && back.code.empty() && !parseInvite("Everything-is fine", back),
               "our join code holds the address and the code");
+        const std::string sixteen = joinCodeText(pub, "K7M2PQRS");
+        const auto reads = [&](const std::string &t, const Address &at) { return parseInvite(t, back) && back.fromJoinCode && back.at.size() == 1 && back.at[0] == at && back.code == "K7M2PQRS"; };
+        std::string bare, spaced = sixteen;
+        for (char c : sixteen)
+            if (c != '-')
+                bare += c;
+        std::replace(spaced.begin(), spaced.end(), '-', ' ');
+        check(bare.size() == kJoinCodeLetters && sixteen.size() == 19 && sixteen.substr(10) == "K7M2-PQRS", "it has 16 letters and digits, the secret last");
+        check(reads(bare, pub) && reads(spaced, pub) && reads(" " + sixteen + "\r\n", pub) && reads("here: \"" + sixteen + "\". come", pub) && reads("use " + bare + " now", pub),
+              "read without its dashes, with spaces for them, and out of a message");
+        bool ports = true;
+        for (const Address a : {Address{pub.ip, 7777}, Address{pub.ip, 7784}, Address{0xDFFFFFFFu, 8032}, Address{0x01000000u, 7777}})
+            ports = ports && joinCodeText(a, "K7M2PQRS").size() == 19 && reads(joinCodeText(a, "K7M2PQRS"), a);
+        for (const Address a : {Address{pub.ip, 8033}, Address{pub.ip, 7776}, Address{pub.ip, 1}, Address{pub.ip, 65535}}) // the longer form
+            ports = ports && joinCodeText(a, "K7M2PQRS").size() == 21 && reads(joinCodeText(a, "K7M2PQRS"), a);
+        check(ports, "the host's usual ports fit; another one makes it longer and is read as well");
+        bool random = true;
+        for (int i = 0; i < 2000; ++i)
+        {
+            const std::string c = freshCode();
+            const Address a{0x01000000u + static_cast<uint32_t>(i) * 1870001u % 0xDE000000u, static_cast<uint16_t>(kDefaultPort + i % 256)};
+            random = random && parseInvite(joinCodeText(a, c), back) && back.at[0] == a && back.code == c;
+        }
+        check(random, "2000 addresses, ports and codes come back");
+        check(!parseInvite("our responsibilities", back) && !parseInvite("join with this code", back) && !parseInvite("ABCD-2345-EFGH", back) && !parseInvite("K7M2-PQRS", back) &&
+                  !parseInvite("AAAA-AAAA-K7M2-PQRS", back), "words, a shorter code and an impossible address are none");
+        check(secretOf(sixteen) == "K7M2PQRS" && secretOf("k7m2-pqrs") == "K7M2PQRS" && secretOf("").empty(), "typed as the code of a game in the list: its secret counts");
     }
     constexpr int64_t now = 1800000000, minute = 60;
     check(codeSecondsLeft(now - 18 * minute, now) == 42 * minute && codeSecondsLeft(now - 59 * minute, now) == minute && !codeSecondsLeft(now - 60 * minute, now), "a code for the internet is good for an hour");

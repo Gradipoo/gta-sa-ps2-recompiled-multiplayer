@@ -219,18 +219,18 @@ namespace gtasa::net
         sa_net::Address g_publicAt;
         std::string g_routerNote;
         unsigned g_mapGen = 0;
-        bool g_mapped = false;
+        bool g_mapped = false, g_routerAsked = false; // asked: its answer is still to come
         // [sa fork] asks the router for the port in the background (a few seconds at most); g_mutex held. SA_NET_NO_PORTMAP=1: tests on one computer
         void openRouterPort(uint16_t port)
         {
             const unsigned gen = ++g_mapGen;
-            g_publicAt = {}, g_routerNote.clear();
+            g_publicAt = {}, g_routerNote.clear(), g_routerAsked = false;
             if (sa_env::is1("SA_NET_NO_PORTMAP"))
             {
                 g_routerNote = "The router was not asked (SA_NET_NO_PORTMAP=1).";
                 return;
             }
-            g_mapped = true;
+            g_mapped = g_routerAsked = true;
             g_routerNote = "Asking your router to open the port...";
             std::thread([port, gen] {
                 gtasa::portmap::Mapping m;
@@ -241,6 +241,7 @@ namespace gtasa::net
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (gen != g_mapGen)
                     return;
+                g_routerAsked = false;
                 if (parsed)
                     g_publicAt = pub, g_routerNote = std::string("Your router opened the port (") + m.method + "): friends in other homes can join with your join code.";
                 else
@@ -252,7 +253,7 @@ namespace gtasa::net
         void closeRouterPort()
         {
             ++g_mapGen;
-            g_publicAt = {}, g_routerNote.clear();
+            g_publicAt = {}, g_routerNote.clear(), g_routerAsked = false;
             if (g_mapped)
                 std::thread([] { // the router's answer can take a moment
                     std::fprintf(stderr, "[sa-net] router: closing the port\n");
@@ -2602,7 +2603,7 @@ namespace gtasa::net
             const bool meet = !host && where == "meet";
             if (host ? !sa_net::parseAddress(where, true, at) : !meet && !sa_net::parseInvite(where, in))
                 return "That is no address. It looks like 192.168.1.20";
-            const std::string &code = typedCode.empty() || in.fromJoinCode ? in.code : typedCode; // [sa fork] a join code brings its own
+            const std::string code = host ? typedCode : typedCode.empty() || in.fromJoinCode ? in.code : sa_net::secretOf(typedCode); // [sa fork] a join code brings its own
             if (!trainer::guestAvailable())
                 return "Multiplayer needs the trainer hook (SA_TRAINER=0 switches it off).";
             if (trainer::playerReady() && sa_guest::onMission() && !g_missionLock)
@@ -3089,13 +3090,16 @@ namespace gtasa::net
             ownAddresses(s);
             // [sa fork] the router's address: last of the home ones (a friend at home finds the game by itself), and our join code
             s.routerNote = g_routerNote;
+            const std::string nearest = !s.vpnAddresses.empty() ? s.vpnAddresses[0] : !s.addresses.empty() ? s.addresses[0] : std::string();
             if (g_publicAt.ip)
             {
                 if (s.addresses.size() >= 4)
                     s.addresses.pop_back();
                 s.addresses.push_back(sa_net::addressText(g_publicAt));
-                s.joinCode = sa_net::joinCodeText(g_publicAt, g_code);
+                s.joinCode = sa_net::joinCodeText(g_publicAt, g_code), s.codeForInternet = true;
             }
+            else if (sa_net::Address a; !g_routerAsked && sa_net::parseAddress(nearest, false, a)) // a friend in the VPN or at home can still use it
+                s.joinCode = sa_net::joinCodeText(a, g_code);
             static double next = 0;
             static bool refused = false;
             static sa_net::Online online = sa_net::Online::Yes;

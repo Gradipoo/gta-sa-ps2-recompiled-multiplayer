@@ -806,7 +806,10 @@ orders for that one start, and the game does the rest ([MULTIPLAYER.md](MULTIPLA
 
 - Play never carries any of it. A launcher that the game brought back has the game's environment, so `netplay::dropInherited()` removes these
   variables first thing.
-- The invite is the game's own text (`src/net/invite.h`): version, this computer's addresses (home network first, VPN last), the code. Code, number of
+- [sa fork] Without a meeting point (this fork) the host's page shows and copies our join code of 16 letters and digits (`joinCodeText`): the router's internet address, which
+  `netplay::hostAddress()` asks for while the page is open (UPnP, NAT-PMP; no port is opened), else this computer's in a VPN or at home, and `net.code`. *Share...* sends the same.
+  `SA_LAUNCHER_TEST_ROUTER=IP:PORT` or `asking` stands in for the router in a check.
+- With one, the invite is the game's own text (`src/net/invite.h`): version, this computer's addresses (home network first, VPN last), the code. Code, number of
   players and the last address are the game's settings in `sa.ini` (`net.code`, `net.players`, `net.address`, `net.joincode`), so the launcher and F2 >
   Multiplayer show the same. They are not written while the game runs. A code for the internet is renewed after an hour (`net.codetime`; `codeSecondsLeft()` in
   `src/net/invite.h`), also on a page that stays open: what it shows is what the game gets.

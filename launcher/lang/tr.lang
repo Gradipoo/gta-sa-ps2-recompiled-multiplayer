@@ -2280,3 +2280,9 @@ Keep only one speed on at a time.	Aynı anda yalnızca bir hızı açık tut.
 The radar's map is drawn mirrored on the left of the screen.	Radarın haritası ekranın solunda aynalanmış olarak çizilir.
 The clock stands still in the opening; the slower clock has not been seen yet.	Açılışta saat durur; yavaşlayan saat henüz görülmedi.
 Only the start has been tried: a whole round of the game was not played.	Yalnızca başlangıç denendi: oyunun tam bir turu oynanmadı.
+They press Multiplayer, then Join a game, and paste the code. It works while your game is running.	Çok oyunculu'ya, sonra Oyuna katıl'a basıp kodu yapıştırırlar. Oyunun açık olduğu sürece çalışır.
+Friends in other homes can use it when your router lets the game open its port. The game says so if it does not.	Yönlendiricin oyunun portunu açmasına izin verirse başka evlerdeki arkadaşların da kullanabilir. Vermezse oyun bunu söyler.
+Your router gave no internet address, so this code works in your home network or VPN. The game asks the router again when you host.	Yönlendiricin internet adresi vermedi, bu yüzden bu kod ev ağında veya VPN'inde çalışır. Oyun kurduğunda oyun yönlendiriciye yeniden sorar.
+Not complete yet. The code has 16 letters and digits, such as ABCD-EFGH-K7M2-PQRS.	Henüz tamam değil. Kodda 16 harf ve rakam var, örneğin ABCD-EFGH-K7M2-PQRS.
+Paste the code your friend sent you, or type it. A whole invite, or an address with the code after it, works too.	Arkadaşının gönderdiği kodu yapıştır ya da yaz. Davetin tamamı ya da ardından kod gelen bir adres de olur.
+First choose a game, or paste the code.	Önce bir oyun seç ya da kodu yapıştır.

@@ -9,6 +9,7 @@
 // The words are the same in every language, or the other side could not read them.
 #pragma once
 
+#include "net/protocol.h"
 #include "net/seal.h"
 #include "net/udp.h"
 
@@ -32,62 +33,107 @@ namespace sa_net
         bool fromJoinCode = false; // [sa fork] read from one of our join codes (joinCodeText): its code is the one to use
     };
 
-    // [sa fork] Our join code: the host's internet address (what the router opened, game/sa_portmap.h) as 10 letters, then the host's
-    // secret code, so a friend in another home types one thing and nothing is looked up anywhere (this fork has no meeting point):
+    // [sa fork] Our join code: 16 letters and digits that hold where the host is and the host's secret code, so a friend types or pastes one
+    // thing and nothing is looked up anywhere (this fork has no meeting point):
+    //   ABCD-EFGH-K7M2-PQRS    8 letters: the address and its port (7777 and the 255 above it); then the secret code, as it is
+    // What does not fit is written longer, as it was up to 0.5.2 (still read): 10 letters for any port, then the code
     //   ABCDE-FGH23            an open game
-    //   ABCDE-FGH23-K7M2-PQRS  a game with a code
-    // The address part is 48 bits in an alphabet without 0 O 1 I (typed 0 / O and 1 / I are read as Q and L).
+    //   ABCDE-FGH23-K7M2-PQRS  another port, or a secret of another length
+    // The address part is in an alphabet without 0 O 1 I (typed 0 / O and 1 / I are read as Q and L).
     inline constexpr char kAddressLetters[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    inline std::string addressCode(const Address &a)
+    inline constexpr size_t kJoinCodeLetters = 16;
+    inline std::string addressLetters(uint64_t v, size_t letters)
     {
-        uint64_t v = (static_cast<uint64_t>(a.ip) << 16) | a.port;
-        std::string out(10, 'A');
-        for (int i = 9; i >= 0; --i)
-            out[static_cast<size_t>(i)] = kAddressLetters[v & 31u], v >>= 5;
-        return out.substr(0, 5) + "-" + out.substr(5);
+        std::string out(letters, 'A');
+        for (size_t i = letters; i-- > 0; v >>= 5)
+            out[i] = kAddressLetters[v & 31u];
+        return out;
     }
-    inline std::string joinCodeText(const Address &publicAt, const std::string &code)
+    inline bool readAddressLetters(const std::string &letters, uint64_t &v)
     {
-        const std::string c = cleanCode(code);
-        std::string t = addressCode(publicAt);
-        if (!c.empty())
-            for (size_t k = 0; k < c.size(); k += 4)
-                t += "-" + c.substr(k, 4);
-        return t;
-    }
-    // False: not one of our join codes. Wants the dash after the first five letters ("ABCDE-..."), so a word of a message is not
-    // taken for one.
-    inline bool parseJoinCode(const std::string &word, Address &at, std::string &code)
-    {
-        if (word.size() < 11 || word[5] != '-')
-            return false;
-        std::string clean;
-        for (char c : word)
+        v = 0;
+        for (char c : letters)
         {
-            if (c == '-' || c == ' ')
-                continue;
-            if (c >= 'a' && c <= 'z')
-                c = static_cast<char>(c - 'a' + 'A');
-            clean += c;
-        }
-        if (clean.size() != 10 && clean.size() != 18 && clean.size() != 22)
-            return false;
-        uint64_t v = 0;
-        for (size_t k = 0; k < 10; ++k)
-        {
-            char c = clean[k];
             if (c == '0' || c == 'O')
                 c = 'Q';
             if (c == '1' || c == 'I')
                 c = 'L';
-            const char *p = std::strchr(kAddressLetters, c);
-            if (!p || !c)
+            const char *p = c ? std::strchr(kAddressLetters, c) : nullptr;
+            if (!p)
                 return false;
             v = (v << 5) | static_cast<uint64_t>(p - kAddressLetters);
         }
-        at = {static_cast<uint32_t>(v >> 16), static_cast<uint16_t>(v & 0xFFFFu)};
-        code = cleanCode(clean.substr(10));
-        return at.ip != 0 && at.port != 0;
+        return true;
+    }
+    inline std::string joinCodeText(const Address &hostAt, const std::string &code)
+    {
+        const std::string c = cleanCode(code);
+        std::string t;
+        if (c.size() == 8 && hostAt.port >= kDefaultPort && hostAt.port - kDefaultPort <= 255)
+        {
+            t = addressLetters(static_cast<uint64_t>(hostAt.ip) << 8 | static_cast<uint64_t>(hostAt.port - kDefaultPort), 8);
+            t.insert(4, "-");
+        }
+        else
+        {
+            t = addressLetters(static_cast<uint64_t>(hostAt.ip) << 16 | hostAt.port, 10);
+            t.insert(5, "-");
+        }
+        for (size_t k = 0; k < c.size(); k += 4)
+            t += "-" + c.substr(k, 4);
+        return t;
+    }
+    // False: not one of our join codes. The long form wants the dash after the first five letters ("ABCDE-..."). The one of 16 may come
+    // with its dashes, with spaces for them or in one piece; the last two only with a digit or in capitals, so that "responsibilities" in a
+    // message is not taken for one.
+    inline bool parseJoinCode(const std::string &word, Address &at, std::string &code)
+    {
+        std::string clean, groups;
+        bool digit = false, small = false;
+        for (char c : word)
+        {
+            if (c == '-' || c == ' ')
+            {
+                groups += c;
+                continue;
+            }
+            if (!std::isalnum(static_cast<unsigned char>(c)))
+                return false;
+            digit |= c >= '0' && c <= '9', small |= c >= 'a' && c <= 'z';
+            clean += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            groups += 'x';
+        }
+        uint64_t v = 0;
+        Address read;
+        size_t letters = 0;
+        if (clean.size() == kJoinCodeLetters)
+        {
+            const bool dashes = groups == "xxxx-xxxx-xxxx-xxxx";
+            if (!dashes && !((groups == "xxxx xxxx xxxx xxxx" || groups == std::string(kJoinCodeLetters, 'x')) && (digit || !small)))
+                return false;
+            if (letters = 8; !readAddressLetters(clean.substr(0, letters), v))
+                return false;
+            read = {static_cast<uint32_t>(v >> 8), static_cast<uint16_t>(kDefaultPort + (v & 0xFFu))};
+        }
+        else
+        {
+            if (word.size() < 11 || word[5] != '-' || (clean.size() != 10 && clean.size() != 18 && clean.size() != 22))
+                return false;
+            if (letters = 10; !readAddressLetters(clean.substr(0, letters), v))
+                return false;
+            read = {static_cast<uint32_t>(v >> 16), static_cast<uint16_t>(v & 0xFFFFu)};
+        }
+        if (read.port == 0 || (read.ip >> 24) == 0 || (read.ip >> 24) >= 224) // no computer has such an address
+            return false;
+        at = read, code = cleanCode(clean.substr(letters));
+        return true;
+    }
+    // What a guest typed as the code of a game whose address is known already: the secret alone, or our whole join code
+    inline std::string secretOf(const std::string &typed)
+    {
+        Address at;
+        std::string secret;
+        return parseJoinCode(typed, at, secret) ? secret : cleanCode(typed);
     }
 
     inline std::string inviteText(const Invite &i)
@@ -134,6 +180,12 @@ namespace sa_net
     inline bool parseInvite(const std::string &text, Invite &out)
     {
         out = {};
+        if (const size_t from = text.find_first_not_of(" \t\r\n"); from != std::string::npos) // [sa fork] our join code and nothing else, also with spaces in it
+            if (Address at; parseJoinCode(text.substr(from, text.find_last_not_of(" \t\r\n") + 1 - from), at, out.code))
+            {
+                out.at.push_back(at), out.fromJoinCode = true;
+                return true;
+            }
         std::vector<std::string> words(1);
         for (char c : text.substr(0, 2000))
         {
