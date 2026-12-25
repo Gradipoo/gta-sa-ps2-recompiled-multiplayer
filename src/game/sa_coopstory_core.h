@@ -11,6 +11,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gtasa::coopstory
@@ -58,7 +59,7 @@ namespace gtasa::coopstory
         uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
         uint8_t wantedSeq;    // [sa fork] +1 for each time the mission sets or clears the wanted level
         uint8_t wanted;       // what the last one made of it: 0 to 6, | kAtLeast: only when it is less
-        uint8_t reserved2;
+        uint8_t riots;        // [sa fork] 1: the host's streets riot (06C8), in a mission or not
         int32_t textNumber;   // [sa fork] the newest text's number
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
         // [sa fork] the police limits the mission has set (01F0 SET_MAX_WANTED_LEVEL, 03C7 SET_WANTED_MULTIPLIER): see limitsOf
@@ -132,6 +133,24 @@ namespace gtasa::coopstory
             l.crime = s.crime;
         return l;
     }
+
+    // [sa fork] Whether the streets riot: the host's word counts in a joiner's game while it follows the host's story, and its own comes back after it.
+    // Its own scripts may change theirs meanwhile: what is found there and was not put there is this player's own.
+    struct Riots
+    {
+        int own = -1; // -1: nothing is put there
+        uint8_t put = 0;
+        uint8_t next(bool follow, bool hosts, uint8_t is) // what goes there now
+        {
+            if (own >= 0 && is != put)
+                own = is;
+            if (!follow)
+                return own < 0 ? is : static_cast<uint8_t>(std::exchange(own, -1));
+            if (own < 0)
+                own = is;
+            return put = hosts ? 1 : 0;
+        }
+    };
 
     // [sa fork] The entrances the mission has open: the latest word on each name counts; of more than kMostDoors the oldest goes.
     inline bool doorName(const std::string &name)

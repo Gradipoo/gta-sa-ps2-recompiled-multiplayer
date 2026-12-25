@@ -2893,7 +2893,7 @@ namespace gtasa::net
         wholemap::install(runtime);
         shots::install(runtime), harm::install(runtime);
         boom::install(runtime);
-        wheels::install(runtime);
+        wheels::install(runtime), moves::install(runtime);
         radio::install(runtime);
         legs::install(runtime);
         core::hook::replace(runtime, n::kFnMarkTarget, &markTargetHook, g_markTarget, "net");

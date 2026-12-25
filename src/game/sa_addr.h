@@ -393,6 +393,9 @@ namespace gtasa::addr
     constexpr uint32_t kMiRefs = 0x8u, kMiVehClump = 0x1Cu, kStreamInfoStride = 12u, kStreamInfoState = 6u;
     // CGame::currArea: the interior id (0 = outside). guestfn.py: named kCurrArea = CGame::currArea in 5 files (no research row).
     constexpr uint32_t kCurrArea = 0x0066B868u;
+    // [sa fork] Whether the streets riot, a byte: written by the command 06C8 (0x0049EAC8), read at 0x001C4590 and 0x002A3568, cleared at 0x00242DBC
+    // (disassembly 2026-12-25).
+    constexpr uint32_t kRiots = 0x0066B88Cu;
     // CTimeCycle's extra colour set (the scripts switch it on inside many interiors: a second colour set blended over the weather's).
     // kExtraColourOn ($gp+0x904, word, 1 = on) and kExtraColourInter ($gp+0x908, float 0..1, the blend); 0x27AD90 (stop, a0 = 0: both
     // cleared at once) and 0x27AD30 (start) are the two functions that write them. Read in CTimeCycle::Update (0x2781E0) at 0x279F2C;
@@ -1266,6 +1269,9 @@ namespace gtasa::addr::net
     constexpr uint32_t kClumpAnimsOfs = 0xC8u; // $gp + this: where a clump keeps its list of animations (disassembly 0x1024D0)
     // CWeapon::DoBulletImpact (its four calls in FireInstantHit 0x1346E0): a0 weapon, a1 shooter, a2 victim or 0, a3 start, t0 end, t1 point of the hit
     constexpr uint32_t kFnBulletImpact = 0x00136AF0u;
+    // The water of a fire engine and a SWAT tank (disassembly 2026-12-25): a0 the vehicle, a1 where it starts, a2 which way and how fast (the vehicle's
+    // own speed is in it). Finds the vehicle's entry in the table at 0x0081B320 (0x3DC bytes each) or takes a free one; once a frame while it flows, from 0x303E88.
+    constexpr uint32_t kFnWaterCannon = 0x00303160u;
     // CWeapon::GenerateDamageEvent (disassembly 2026-12-22; its callers are the bullet 0x137174, the fists 0x4010BC, the blast 0x282D6C, a car's
     // bodywork 0x1A7FDC and the script's 0x0851): a0 the person, a1 who did it, a2 weapon, a3 how much (whole), t0 which part, t1 from which side.
     // The health is less when it returns (0x3E1990 works it out).

@@ -158,6 +158,16 @@ int main()
     std::memcpy(wire, &full, sizeof full);
     check(readState(wire, sizeof wire, in) && in.wantedSeq == 7 && in.wanted == (2 | kAtLeast) && readState(wire, kStateSizeV1, in) && in.wantedSeq == 0,
           "the wanted level's word travels, an older host has none");
+    full.riots = 1;
+    std::memcpy(wire, &full, sizeof full);
+    check(readState(wire, sizeof wire, in) && in.riots == 1 && readState(wire, kStateSizeV1, in) && in.riots == 0, "the host's riots travel, an older host has none");
+    {
+        Riots q;
+        check(q.next(false, true, 1) == 1 && q.own == -1, "riots: nobody to follow, nothing is touched");
+        check(q.next(true, true, 0) == 1 && q.next(true, true, 1) == 1 && q.next(true, false, 1) == 0 && q.next(false, false, 0) == 0 && q.own == -1, "riots as the host has them, then this player's own (none)");
+        check(q.next(true, false, 1) == 0 && q.next(true, false, 0) == 0 && q.next(false, false, 0) == 1 && q.next(false, false, 1) == 1, "this player's own riots come back");
+        check(q.next(true, true, 0) == 1 && q.next(true, true, 0) == 1 && q.next(true, false, 1) == 0 && q.next(true, false, 1) == 0 && q.next(false, false, 0) == 1, "what this player's own scripts say meanwhile is kept for later");
+    }
     full.limits = kLimitMax | kLimitCrime, full.maxWanted = 3, full.crime = 0.5f;
     std::memcpy(wire, &full, sizeof full);
     check(readState(wire, sizeof wire, in) && limitsOf(in).max == 3 && limitsOf(in).crime == 0.5f, "the mission's police limits travel");

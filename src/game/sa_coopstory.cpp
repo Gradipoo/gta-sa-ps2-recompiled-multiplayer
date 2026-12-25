@@ -300,6 +300,17 @@ namespace gtasa::coopstory
                 again = now + std::chrono::seconds(5);
         }
 
+        // [sa fork] A joiner: riots as in the host's game, between missions as well. One byte of the game; no save code reads it (its readers: kRiots).
+        Riots g_riots;
+        void riotsLocked(bool follow)
+        {
+            if (!span(addr::kRiots, 1) || !trainer::playerReady())
+                return;
+            const uint8_t was = ram()[addr::kRiots], now = g_riots.next(follow, H.riots == 1, was);
+            if (now != was)
+                sa_guest::wr8(addr::kRiots, now), std::fprintf(stderr, "[coopstory] riots: %s (own: %d)\n", now ? "on" : "off", g_riots.own < 0 ? now : g_riots.own);
+        }
+
         // [sa fork] A joiner: the entrances the host's mission has open are opened here too, once each. They are never shut again: no command tells whether an
         // entrance is open, so shutting one could lock a door this player's own story has opened. What is open stays so until this
         // game loads a save, and may go into the ones it writes until then (coop/card-guest, or the player's own after the session). A door the mission shuts is not shut here for the same reason.
@@ -634,8 +645,9 @@ namespace gtasa::coopstory
             std::lock_guard<std::mutex> lock(g_mu);
             holdBrought(); // [sa fork]
             restLocked();
-            const bool follows = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs) && (H.flags & kOnMission) && L.mission < 0;
-            limitsLocked(follows), doorsLocked(follows);
+            const bool hears = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            const bool follows = hears && (H.flags & kOnMission) && L.mission < 0;
+            limitsLocked(follows), doorsLocked(follows), riotsLocked(hears);
             build::frame(follows); // [sa fork]
             if (!g_online || g_host)
                 hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area);
@@ -929,6 +941,7 @@ namespace gtasa::coopstory
                           g_votesIn);
             std::string more(160, '\0'); // [sa fork]
             more.resize((size_t)std::snprintf(more.data(), more.size(), " maxWanted=%d crime=%.2f maxHere=%d,%d crimeHere=%.2f,%.2f", L.limits.max, L.limits.crime, g_limits.max, g_ownMax.load(), g_limits.crime, g_ownCrime));
+            more += " riots=" + std::to_string(span(addr::kRiots, 1) ? ram()[addr::kRiots] : 0) + "," + std::to_string(g_riots.own);
             more += " doors=" + std::to_string(L.doors.open.size()) + " doorsHere=" + std::to_string(g_doorsHere.size());
             return b + more + hud::report() + props::report() + marks::report() + scene::report() + build::report();
         }
@@ -1289,6 +1302,7 @@ namespace gtasa::coopstory
             s.limits = (uint8_t)((L.limits.max >= 0 ? kLimitMax : 0) | (L.limits.crime >= 0 ? kLimitCrime : 0)); // [sa fork]
             s.maxWanted = (uint8_t)std::max(0, L.limits.max), s.crime = std::max(0.0f, L.limits.crime);
             L.doors.tell(s);
+            s.riots = span(addr::kRiots, 1) && ram()[addr::kRiots] ? 1 : 0;
             s.passSeq = L.passSeq, s.passNumber = L.passNumber, s.passTime = L.passTime, s.passStyle = L.passStyle;
             s.passHasNumber = L.passHasNumber ? 1 : 0;
             std::memcpy(s.passLabel, L.passLabel, 8);
