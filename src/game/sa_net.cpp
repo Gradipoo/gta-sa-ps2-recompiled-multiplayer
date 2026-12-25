@@ -1364,7 +1364,7 @@ namespace gtasa::net
             letOut(g, *s);
             if (std::hypot(s->vel[0], s->vel[1]) > 0.5f)
                 g.facing = s->heading;
-            else if ((std::fabs(sa_net::Interpolator::wrapAngle(s->heading - g.facing)) > 0.03f || (acts::g_heard[p].is.is >= sa_net::acts::kFirstRide && now >= g.turnAgain + 100.0)) && now >= g.turnAgain) // again and again at a car's door: turned wrong they get in beside it
+            else if ((std::fabs(sa_net::Interpolator::wrapAngle(s->heading - g.facing)) > 0.03f || (sa_net::acts::rides(acts::g_heard[p].is.is) && now >= g.turnAgain + 100.0)) && now >= g.turnAgain) // again and again at a car's door: turned wrong they get in beside it
             {
                 g.facing = s->heading, g.turnAgain = now + 80.0;
                 run(kSetHeading, {i(g.ped), f(s->heading * 180.0f / sa_net::kPi)});
