@@ -358,13 +358,17 @@ def cinema(t):
 
     def same(seconds, metres, share):
         """share of the looks at which both passengers have the driver's picture; around a cut one is a moment behind"""
-        good = all_ = 0
-        end = time.time() + seconds
-        while time.time() < end:
-            all_ += 1
-            good += all(off < metres and turn > 0.9 for off, turn in apart())
+        good, looks, start = 0, 0, time.time()
+        # on a slow computer one look takes seconds: it goes on until there are enough to judge by
+        while time.time() < start + seconds or (looks < 6 and time.time() < start + 60):
+            looks += 1
+            now = apart()
+            if all(off < metres and turn > 0.9 for off, turn in now):
+                good += 1
+            else:
+                print("     look %d, %.1f s: %s" % (looks, time.time() - start, ", ".join("%.2f m apart, way %.3f" % one for one in now)))
             time.sleep(0.15)
-        return check(all_ > 5 and good >= share * all_, "cinema: both see the driver's picture in %d of %d looks" % (good, all_))
+        return check(looks > 5 and good >= share * looks, "cinema: both see the driver's picture in %d of %d looks" % (good, looks))
 
     zoom(driver, 2)
     t.drive(driver, SULTAN)
