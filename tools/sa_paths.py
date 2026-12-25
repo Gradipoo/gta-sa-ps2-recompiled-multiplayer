@@ -489,10 +489,27 @@ def sync_source(src, dest=None, log=print):
         os.makedirs(os.path.join(dest, rel), exist_ok=True)
         for n in names:
             shutil.copy2(os.path.join(d, n), os.path.join(dest, rel, n))
+    _set_aside_dropped(src, dest, log)
     with open(os.path.join(dest, ".sa-source-stamp"), "w", encoding="utf-8") as f:
         f.write(stamp_src)
     log("[home] source copied to %s" % dest)
     return dest
+
+
+def _set_aside_dropped(src, dest, log):
+    """[sa fork] Files a build reads that an older version left in `dest` and this one no longer has go to `dest`-dropped, next to
+    it: CMake compiles every src/*.cpp it finds, so 0.4's sa_mod_install.cpp stopped 0.5.0's build. Moved, not deleted: a file may be
+    one the player put there. One that cannot be moved stops the sync before the stamp is written, so the next start tries again."""
+    import source_times
+    have = {os.path.normcase(rel) for rel in source_times.build_files(src)}
+    dropped = [rel for rel in source_times.build_files(dest) if os.path.normcase(rel) not in have
+               and not rel.startswith("third_party/parallel-gs/")]  # a player's own copy, as src/util/update_apply.cpp keeps it
+    for rel in dropped:
+        aside = os.path.join(dest + "-dropped", *rel.split("/"))
+        os.makedirs(os.path.dirname(aside), exist_ok=True)
+        os.replace(os.path.join(dest, *rel.split("/")), aside)
+    if dropped:
+        log("[home] %d file(s) of an older version moved to %s-dropped" % (len(dropped), dest))
 
 
 def _same_file(a, b):

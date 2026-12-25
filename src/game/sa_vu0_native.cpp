@@ -549,6 +549,7 @@ namespace gtasa::vu0native
     void touchFour(const float sphere[4], const int16_t (*const corners[3])[4], const int16_t (*planes)[4], uint32_t n, uint8_t *kind, float (*squares)[4])
     {
         using V = __m128;
+        const auto splat = [](float value) { return _mm_set1_ps(value); }; // [sa fork] vu1v::splat gives a struct in the build without AVX (PS2X_CPU SSE4)
         const V c[3] = {splat(sphere[0]), splat(sphere[1]), splat(sphere[2])}, radius = splat(sphere[3]);
         const V signBit = _mm_set1_ps(-0.0f), zero = _mm_setzero_ps();
         V unsure = zero;
