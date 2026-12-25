@@ -271,7 +271,7 @@ With a pistol, a Micro
 SMG or another small gun in your hand, the fire button or the look left / right buttons lean you out of the window; aim with the camera.
 
 **The radio.** Everybody in a car hears the driver's station. The driver changes it or switches it off, the passengers' radio buttons do nothing
-meanwhile. Only the station is the same, not the song or its second: every game plays its own copy of the station. When you are out of the car, your own radio is as before.
+meanwhile. The song is the same too, at most about half a second apart. After a change of station it can take five seconds until it is, with one short gap; in the last seconds of the driver's song a passenger waits for the next one. When you are out of the car, your own radio is as before.
 
 **How far apart?** As far as you like: the whole map. Beyond 200 m you do not see each other in the world any more, only on the map. Open it in the pause menu and zoom in: everybody has a dot in their colour with the name beside it. The colour goes with the player number and is the same in every game.
 
@@ -533,7 +533,9 @@ in which the game's own people sit. When more say they sit there than the car ha
 after 0.4 s. The game's own way to a door of another player's car is called off whenever it begins: it would pull the driver's picture out.
 
 **The radio** (`sa_net_radio.cpp`). The driver's `State` has the station, in the game's own numbers: 1 to 11, 12 off, 0 nothing to share (a police car, a bicycle). A
-passenger's game tunes its radio with the game's own command when it plays another one, and never otherwise, so a song does not start over.
+passenger's game tunes its radio with the game's own command when it plays another one. The song follows by message 32: the driver tells the queue, the
+song and its millisecond while it runs, the passenger starts the same one there. The game begins a song only every 4.779 s of it and rounds down, so a start waits for
+the moment the driver's song passes such a mark; one start is enough then. Closer than 0.48 s is left alone, because every start is a gap in the music.
 
 **The whole map.** The game counts which parts are open in stat 181. `sa_net_map.cpp` never changes it: it skips the function that sends the police to a
 closed part, and removes the two groups of roadblocks with the script's own command. Each player's own game decides when they come back, and
