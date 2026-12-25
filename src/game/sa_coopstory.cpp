@@ -142,6 +142,7 @@ namespace gtasa::coopstory
             bool passHasNumber = false;
             uint8_t wantedSeq = 0, wanted = 0; // [sa fork]
             Clock::time_point wantedAt{};
+            bool starsGiven = false, starsSeen = false; // the mission gave the players stars; and the host has had them
             Limits limits; // [sa fork] what its mission has set
             Doors doors;   // [sa fork] and opened
             float at[3] = {};     // where its CJ was at the last tick (netTick), and in which interior
@@ -341,6 +342,13 @@ namespace gtasa::coopstory
         void control(bool on)
         {
             script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
+        }
+        // [sa fork] this player's wanted stars; -1: nobody to ask about
+        int myStars()
+        {
+            namespace pop = ::gtasa::addr::worldrender::population;
+            const uint32_t cj = r32(addr::kPlayersPed), data = cj && span(cj + pop::kPedPlayerData, 4) ? r32(cj + pop::kPedPlayerData) : 0u, wanted = data && span(data, 4) ? r32(data) : 0u;
+            return wanted && span(wanted + pop::kWantedStars, 4) ? (int)r32(wanted + pop::kWantedStars) : -1;
         }
         uint8_t myArea() { return (uint8_t)(r32(addr::kCurrArea) & 0xFFu); }
         // [sa fork] The host stands somewhere another player can be put: on foot, with ground under them. A jump or a step off a kerb is nothing.
@@ -1228,6 +1236,8 @@ namespace gtasa::coopstory
             L.wanted = soon ? wantedBoth(was, word) : word;
             ++L.wantedSeq, g_dirty = g_dirty || !soon || L.wanted != was; // one that says the same every frame goes along with the next state
             L.wantedAt = now;
+            if (!soon || wantedLevel(L.wanted) != wantedLevel(was))
+                L.starsGiven = wantedLevel(L.wanted) > 0, L.starsSeen = L.starsSeen && L.starsGiven;
             break;
         }
         case kOpMaxWanted: // [sa fork]
@@ -1407,6 +1417,20 @@ namespace gtasa::coopstory
             if (L.cutLoads && !L.cutHeld && (r16(addr::kPad0DisableControls) || (span(addr::kFadeValue, 1) && ram()[addr::kFadeValue])))
                 L.cutHeld = true, g_dirty = true;
             scene::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, L.inCut, L.area, out);
+            // [sa fork] The stars the mission gave everybody are the group's: the host is rid of them (a spray shop), so are the friends. The mission's
+            // own people can fill every seat of its car, so nobody else could have gone into the shop with it
+            if (L.mission < 0 || !L.shared)
+                L.starsGiven = L.starsSeen = false;
+            else if (L.starsGiven)
+            {
+                if (const int stars = myStars(); stars > 0)
+                    L.starsSeen = true;
+                else if (!stars && L.starsSeen)
+                {
+                    L.starsGiven = L.starsSeen = false, L.wanted = wantedWord(0, false), ++L.wantedSeq, L.wantedAt = now, g_dirty = true;
+                    std::fprintf(stderr, "[coopstory] the host has lost the mission's stars: the friends as well\n");
+                }
+            }
             if (!due && !g_dirty)
                 return;
             StateMsg s{};
