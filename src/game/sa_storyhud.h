@@ -29,6 +29,8 @@ namespace gtasa::coopstory::hud
         float pos[3];
         uint8_t size, sprite, flags, show; // as in the game's table: +0x1C, +0x24, +0x25, +0x26 (its type left out)
         uint32_t on; // the car or person it goes with, by the name the streets have for it (crowd::sharedName): an arrow over it; kNobody: a place
+        int16_t door[2]; // the entrance it is tied to (08DC), in quarters of a metre: from outside the arrow points there, not into the room
+        uint8_t doorWithin; // and how near to that the entrance is, m; 0: none
     };
     struct Head
     {
@@ -36,10 +38,10 @@ namespace gtasa::coopstory::hud
         Shown clock, counter[kMostCounters];
     };
 #pragma pack(pop)
-    static_assert(sizeof(Shown) == 16 && sizeof(Blip) == 28 && sizeof(Head) == 84, "wire sizes");
+    static_assert(sizeof(Shown) == 16 && sizeof(Blip) == 33 && sizeof(Head) == 84, "wire sizes");
 
     // the host: a script command is about to run; `mission`: it is the shared mission's own script
-    void observe(uint32_t ip, uint16_t op, bool mission);
+    void observe(uint32_t script, uint32_t ip, uint16_t op, bool mission);
     bool watches(uint16_t op);
     void forgetMine();
     void tell(double now, bool on, std::vector<std::vector<uint8_t>> &out);
