@@ -139,6 +139,7 @@ namespace gtasa::net
             double turnAgain = 0;
             bool inAir = false, dead = false, crouched = false;
             bool lies = false, burns = false; // [sa fork] PlayerState::How
+            double fellAt = 0; // [sa fork] calm::standUp
             int32_t flames = 0; // the effect, 0: none
             double burnAgain = 0, layAgain = 0;
             pose::Shown posed; // [sa fork]
@@ -982,7 +983,7 @@ namespace gtasa::net
                 return;
             g_hitBy = e.from, g_hitAt = now;
             if (body && !fights)
-                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(body)), i(1)}); // 1: the armour first
+                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(body)), i(1)}), flinch::feel(ped, me, from, now); // 1: the armour first
             const uint32_t car = metal ? vehicleOf(ped) : 0;
             if (!car || me.rides()) // a passenger's car is the driver's business
                 return;
@@ -999,7 +1000,7 @@ namespace gtasa::net
                 std::hypot(from.pos[0] - me.pos[0], from.pos[1] - me.pos[1], from.pos[2] - me.pos[2]) > 300.0f || (sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll)
                 return;
             if (e.value[0])
-                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}); // 1: the armour first
+                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}), flinch::feel(ped, me, from, now); // 1: the armour first
             const uint32_t car = e.count == 2 && e.value[1] && !me.rides() ? vehicleOf(ped) : 0; // a passenger's car is the driver's business
             if (const float had = car ? rdf(car + n::kVehHealth) : 0.0f; had > 0.0f && !(sa_guest::rd8(car + a::kPhysProofs) & 0x04)) // bulletproof
                 wrf(car + n::kVehHealth, std::fmax(1.0f, had - static_cast<float>(std::min(e.value[1], harm::kMostOfCar)))); // as in takeHit
@@ -1366,7 +1367,10 @@ namespace gtasa::net
                 upon::place(under, *s, to.pos, to.vel);
             else if (touch::guide(g.soft, ped, to, now, 0.0, true, push, told)) // run over here: the game's own fall first
                 return;
-            calm::free(g.ped, ped, g.lies || taskOf(ped, a::kFallAndGetUpVtbl), now);
+            const bool fell = !g.lies && taskOf(ped, a::kFallAndGetUpVtbl);
+            calm::free(g.ped, ped, g.lies || fell, now);
+            if (calm::standUp(g.ped, fell, g.fellAt, now))
+                g.gait.now = -1, g.gait.until = 0;
             turnPerson(ped, s->heading);
             placeEntity(ped, to.pos, to.vel), touch::wasPlaced(g.soft, ped);
             letOut(g, *s);

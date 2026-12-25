@@ -6,8 +6,10 @@
 #include "game/sa_net_swing.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -129,6 +131,29 @@ namespace gtasa::net::flinch
         world::run(part ? kPlaySecondary : world::kPlayAnim, {Arg::integer(ped), Arg::text(a.name), Arg::text(a.block), Arg::real(8.0f), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(-1)});
         return !part;
     }
+    // whether one of them runs on somebody already
+    inline bool flinches(uint32_t ped)
+    {
+        Watched none{};
+        return began(none, ped) >= 0;
+    }
+    // This player was hit in another player's game, whose damage comes as a number: nothing here would show it. From where the other one stands; the
+    // legs go on. tell() finds it running and says so to everybody
+    inline void feel(uint32_t ped, const sa_net::PlayerState &me, const sa_net::PlayerState &from, double now)
+    {
+        static double next = 0;
+        if (world::vehicleOf(ped) || (now < next && next - now < 1000.0) || !(world::rdf(ped + world::n::kPedHealth) > 0.0f) || flinches(ped))
+            return;
+        next = now + 350.0;
+        const float dx = from.pos[0] - me.pos[0], dy = from.pos[1] - me.pos[1];
+        const float side = sa_net::Interpolator::wrapAngle(std::atan2(-dx, dy) - me.heading); // 0: from ahead, above 0: from the left
+        const int q = std::fabs(side) < 0.785f ? 0 : std::fabs(side) > 2.356f ? 1 : side > 0 ? 2 : 3;
+        static constexpr const char *kNear[] = {"HIT_front", "HIT_back", "HIT_L", "HIT_R"}, *kFar[] = {"DAM_stomach_frmFT", "DAM_stomach_frmBK", "DAM_stomach_frmLT", "DAM_stomach_frmRT"};
+        const char *name = (std::hypot(dx, dy) < 3.0f ? kNear : kFar)[q];
+        for (int k = 0; k < kCount; ++k)
+            if (!std::strcmp(kHits[k].name, name))
+                play(k, world::scriptHandleOf(world::a::kPedPoolPtr, world::n::kPedPoolStride, ped), true);
+    }
     // on a copy on foot; true: it has begun one that takes the whole body. `busy`: it walks or aims, only the upper part flinches
     inline bool show(int player, int32_t ped, bool busy, double now)
     {
@@ -139,6 +164,8 @@ namespace gtasa::net::flinch
             return h.which = 0, false;
         if (!swing::ready(kHits[h.which - 1].block, now))
             return false;
+        if (flinches(world::pedOf(ped))) // this game has made it flinch: it was hit here
+            return h.which = 0, false;
         return play(std::exchange(h.which, uint8_t{0}) - 1, ped, busy);
     }
 

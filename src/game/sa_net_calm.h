@@ -78,6 +78,20 @@ namespace gtasa::net::calm
         });
     }
 
+    // A player's copy that this game has thrown over (an explosion) while its player stands: up again. `at`: since when, the caller's
+    inline bool standUp(int32_t handle, bool fell, double &at, double now)
+    {
+        constexpr uint16_t kClearNow = 0x0792;
+        constexpr double kNewsMs = 400.0; // so long the word that the player fell as well may take
+        if (!fell)
+            return at = 0, false;
+        if (!at)
+            at = now;
+        if (now - at < kNewsMs)
+            return false;
+        return at = now + 600.0, world::run(kClearNow, {world::Arg::integer(handle)}), true;
+    }
+
     // One that reacts already (it was made a moment before it was known here, or a co-op mod has let it go): all of it is taken from it, once
     inline void free(int32_t handle, uint32_t ped, bool falls, double now)
     {
