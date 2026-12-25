@@ -392,6 +392,8 @@ namespace gtasa::net
             }
             if (freeroam::noStory() && sa_guest::onMission()) // [sa fork]
                 s.how |= PlayerState::Job;
+            if (coopstory::inScene()) // [sa fork] a cutscene makes no traffic: the friends who walk around meanwhile have their own
+                s.flags |= PlayerState::NoStreets;
             s.heading = facingOf(ped);
             {
                 // where it points a weapon: the way the camera looks
@@ -769,7 +771,7 @@ namespace gtasa::net
             const float apart = std::fabs(s.pos[2] - at[2]) < 1.5f ? std::hypot(s.pos[0] - at[0], s.pos[1] - at[1]) : kBodiesApart;
             bool toCar, out; // [sa fork] on the way into a car: a friend who has just got out stands at that door, and nobody would come past
             acts::rideStep(me, toCar, out);
-            if (const bool thin = g.through || (toCar && !out) || coopstory::scene::arriving() || apart < (g.thin ? kBodiesApart : kBodiesMeet); thin != g.thin)
+            if (const bool thin = g.through || (toCar && !out) || coopstory::scene::arriving() || coopstory::inScene() || apart < (g.thin ? kBodiesApart : kBodiesMeet); thin != g.thin)
                 g.thin = thin, run(kCharCollision, {i(g.ped), i(!thin)});
             if (const uint32_t ped = g.thin ? pedOf(g.ped) : 0) // [sa fork] now: one frame inside each other throws somebody through a wall
                 sa_guest::wr8(ped + n::kEntFlags, static_cast<uint8_t>(sa_guest::rd8(ped + n::kEntFlags) & ~n::kEntCollides));
@@ -2230,7 +2232,9 @@ namespace gtasa::net
             {
                 touch::lookAtPlayer(now);
                 for (const sa_net::ModEvent &e : hits)
-                    if (e.id == crowd::kEventPush)
+                    if (coopstory::inScene()) // [sa fork] this CJ stands in a cutscene while the others walk around
+                        continue;
+                    else if (e.id == crowd::kEventPush)
                         takePush(e, me, now);
                     else if (sendable && seen[e.from])
                         e.id == crowd::kEventHarm ? takeHarm(e, me, others[e.from], now) : takeHit(e, me, others[e.from], now);

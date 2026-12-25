@@ -628,6 +628,10 @@ namespace gtasa::net::coop
                     "When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, "
                     "and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.",
                     0, "SA_NET_STORY", [](int v) { g_storyOn = v != 0; }); // applyAll() calls it with the saved value
+        rows.toggle("coop.watch_cutscenes", "Watch the host's cutscenes",
+                    "When you play a friend's story missions. On: you see the mission's cutscenes with them, and have a vote on skipping. Off: you walk around "
+                    "meanwhile, and are put beside them when it is over. Counts from the next cutscene.",
+                    0, "SA_COOP_WATCH", [](int v) { coopstory::setWatch(v != 0); });
         // the look picker: the starting look (proportions, hair, body) the others see on this game's CJ; clothes stay the game's own
         std::vector<settings::Choice> looks;
         for (size_t k = 0; k < puppet::characters().size(); ++k)
