@@ -23,6 +23,7 @@ import sa_disc  # noqa: E402
 import scm_convert as scm  # noqa: E402
 
 GOTO, IF_FALSE, GOSUB = 0x0002, 0x004D, 0x0050
+SCENES = {0x02E7: "START_CUTSCENE", 0x02E8: "GET_CUTSCENE_TIME", 0x02E9: "HAS_CUTSCENE_FINISHED"}  # not in the hand-written table
 STEP = re.compile(r"^(IS_|HAS_|LOCATE_|DOES_|WAIT$|PRINT|LOAD_CUTSCENE|START_CUTSCENE|CLEAR_CUTSCENE|ANDOR|RETURN|TERMINATE|ADD_BLIP|CREATE_|"
                   r"LOAD_MISSION_AUDIO|PLAY_MISSION_AUDIO|FAIL|.*MISSION_PASSED|.*COORDINATES)")
 
@@ -34,6 +35,10 @@ def values(d, p, count_end):
         t = d[p]
         if t == 0:
             break
+        if 0x20 <= t < 0x7F:  # a text of 8 letters without a type in front
+            out.append("'%s'" % d[p:p + 8].split(b"\0")[0].decode("latin1"))
+            p += 8
+            continue
         q = scm.operand(d, p)
         raw = d[p + 1:q]
         if t in (1, 4, 5):
@@ -54,7 +59,7 @@ def values(d, p, count_end):
     return out, whole
 
 
-def listing(d, number, ar, ops, conditions=()):
+def listing(d, number, ops, conditions=()):
     """[(offset, id, negated, name, operands, jump target or None, is a condition)] of a mission, and the offset where decoding stopped (or None)"""
     offs = scm.parse_header(d)["mission_offsets"]
     if not 0 <= number < len(offs):
@@ -63,13 +68,17 @@ def listing(d, number, ar, ops, conditions=()):
     end = min([o for o in offs if o > base] + [len(d)])
     p, rows = base, []
     while p < end:
-        r = scm.decode(d, p, ar)
-        if r is None:
+        op = struct.unpack_from("<H", d, p)[0] & 0x7FFF if p + 2 <= end else None
+        # a special one without a hand-written entry: how much follows it is not known (0x02E7-0x02E9 only fail inside a running game)
+        if op not in ops or (ops[op]["cls"] == "Special" and op not in cleo_survey.NOT_IN_GAME):
             return rows, p - base
-        q, op = r
-        words, whole = values(d, p + 2, q)
+        try:
+            q = p + cleo_survey.decode(d, p, op, ops)[0]
+        except cleo_survey.Bad:
+            return rows, p - base
+        words, whole = ([], {}) if "r" in ops[op]["sig"] else values(d, p + 2, q)
         to = -whole[0] if op in (GOTO, IF_FALSE, GOSUB) and whole.get(0, 0) < 0 else None  # negative: from the mission's own start
-        name = ops[op]["name"] if op in ops else "%04X" % op
+        name = SCENES.get(op, ops[op]["name"])
         rows.append((p - base, op, bool(d[p + 1] & 0x80), name, words, to, op in conditions))
         p = q
     return rows, None
@@ -128,12 +137,13 @@ def main(argv=None):
     with open(table) as f:
         conditions = {int(line.split()[0], 16) for line in f if not line.startswith("#") and "cond" in line.split()[2:]}
     try:
-        rows, stop = listing(img.read_file(script), a.number, scm.load_arity(table), cleo_survey.load_table(), conditions)
+        rows, stop = listing(img.read_file(script), a.number, cleo_survey.add_arity(cleo_survey.load_table(), table), conditions)
     except scm.Bad as e:
         sys.exit("error: %s" % e)
     print("\n".join(show(rows, a.all)))
     if stop is not None:
         print("(not decoded from %d on: %d commands before it)" % (stop, len(rows)))
+        return 1
     return 0
 
 

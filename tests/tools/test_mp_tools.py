@@ -93,14 +93,18 @@ class Steps(unittest.TestCase):
     def test_a_loop_that_waits(self):
         # 0: WAIT 0; 4: IF not 0256 $8; GOTO_IF_FALSE -> 0; PRINT_NOW 'HELLO' 3000 1; then a command nobody knows
         code = (b"\x01\x00\x04\x00" + b"\x56\x82\x02\x08\x00" + b"\x4d\x00\x01" + struct.pack("<i", 0) + b"\x02\x00\x01" + struct.pack("<i", -4)
-                + b"\xbc\x00\x09HELLO\0\0\0\x05\xb8\x0b\x04\x01" + b"\x49\x0a")
-        arity = {0x0001: (1, False), 0x0256: (1, False), 0x004D: (1, False), 0x0002: (1, False), 0x00BC: (3, False)}
+                + b"\xbc\x00\x09HELLO\0\0\0\x05\xb8\x0b\x04\x01" + b"\x48\x0a\x04\x07\x02\x10\x00" + b"\x47\x0a\x04\x01")
+        # the game's own operand table calls GOTO_IF_FALSE special and leaves its length open: the hand-written table has to win
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("# id kinds\n0001 n\n0256 n cond\n004D n special\n0002 n special\n00BC snn\n0A48 nN\n0A47 n special\n")
+        self.addCleanup(os.remove, f.name)
+        ops = cleo_survey.add_arity(cleo_survey.load_table(), f.name)
         d = self.script(code)
-        rows, stop = mission_steps.listing(d, 0, arity, cleo_survey.load_table(), {0x0256})
-        self.assertEqual(stop, len(code) - 2)
+        rows, stop = mission_steps.listing(d, 0, ops, {0x0256})
+        self.assertEqual(stop, len(code) - 4)
         self.assertEqual(mission_steps.show(rows), ["     0  WAIT 0", "L_4:", "     4  NOT IS_PLAYER_PLAYING $8", "    16  goto L_4   loop", "    23  PRINT_NOW 'HELLO' 3000 1"])
         with self.assertRaises(mission_steps.scm.Bad):
-            mission_steps.listing(d, 1, arity, {}, ())
+            mission_steps.listing(d, 1, ops)
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in game is a script, which Windows does not start as a program")

@@ -43,6 +43,23 @@ def load_table(path=TABLE):
     return ops
 
 
+def add_arity(ops, path):
+    """adds the commands that the hand-written table does not list, from the operand table of tools/cleo_arity.py"""
+    with open(path) as f:
+        for line in f:
+            p = line.split()
+            if not p or p[0].startswith("#"):
+                continue
+            i = int(p[0], 16)
+            if i in ops:
+                continue
+            special = "special" in p[2:] or "error" in p[2:] or i in NOT_IN_GAME
+            ops[i] = {"name": "CMD_%04X" % i, "sig": "" if p[1] == "-" else p[1], "cls": "Special" if special else "Game",
+                      "why": "the game cannot read it at start-up" if i in NOT_IN_GAME else
+                             "moves the instruction pointer itself (a list or a jump)" if special else ""}
+    return ops
+
+
 def load_shim(cleo_cpp=CLEO_CPP, memshim_cpp=MEMSHIM_CPP):
     """What the PC memory layer does, read from its source: (the `Deny` commands it runs after all, the PC globals of its table
     [(address, bytes, may be written, lowest, highest value)])."""
@@ -342,17 +359,7 @@ def main():
     elif not a.arity:
         incomplete = " [INCOMPLETE: hand-written table only]"
     if a.arity:
-        for line in open(a.arity):
-            p = line.split()
-            if not p or p[0].startswith("#"):
-                continue
-            i = int(p[0], 16)
-            if i in ops:
-                continue
-            special = "special" in p[2:] or "error" in p[2:] or i in NOT_IN_GAME
-            ops[i] = {"name": "CMD_%04X" % i, "sig": "" if p[1] == "-" else p[1], "cls": "Special" if special else "Game",
-                      "why": "the game cannot read it at start-up" if i in NOT_IN_GAME else
-                             "moves the instruction pointer itself (a list or a jump)" if special else ""}
+        add_arity(ops, a.arity)
     files = []
     for p in a.paths:
         if os.path.isdir(p):
