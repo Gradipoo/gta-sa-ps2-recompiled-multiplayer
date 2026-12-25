@@ -58,7 +58,7 @@ namespace sa_net::acts
         {"BMX_getoffBACK", "BMX", How::Stay}, {"BMX_getoffLHS", "BMX", How::Stay}, {"BMX_getoffRHS", "BMX", How::Stay}, {"BMX_jumponL", "BMX", How::Stay}, {"BMX_jumponR", "BMX", How::Stay},
         {"CHOPPA_getoffBACK", "CHOPPA", How::Stay}, {"CHOPPA_getoffLHS", "CHOPPA", How::Stay}, {"CHOPPA_getoffRHS", "CHOPPA", How::Stay}, {"CHOPPA_jumponL", "CHOPPA", How::Stay}, {"CHOPPA_jumponR", "CHOPPA", How::Stay},
         {"MTB_getoffBACK", "MTB", How::Stay}, {"MTB_getoffLHS", "MTB", How::Stay}, {"MTB_getoffRHS", "MTB", How::Stay}, {"MTB_jumponL", "MTB", How::Stay}, {"MTB_jumponR", "MTB", How::Stay},
-        // 0.5.0 has the list up to here, and the numbers travel: new ones only at the end
+        // 0.5.0 has the list up to here. The numbers travel, so new ones go to the end
         // the barber's chair and the tattoo shop: what the customer does (the barber and the tattooist are the shop's own people)
         {"BRB_Sit_In", "HAIRCUTS", How::Stay}, {"BRB_Sit_Loop", "HAIRCUTS", How::Loop}, {"BRB_Sit_Out", "HAIRCUTS", How::Once}, {"BRB_Hair_01", "HAIRCUTS", How::Stay}, {"BRB_Hair_02", "HAIRCUTS", How::Stay},
         {"BRB_Beard_01", "HAIRCUTS", How::Stay}, {"BRB_Buy", "HAIRCUTS", How::Once},
