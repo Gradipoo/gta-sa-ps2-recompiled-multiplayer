@@ -38,7 +38,7 @@ code; `python3 tools/emotes_check.py` tests them headless).
 
 Emotes 2 to 7 play **one time** per press. Surrender puts the hands up once and keeps them up for four seconds. Only Dance and
 Talk go on until you stop them. On a friend's screen an emote starts when your CJ has come to a stand there and the animation is
-loaded (at most two seconds later), and is the same one of the variants that you see.
+loaded (at most two seconds later), and is the same one of the variants that you see. Your own starts as soon as it is loaded.
 
 ### The freestyle dance
 

@@ -181,7 +181,7 @@ void playBeat(uint32_t ped, int who, const Dancer &src, int &playedMove, int64_t
     if (!blockReady(a.block))
         return;
     dropJobsOf(ped);
-    playAnim(ped, a, !step, step ? 2 * kBeatMs : 60000);
+    playAnim(ped, a, !step, step ? 2 * kBeatMs : kUntilCleared);
     playedMove = src.move, playedBeat = b;
 }
 
