@@ -72,8 +72,9 @@ otherwise a live script. Never skip, loosen or delete a test to get a pass.
 
 ### How to test fast
 
-Measured on one mission: 55 of about 70 minutes went into playing it again because the test did not do what the mission waits for; the
-last clean pass took 3. Starting games came second, tools that failed for their own reasons are the third. So:
+Measured on one mission: 55 of about 70 minutes went into playing it again mostly because the test did not do what the mission waits
+for; the last clean pass took 3. Starting games took about 9. In earlier runs, tools that failed
+for their own reasons cost reruns as well. So:
 
 1. **Read the mission before playing it.** `tools/mission_steps.py 17 --iso GAME.iso` prints what each step waits for: the place, the car,
    who has to be dead, the talk that has to end. Write the test to wait for those same conditions, then play one clean pass. When a pass
