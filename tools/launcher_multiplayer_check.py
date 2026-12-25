@@ -327,8 +327,8 @@ def check_copies(work):
             got = r.game_env() or {}
             check(got.get("SA_NET_JOIN") == address and got.get("SA_NET_CODE") == code, f"and Paste reads {address} and the secret back ({sent})")
         os.remove(out)
-    r.click("sheet:multiplayer-host", ["Copy the code"], SA_LAUNCHER_TEST_COPY=out, SA_LAUNCHER_TEST_ROUTER="asking")
-    check(not copied(), "nothing to copy while the router is asked")
+    grey = lh.find_all(r.run("sheet:multiplayer-host", SA_LAUNCHER_TEST_ROUTER="asking"), "Copy the code", enabled=False)
+    check(bool(grey) and not any(h.on for h in grey), "nothing to copy while the router is asked")
     # the whole message of the game's page (Copy invite) is still read
     r.click("sheet:multiplayer-join", ["Paste", "Start and join"], SA_LAUNCHER_TEST_CLIPBOARD=INVITE.format(VERSION))
     got = r.game_env() or {}
