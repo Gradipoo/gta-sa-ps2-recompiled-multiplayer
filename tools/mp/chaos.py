@@ -493,7 +493,7 @@ def s_chase():
         nat(d, "036A %s %d" % (handle(d), car))
     time.sleep(10)
     if N >= 4 and 3 not in joined:
-        log("c3 joins mid-chase:", games[3].send("net join 127.0.0.1:%d %s" % (NET, NAMES[3]), 20))
+        log("c3 joins mid-chase:", games[3].send("net join 127.0.0.1:%d %s" % (NET, "ABCD2345"), 20))
         joined.append(3)
     for k in range(80):
         if car:
@@ -708,13 +708,13 @@ try:
     if OFFLINE:
         joined.extend(range(N)); check = lambda tag, skip=(), slack=FOLLOW: [("c%d died" % k) for k, g in enumerate(games) if not alive(g)]  # noqa: E731
     else:
-        log("host:", games[0].send("net host %d %s" % (NET, NAMES[0]), 20)); joined.append(0); time.sleep(3)
+        log("host:", games[0].send("net host %d %s" % (NET, "ABCD2345"), 20)); joined.append(0); time.sleep(3)
         JOINED_AT[0] = log_size(0)
     late = 3 if (N >= 4 and "chase" in SCEN) else None
     for i in range(1, N) if not OFFLINE else []:
         if i == late:
             continue
-        log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, NAMES[i]), 20)); joined.append(i); time.sleep(3)
+        log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, "ABCD2345"), 20)); joined.append(i); time.sleep(3)
         JOINED_AT[i] = log_size(i)
     time.sleep(10)
     base = check("baseline")
