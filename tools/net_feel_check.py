@@ -116,6 +116,7 @@ def afoot(p):
                 g.send("key Space up")
             g.send("press F 200")
             waitFor(lambda g=g: p.how(g) == "foot", 8)
+            time.sleep(2)  # as in crash(): a teleport before the last step takes the car along
 
 
 def board(p, model, seat=1):
@@ -349,6 +350,7 @@ def crash(p):
             if p.how(g) in ("car", "ride"):
                 g.send("press F 200")
                 waitFor(lambda g=g: p.how(g) == "foot", 8)
+                time.sleep(2)  # "foot" from the first step out of the door: a teleport before the last one takes the car along
         p.both("density 0 0")
         # both face north: the one who is hit stands 16 metres ahead
         x = SPOT[0] - (30 if by is p.host else 0)  # the second pair beside the cars of the first
@@ -365,6 +367,7 @@ def crash(p):
         # the friend gets out and walks away: their empty car
         other.send("press F 200")
         waitFor(lambda: p.how(other) == "foot", 8)
+        time.sleep(2)
         other.run("trainer tp %f %f %f" % (x - 9, SPOT[1] + 20, SPOT[2]))
         by.run("trainer tp %f %f %f" % (x, SPOT[1] - 1, SPOT[2]))
         time.sleep(3)

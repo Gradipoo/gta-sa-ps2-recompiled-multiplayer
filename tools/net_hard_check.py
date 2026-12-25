@@ -121,6 +121,7 @@ class Pair:
                 g.send("press F 200")
                 if not waitFor(lambda: self.how(g) == "foot", 5):
                     g.send("native 0362 1 %ff %ff %ff" % (PLACE[0] + 4 * k, PLACE[1], PLACE[2]))
+                time.sleep(2)  # "foot" from the first step out of the door: a teleport before the last one takes the car along
             g.send("trainer tp %f %f %f" % (PLACE[0] + 4 * k, PLACE[1], PLACE[2]))
         waitFor(lambda: self.sees(self.host, self.seat) == self.sees(self.guest, 0) == "foot", 20)
 

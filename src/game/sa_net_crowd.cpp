@@ -1,5 +1,6 @@
 // [sa] See sa_net_crowd.h.
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_acts.h"
 
 #include "game/sa_coopstory.h"
 #include "game/sa_net_boom.h"
@@ -197,6 +198,7 @@ namespace gtasa::net::crowd
         size_t g_told = 0;
         double g_nextTell = 0;
         std::atomic<bool> g_makesOwn{true}, g_empty{false};
+        std::vector<std::array<float, 3>> g_friends; // [sa fork] where the other players of this area are
         std::array<int32_t, 8> g_drove{}; // the cars this player drove last: theirs, also when they got out
 
         // [sa fork] The leader opens the pause menu: its game tells of the same people a little longer, standing. Then the next one leads, and what
@@ -521,7 +523,7 @@ namespace gtasa::net::crowd
                 if (const uint32_t who = rd32(car + n::kVehDriver + 4 * (s + 1)); sa_guest::inRam(who, n::kPedPoolStride) && who != rd32(a::kPlayersPed))
                     if (const int model = shownPerson(who); model && !g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who)))
                         is[s] = {static_cast<uint16_t>(model), static_cast<uint8_t>(rd32(who + n::kPedType) & 31u), !(rdf(who + n::kPedHealth) > 0.0f), safe(who), gunOf(who)};
-            const uint32_t driver = rd32(car + n::kVehDriver);
+            const uint32_t driver = rd32(car + n::kVehDriver) == rd32(a::kPlayersPed) ? 0 : rd32(car + n::kVehDriver);
             const bool driverSafe = sa_guest::inRam(driver, n::kPedPoolStride) && safe(driver);
             const uint8_t driverGun = sa_guest::inRam(driver, n::kPedPoolStride) && driver != rd32(a::kPlayersPed) && leansOut(driver, now) ? gunOf(driver) : uint8_t{0};
             const bool none = !driverSafe && !driverGun && std::none_of(is.begin(), is.end(), [](const RiderIs &r) { return r.model; });
@@ -547,7 +549,7 @@ namespace gtasa::net::crowd
         {
             g_nextTell = at.now + kTellEveryMs;
             ++g_round;
-            const uint32_t me = rd32(a::kPlayersPed), myCar = rd32(me + n::kPedFlags) & n::kPedInVehicle ? rd32(me + n::kPedVehicle) : 0;
+            const uint32_t me = rd32(a::kPlayersPed), myCar = rd32(me + n::kPedFlags) & n::kPedInVehicle && !acts::steppedOut(me) ? rd32(me + n::kPedVehicle) : 0; // stands beside it: parked for the others
             struct Near
             {
                 float order;
@@ -598,7 +600,7 @@ namespace gtasa::net::crowd
                     readPose(w.entity, e.pos, e.quat);
                     e.colour[0] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours)), e.colour[1] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours + 1));
                     extrasOf(w.entity, e.extra);
-                    if (const uint32_t d = rd32(w.entity + n::kVehDriver); sa_guest::inRam(d, n::kPedPoolStride))
+                    if (const uint32_t d = rd32(w.entity + n::kVehDriver); d != me && sa_guest::inRam(d, n::kPedPoolStride))
                     {
                         if (!(rdf(d + n::kPedHealth) > 0.0f))
                             e.flags |= CrowdOne::DriverDead;
@@ -1725,6 +1727,10 @@ namespace gtasa::net::crowd
     std::vector<ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<ModEvent> &events, std::vector<CrowdOne> &send)
     {
         std::vector<ModEvent> out;
+        g_friends.clear();
+        for (int p = 0; at.connected && p < sa_net::kMaxPlayers; ++p)
+            if (p != at.own && at.seen[p] && at.others[p].area == at.me.area)
+                g_friends.push_back({at.others[p].pos[0], at.others[p].pos[1], at.others[p].pos[2]});
         chooseOwner(at);
         g_myNumber = at.connected ? at.own : -1;
         markForeign(at); // before anything below forgets one
@@ -1883,6 +1889,7 @@ namespace gtasa::net::crowd
     bool isForeignCar(int32_t handle) { return g_foreignCars.count(handle) != 0; }
     void leaveBehind(int p, int32_t car, double now, bool empty)
     {
+        touch::solid(carOf(car));
         if (empty)
             return handOn(p, car, now);
         g_behind[p] = {car, now + 3000.0};
@@ -1923,6 +1930,7 @@ namespace gtasa::net::crowd
     }
     void claim(int32_t car, double now)
     {
+        touch::solid(carOf(car));
         for (Behind &b : g_behind)
             if (b.car == car)
                 b = {};
@@ -1963,6 +1971,18 @@ namespace gtasa::net::crowd
     }
     bool provoked(int player, double now) { return g_provoked[player] > 0 && now >= g_provoked[player] && now - g_provoked[player] < 60000.0; }
     int policeCopies() { return g_policeCopies.load(std::memory_order_relaxed); }
+    bool besideFriend(uint32_t car)
+    {
+        constexpr float kFriendNear = 90.0f;
+        if (sa_guest::inRam(rd32(car + n::kVehDriver), 4) || !(rdf(car + n::kVehHealth) > 0.0f))
+            return false;
+        const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, car);
+        if (std::find(g_drove.begin(), g_drove.end(), h) == g_drove.end())
+            return false;
+        float pos[3];
+        entityPosition(car, pos);
+        return std::any_of(g_friends.begin(), g_friends.end(), [&](const std::array<float, 3> &p) { return metresApart(pos, p.data()) < kFriendNear; });
+    }
     void eachOwnCar(const std::function<void(uint32_t, uint32_t)> &fn)
     {
         for (const auto &[key, m] : g_mine)
@@ -2104,6 +2124,18 @@ namespace gtasa::net::crowd
     {
         const int32_t h = scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped);
         return h && g_foreignPeds.count(h) && std::none_of(g_held.begin(), g_held.end(), [h](uint32_t which) { const auto it = g_copies.find(which); return it != g_copies.end() && it->second.ped == h; });
+    }
+    void eachFarCopy(bool cars, float beyond, const std::function<void(uint32_t)> &fn)
+    {
+        const uint32_t me = rd32(a::kPlayersPed);
+        if (!sa_guest::inRam(me, n::kPedPoolStride) || !rd32(me + n::kEntMatrix))
+            return;
+        float mine[3], at[3];
+        entityPosition(me, mine);
+        for (const int32_t h : cars ? g_foreignCars : g_foreignPeds)
+            if (const uint32_t e = cars ? carOf(h) : pedOf(h); e && rd32(e + n::kEntMatrix))
+                if (entityPosition(e, at); std::hypot(at[0] - mine[0], at[1] - mine[1]) > beyond)
+                    fn(e);
     }
     bool isCopy(uint32_t ped) { return g_foreignPeds.count(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)) != 0; }
     uint32_t entityNamed(uint32_t which, int own)

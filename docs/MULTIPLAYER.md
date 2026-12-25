@@ -22,7 +22,7 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 - **Trailers and towed cars** hang on the hook of the vehicle that pulls them, on every screen (`sa_net_tow.h`: the owner's game says what pulls what and where the joint is). A friend can hook up another player's trailer, or take the cab and drive on with it.
 - **Through a door with the car.** Passengers go along into a mod garage and out again. Whoever gets out in there stands on the street before it, since only the driver has a way out. In a spray shop the passengers stay in as well; it also clears their wanted level. Only who drives pays (`sa_net_sprayfee.h`).
 - **Side jobs.** Near a friend, the game of whoever is on a side job makes the streets, so that a taxi finds fares.
-- **Who sits where.** Recruited friends, a mission's passengers and whoever drives when a player only rides along show on the others' copy of that car (`sa_net_riders.h`). When the driver gets out, their passengers stay in; when the driver's game is gone, the car belongs to the first passenger's game and the others get in again. A driver who comes back at the same place has it back, with whoever sits in it. A passenger who leaves the game stands in the street. A person of a friend's street who is recruited belongs to the game of whoever recruited them and walks along; everybody sees them once.
+- **Who sits where.** Recruited friends, a mission's passengers and whoever drives when a player only rides along show on the others' copy of that car (`sa_net_riders.h`). When the driver gets out, their passengers stay in; when the driver's game is gone, the car belongs to the first passenger's game and the others get in again. A car somebody has just got out of stays where it is in every game. A driver who comes back at the same place has it back, with whoever sits in it. A passenger who leaves the game stands in the street. A person of a friend's street who is recruited belongs to the game of whoever recruited them and walks along; everybody sees them once.
 - **Down and burning.** A player thrown off a bike or off their feet lies there for the others until they get up, and one who burns is seen in flames (`PlayerState::How`). Both are pictures: what it costs is the player's own game's business.
 - **In the water and in the air.** The others see a player swim, dive, climb over something, fall, hang under the parachute and fly the jetpack (`sa_net_pose.h`).
 - **On top of a vehicle.** Who stands on another player's car, truck bed or boat is seen standing on it while it drives (`sa_net_upon.h`; the place is told relative to that vehicle).
@@ -41,7 +41,7 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 - **Clerks.** A shop's staff is there once when friends are in the same shop: every game's own script makes them, and the copies of the others' are left out. Somebody who walks with a player is not one of them.
 - **Other mods.** The notice about a player with other mods names those that differ (`sa_net_modnames.h`): only there, only here, another version.
 - **Phones.** A player's phone out shows on their ghost.
-- **Eating, training, trying clothes on, the barber's chair.** What a shop's, a vending machine's or a gym's script has a player do shows on the others' copy, without the things they hold (`sa_net_acts.h`). Only animations of a list are told (`src/net/acts.h`), and each game first looks whether it has the one it is told of. `SA_NET_POSELOG=1` logs every name a script uses on this player, also those that are not in the list.
+- **Eating, training, trying clothes on, the barber's chair.** What a shop's, a vending machine's or a gym's script has a player do shows on the others' copy, without the things they hold (`sa_net_acts.h`). So does getting into and out of a vehicle: by the door, which opens and shuts, and from the moment they step out they stand beside it (a friend who gets into another player's car as a passenger still sits there at once). Only animations of a list are told (`src/net/acts.h`), and each game first looks whether it has the one it is told of. `SA_NET_POSELOG=1` logs every name a script uses on this player, also those that are not in the list.
 - **People the others have not:** somebody a mod adds, or a story character outside the shared story, shows as somebody of the disc: an officer, a member of the same gang, a woman or a man (`shownPerson` in `sa_net_crowd.cpp`).
 - **Street people** are numbered by their script handle (cars: numbers with bit 7 set), the names the co-op mods use.
 - Hidden from upstream until checked: races, fights and Lua modes (`SA_FORK_EXTRAS=1` shows them), the online mod catalogue and mod packs.
@@ -258,7 +258,7 @@ again by itself. For a long evening a computer is the better host.
 | the other players: walking, running, jumping, crouching, aiming and shooting, their weapon, their car with its colours | the police and the wanted level |
 | names over their heads, dots on the radar and the map, names on the zoomed map | money, weapons, health, clothes, progress |
 | the host's time of day and weather | pickups, parked cars of missions, garages |
-| traffic and pedestrians, while you are within about 80 m of each other | traffic and pedestrians, when you are further apart |
+| traffic and pedestrians, while you are within about 45 m of each other | traffic and pedestrians, when you are further apart |
 
 **Riding along.** Stand next to a friend's car and press the button that enters cars. Press it again to get out. You have to be on foot: in a
 car of your own the button gets you out of that one first. A car takes as many friends as it has seats; bicycles, tanks and toy cars take none.
@@ -510,9 +510,9 @@ ordinary walk and run, and steps only to the side and back.
 (`sa_net_shots.cpp`); whom it hit is for the shooter's game to say. A car or person you drive into moves in your game at once, by the game's own
 physics. Its owner's game gets the push as an event, does the same, and your copy is led back to what the owner says (`sa_net_touch.cpp`).
 
-**The streets.** Two players within 80 m share one traffic. The one with the lower number (a wanted player first) makes new cars and people, the other's
+**The streets.** Two players within 42 m share one traffic ([sa fork] it was 80 m: the game makes people only some 50 m around its player, so who was farther off had empty streets). The one with the lower number (a wanted player first) makes new cars and people, the other's
 generators pause. Each car and person belongs to the game that made it; about 15 times a second that game sends the ones near the other
-player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first ([sa fork] who is sent stays, unless another one is 25 m nearer). Beyond 110 m both make their own again; what is
+player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first ([sa fork] who is sent stays, unless another one is 25 m nearer). Beyond 54 m, or with one of them flying over the other, both make their own again; what is
 already there stays visible to the other player up to about 180 m.
 
 With five players or more a game holds at most about 100 people and 90 cars, its own and the copies together (`kMostPeople`, `kMostCars` in

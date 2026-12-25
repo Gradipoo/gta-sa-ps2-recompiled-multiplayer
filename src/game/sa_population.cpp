@@ -672,6 +672,12 @@ namespace gtasa::population
             HookScope scope(rdram, ctx, runtime);
             const uint32_t veh = GPR_U32(ctx, 4);
             applyGen(carKeepNow(veh & sa_guest::kKsegMask));
+            if (net::crowd::besideFriend(veh & sa_guest::kKsegMask)) // [sa fork] left here by this player, and a friend stands next to it
+            {
+                applyGen();
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
             if (spawn::deferVehicleRemoval(veh)) // in view: the removal waits until it is out of sight
             {
                 ctx->pc = GPR_U32(ctx, 31);
@@ -826,6 +832,16 @@ namespace gtasa::population
             {
                 g_farPeds.store(0);
                 g_farCap.store(0.0f);
+                // [sa fork] The people around another player, 50 m away and more, are none for the streets here: they took all the places, and nobody was made
+                if (counted && !policeOnly && net::connected())
+                {
+                    int away[32] = {};
+                    net::crowd::eachFarCopy(false, kKeepDist * g_gen.written * g_walk, [&](uint32_t ped) {
+                        if (const uint32_t type = rd32(ped + kPedTypeField); type != 6u && pedCounterAt(type) && (g_ram[ped + kPedCountedByte] & 4u))
+                            ++away[type];
+                    });
+                    showCounts(away, false, 0.0f);
+                }
             }
             if (counted) // [sa fork] policemen who stand for another game's must not hold the places of this one's
                 g_counts.take(kPedsCops, net::crowd::policeCopies());
@@ -890,10 +906,17 @@ namespace gtasa::population
             for (uint32_t a : kCarCounts)
                 before += static_cast<int>(rd32(a));
             const int numRandom = static_cast<int>(rd32(kCarCounts[0]));
+            int away = 0; // [sa fork] as for the people: the cars around another player
+            constexpr float kCarsAway = 70.0f;
+            if (net::crowd::makesOwn() && net::connected())
+                net::crowd::eachFarCopy(true, kCarsAway, [&](uint32_t car) { away += sa_guest::rd8(car + ::gtasa::addr::kVehMadeBy) == 2; });
+            away = std::min(away, static_cast<int>(rd32(kCarCounts[2])));
+            sa_guest::store<uint32_t>(g_ram, kCarCounts[2], true, rd32(kCarCounts[2]) - static_cast<uint32_t>(away));
             const float cap = static_cast<float>(static_cast<int>(rd32(kMaxCars))) * rdf(kCarDensity);
             spawn::begin(spawn::Source::CarGen);
             g_origGenCar(rdram, ctx, runtime);
             spawn::end(spawn::Source::CarGen);
+            sa_guest::store<uint32_t>(g_ram, kCarCounts[2], true, rd32(kCarCounts[2]) + static_cast<uint32_t>(away));
             g_farCarCall = false;
             int after = 0;
             for (uint32_t a : kCarCounts)

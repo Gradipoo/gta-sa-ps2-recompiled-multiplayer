@@ -72,6 +72,8 @@ namespace gtasa::net::crowd
     bool provoked(int player, double now); // [sa fork] that player has hurt somebody of this game's a moment ago
     int policeCopies();                    // [sa fork] the others' policemen here: the game counts them as its own (sa_population.cpp)
     // [sa fork] the cars this game told of lately (address, number); the copies of the others' (owner << 16 | number, script handle)
+    // the car this player drove and left, with another player near it: the game does not take it away, however far this player is
+    bool besideFriend(uint32_t car);
     void eachOwnCar(const std::function<void(uint32_t car, uint32_t number)> &fn);
     void eachCopyCar(const std::function<void(uint32_t which, int32_t car)> &fn);
     // who sits beside and behind the driver of the streets' cars: what to tell the others, and what they told (sa_net_riders.h carries it)
@@ -85,6 +87,8 @@ void take(uint32_t car, double now);
 bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
     bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
     bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's
+    // [sa fork] the copies (people or cars) farther than `beyond` metres from this player
+    void eachFarCopy(bool cars, float beyond, const std::function<void(uint32_t)> &fn);
     uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there
     void worldGone();
     // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod

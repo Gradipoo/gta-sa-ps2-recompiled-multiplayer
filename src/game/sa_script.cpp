@@ -170,6 +170,7 @@ namespace gtasa::script
         };
         uint32_t g_timeoutMs = 3000;
         bool g_installed = false;
+        bool g_running = false; // [sa fork] a command of this layer is being carried out, not one of the game's own scripts
 
         uint8_t *ram() { return gtasa::trainer::guestRam(); }
         using sa_guest::inRam; // game/sa_guest.h: the same bound (above 0x00100000, inside PS2_RAM_SIZE)
@@ -455,8 +456,10 @@ namespace gtasa::script
                 gs.done = false;
                 gs.addr = addr::kFnProcessOneCommand;
                 gs.a[0] = script;
+                g_running = true;
                 return gs;
             }
+            g_running = false;
             if (st->randAt)
                 std::memcpy(ram() + st->randAt, &st->randSaved, 8), st->randAt = 0;
             Result r;
@@ -512,6 +515,8 @@ namespace gtasa::script
             return false;
         }
     } // namespace
+
+    bool running() { return g_running; }
 
     void install()
     {

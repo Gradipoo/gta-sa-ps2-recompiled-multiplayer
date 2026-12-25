@@ -1,4 +1,5 @@
-// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on, sit at the barber's. The others are told a
+// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on, sit at the barber's. And
+// how a player gets into and out of a vehicle, which the game's own tasks do. The others are told a
 // number of this list, never a name, so nobody can make another game play an animation that is not in it. game/sa_net_acts.h shows it.
 //
 // No name here is backed by the repository: they are the ones the PC version's animation files are known to have, and the console's are
@@ -51,8 +52,33 @@ namespace sa_net::acts
         // dates, things picked up and put down, a bomb laid
         {"Playa_Kiss_01", "KISSING", How::Once}, {"Playa_Kiss_02", "KISSING", How::Once}, {"Playa_Kiss_03", "KISSING", How::Once}, {"gift_give", "KISSING", How::Once},
         {"liftup", "CARRY", How::Once}, {"liftup05", "CARRY", How::Once}, {"liftup105", "CARRY", How::Once}, {"putdwn", "CARRY", How::Once}, {"putdwn05", "CARRY", How::Once}, {"putdwn105", "CARRY", How::Once},
-        {"BOM_Plant", "BOMBER", How::Once}, {"BOM_Plant_In", "BOMBER", How::Stay}, {"BOM_Plant_Loop", "BOMBER", How::Loop}, {"BOM_Plant_2Idle", "BOMBER", How::Once}};
+        {"BOM_Plant", "BOMBER", How::Once}, {"BOM_Plant_In", "BOMBER", How::Stay}, {"BOM_Plant_Loop", "BOMBER", How::Loop}, {"BOM_Plant_2Idle", "BOMBER", How::Once},
+        // getting into and out of a vehicle: the game's own tasks play these (kFirstRide and on)
+        {"CAR_Lshuffle_RHS", "PED", How::Stay}, {"CAR_alignHI_LHS", "PED", How::Stay}, {"CAR_alignHI_RHS", "PED", How::Stay}, {"CAR_align_LHS", "PED", How::Stay}, {"CAR_align_RHS", "PED", How::Stay}, {"CAR_close_LHS", "PED", How::Stay}, {"CAR_close_RHS", "PED", How::Stay}, {"CAR_closedoorL_LHS", "PED", How::Stay}, {"CAR_closedoorL_RHS", "PED", How::Stay}, {"CAR_closedoor_LHS", "PED", How::Stay}, {"CAR_closedoor_RHS", "PED", How::Stay}, {"CAR_doorlocked_LHS", "PED", How::Stay}, {"CAR_doorlocked_RHS", "PED", How::Stay}, {"CAR_getinL_LHS", "PED", How::Stay}, {"CAR_getinL_RHS", "PED", How::Stay}, {"CAR_getin_LHS", "PED", How::Stay}, {"CAR_getin_RHS", "PED", How::Stay}, {"CAR_getoutL_LHS", "PED", How::Stay}, {"CAR_getoutL_RHS", "PED", How::Stay}, {"CAR_getout_LHS", "PED", How::Stay}, {"CAR_getout_RHS", "PED", How::Stay}, {"CAR_jackedLHS", "PED", How::Stay}, {"CAR_jackedRHS", "PED", How::Stay}, {"CAR_jumpin_LHS", "PED", How::Stay}, {"CAR_open_LHS", "PED", How::Stay}, {"CAR_open_RHS", "PED", How::Stay}, {"CAR_pulloutL_LHS", "PED", How::Stay}, {"CAR_pulloutL_RHS", "PED", How::Stay}, {"CAR_pullout_LHS", "PED", How::Stay}, {"CAR_pullout_RHS", "PED", How::Stay}, {"CAR_shuffle_RHS", "PED", How::Stay},
+        {"TRUCK_ALIGN_LHS", "TRUCK", How::Stay}, {"TRUCK_ALIGN_RHS", "TRUCK", How::Stay}, {"TRUCK_Shuffle", "TRUCK", How::Stay}, {"TRUCK_close_LHS", "TRUCK", How::Stay}, {"TRUCK_close_RHS", "TRUCK", How::Stay}, {"TRUCK_closedoor_LHS", "TRUCK", How::Stay}, {"TRUCK_closedoor_RHS", "TRUCK", How::Stay}, {"TRUCK_getin_LHS", "TRUCK", How::Stay}, {"TRUCK_getin_RHS", "TRUCK", How::Stay}, {"TRUCK_getout_LHS", "TRUCK", How::Stay}, {"TRUCK_getout_RHS", "TRUCK", How::Stay}, {"TRUCK_jackedLHS", "TRUCK", How::Stay}, {"TRUCK_jackedRHS", "TRUCK", How::Stay}, {"TRUCK_open_LHS", "TRUCK", How::Stay}, {"TRUCK_open_RHS", "TRUCK", How::Stay}, {"TRUCK_pullout_LHS", "TRUCK", How::Stay}, {"TRUCK_pullout_RHS", "TRUCK", How::Stay},
+        {"VAN_close_back_LHS", "VAN", How::Stay}, {"VAN_close_back_RHS", "VAN", How::Stay}, {"VAN_getin_Back_LHS", "VAN", How::Stay}, {"VAN_getin_Back_RHS", "VAN", How::Stay}, {"VAN_getout_back_LHS", "VAN", How::Stay}, {"VAN_getout_back_RHS", "VAN", How::Stay}, {"VAN_open_back_LHS", "VAN", How::Stay}, {"VAN_open_back_RHS", "VAN", How::Stay},
+        {"BUS_close", "BUS", How::Stay}, {"BUS_getin_LHS", "BUS", How::Stay}, {"BUS_getin_RHS", "BUS", How::Stay}, {"BUS_getout_LHS", "BUS", How::Stay}, {"BUS_getout_RHS", "BUS", How::Stay}, {"BUS_jacked_LHS", "BUS", How::Stay}, {"BUS_open", "BUS", How::Stay}, {"BUS_open_RHS", "BUS", How::Stay}, {"BUS_pullout_LHS", "BUS", How::Stay},
+        {"COACH_inL", "COACH", How::Stay}, {"COACH_inR", "COACH", How::Stay}, {"COACH_opnL", "COACH", How::Stay}, {"COACH_opnR", "COACH", How::Stay}, {"COACH_outL", "COACH", How::Stay}, {"COACH_outR", "COACH", How::Stay},
+        {"TANK_align_LHS", "TANK", How::Stay}, {"TANK_close_LHS", "TANK", How::Stay}, {"TANK_doorlocked", "TANK", How::Stay}, {"TANK_getin_LHS", "TANK", How::Stay}, {"TANK_getout_LHS", "TANK", How::Stay}, {"TANK_open_LHS", "TANK", How::Stay},
+        {"KART_getin_LHS", "KART", How::Stay}, {"KART_getin_RHS", "KART", How::Stay}, {"KART_getout_LHS", "KART", How::Stay}, {"KART_getout_RHS", "KART", How::Stay},
+        {"QUAD_getoff_B", "QUAD", How::Stay}, {"QUAD_getoff_LHS", "QUAD", How::Stay}, {"QUAD_getoff_RHS", "QUAD", How::Stay}, {"QUAD_geton_LHS", "QUAD", How::Stay}, {"QUAD_geton_RHS", "QUAD", How::Stay},
+        {"BIKEs_getoffBACK", "BIKES", How::Stay}, {"BIKEs_getoffLHS", "BIKES", How::Stay}, {"BIKEs_getoffRHS", "BIKES", How::Stay}, {"BIKEs_jumponL", "BIKES", How::Stay}, {"BIKEs_jumponR", "BIKES", How::Stay},
+        {"BIKEv_getoffBACK", "BIKEV", How::Stay}, {"BIKEv_getoffLHS", "BIKEV", How::Stay}, {"BIKEv_getoffRHS", "BIKEV", How::Stay}, {"BIKEv_jumponL", "BIKEV", How::Stay}, {"BIKEv_jumponR", "BIKEV", How::Stay},
+        {"BIKEh_getoffBACK", "BIKEH", How::Stay}, {"BIKEh_getoffLHS", "BIKEH", How::Stay}, {"BIKEh_getoffRHS", "BIKEH", How::Stay}, {"BIKEh_jumponL", "BIKEH", How::Stay}, {"BIKEh_jumponR", "BIKEH", How::Stay},
+        {"BIKEd_getoffBACK", "BIKED", How::Stay}, {"BIKEd_getoffLHS", "BIKED", How::Stay}, {"BIKEd_getoffRHS", "BIKED", How::Stay}, {"BIKEd_jumponL", "BIKED", How::Stay}, {"BIKEd_jumponR", "BIKED", How::Stay},
+        {"WF_getoffBACK", "WAYFARER", How::Stay}, {"WF_getoffLHS", "WAYFARER", How::Stay}, {"WF_getoffRHS", "WAYFARER", How::Stay}, {"WF_jumponL", "WAYFARER", How::Stay}, {"WF_jumponR", "WAYFARER", How::Stay},
+        {"BMX_getoffBACK", "BMX", How::Stay}, {"BMX_getoffLHS", "BMX", How::Stay}, {"BMX_getoffRHS", "BMX", How::Stay}, {"BMX_jumponL", "BMX", How::Stay}, {"BMX_jumponR", "BMX", How::Stay},
+        {"CHOPPA_getoffBACK", "CHOPPA", How::Stay}, {"CHOPPA_getoffLHS", "CHOPPA", How::Stay}, {"CHOPPA_getoffRHS", "CHOPPA", How::Stay}, {"CHOPPA_jumponL", "CHOPPA", How::Stay}, {"CHOPPA_jumponR", "CHOPPA", How::Stay},
+        {"MTB_getoffBACK", "MTB", How::Stay}, {"MTB_getoffLHS", "MTB", How::Stay}, {"MTB_getoffRHS", "MTB", How::Stay}, {"MTB_jumponL", "MTB", How::Stay}, {"MTB_jumponR", "MTB", How::Stay}};
     constexpr uint8_t kLastAct = static_cast<uint8_t>(std::size(kActs) - 1);
+    constexpr uint8_t firstRide()
+    {
+        uint8_t k = 1;
+        while (kActs[k].name[0] != 'C' || kActs[k].name[1] != 'A' || kActs[k].name[2] != 'R')
+            ++k;
+        return k;
+    }
+    constexpr uint8_t kFirstRide = firstRide(); // from here on: a vehicle's door and seat
     constexpr size_t kLongestName = 23; // what the game's task keeps of one
 
     inline bool sameName(const char *x, const char *y) // whatever the case
