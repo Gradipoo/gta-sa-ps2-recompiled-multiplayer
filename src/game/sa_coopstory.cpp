@@ -201,6 +201,8 @@ namespace gtasa::coopstory
             int regroups = 0;
             Clock::time_point rodeAt{}; // [sa fork] rode along when they were to be put beside the host
             float hostAt[2] = {}; // [sa fork] where the host was then, or when this player was last brought to them
+            Clock::time_point turnAt{}; // [sa fork] put beside the host, who stands: they look the same way, also when the script turns the host a little later
+            float turned = 99.0f;       // as told last
             bool fell = false; // they follow the hospital or the police station here, not a cutscene
             Clock::time_point cutAt{};
             int poll = 0;
@@ -554,7 +556,29 @@ namespace gtasa::coopstory
             float x = H.x, y = H.y;
             besideHost(g_myId, H.x, H.y, x, y);
             bringTo(x, y, H.z + 0.5f, rides, fromRoom);
+            A.turnAt = Clock::now(), A.turned = 99.0f;
             return true;
+        }
+        void turnWithHostLocked()
+        {
+            using State = sa_net::PlayerState;
+            if (A.turnAt == Clock::time_point{})
+                return;
+            if (Clock::now() - A.turnAt > std::chrono::seconds(3))
+                return void(A.turnAt = {});
+            const net::PlayerView &h = net::playerView(0), &me = net::playerView(g_myId);
+            if (!h.known || !me.known || ((h.state.flags | me.state.flags) & State::InVehicle) || H.area != 0 || myArea() != 0 || std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
+                return;
+            // whoever walks looks where they want
+            if (std::hypot(h.state.vel[0], h.state.vel[1]) > 0.5f || std::hypot(me.state.vel[0], me.state.vel[1]) > 0.5f || (A.turned < 90.0f && std::fabs(sa_net::Interpolator::wrapAngle(h.state.heading - A.turned)) < 0.35f))
+                return;
+            const float to = A.turned = h.state.heading;
+            script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [to](const script::Result &r) {
+                if (!r.ok || r.out.empty())
+                    return;
+                script::call(0x0173, {script::Arg::integer(r.out[0].asInt()), script::Arg::real(to * 180.0f / sa_net::kPi)}, [](const script::Result &) {}); // SET_CHAR_HEADING
+                script::call(0x0373, {}, [](const script::Result &) {});                                                                                    // SET_CAMERA_BEHIND_PLAYER
+            });
         }
 
         // [sa fork] after the host's cutscene: back to the wheel. False: this player did not drive, or the car is gone, taken or far from the host
@@ -972,6 +996,8 @@ namespace gtasa::coopstory
                 if (!ridesHereLocked() && myArea() == 0 && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
                     std::fprintf(stderr, "[coopstory] came late and was left behind: beside the host, who is on foot now\n"), besideHostLocked();
             }
+            if (!scene && !A.roamCut && !A.frozenCut)
+                turnWithHostLocked();
             if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)
             {
                 A.votes = H.votes;
