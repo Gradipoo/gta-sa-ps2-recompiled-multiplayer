@@ -10,6 +10,8 @@ switch of their own. Steps (each prints ok / FAIL lines; summary.json in the run
              joiner already in the game runs them within 3 s; the last game joins afterwards and gets them too; the host
              turns Wingman off and on again and the joiners follow
   anims      every animation the mod plays exists in the game (played on the host's CJ)
+  follow     the key at a person of the streets: they follow the host and keep up; again: sent off. Then a joiner asks one of the
+             host's people: they become the joiner's and keep up with them
   keys       the real keys: player 1 faces player 2 and presses Y, player 2 presses Y to join; both press W (stick up) on
              their beats: the calls and answers arrive as Up, and nobody walked off their place
   perfect    player 1 (wingman, the host) and player 2 (star): a perfect combo on a bum in front: total 9, a fan and a
@@ -289,6 +291,53 @@ def main():
         host.send("native 0687 %d" % h)
         summary["steps"]["anims_missing"] = missing
         check(not missing, "every animation the mod plays exists (missing: %s)" % (", ".join(missing) or "none"))
+
+        # ---- follow: the key at a person: they come along, and again: they go ----
+        def followers(g):
+            return [dict(re.findall(r"(\w+)=([^ ]+)", p)) for p in g.send("wingman").split(" | ") if p.startswith("follower ")]
+
+        def near(g, h, far=8.0):
+            p, q = where(g, h), where(g, cj(g))
+            return bool(p and q) and ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 <= far
+
+        for who in (0, 1):
+            g, name = games[who], "host" if who == 0 else "joiner"
+            x, y, z = SPOT
+            quiet()
+            for i, o in enumerate(games):
+                if i != who:
+                    o.send("trainer tp %.1f %.1f %.1f 0" % (x - 6.0 - i, y - 6.0, z))
+            g.send("trainer tp %.1f %.1f %.1f 0" % (x, y, z))
+            time.sleep(1.5)
+            p = spawn(21, 105, x, y + 1.6)
+            host.send("native 01C2 %d" % p)  # MARK_CHAR_AS_NO_LONGER_NEEDED: of the streets, no script's
+            host.send("native 05BA %d 6000" % p)  # TASK_STAND_STILL: does not wander off before the key
+            time.sleep(2.0)
+            g.send("wingman join")
+            ok = wait_for(lambda: any(f.get("in") == "1" for f in followers(g)), 6, 0.5)
+            st = g.send("wingman")
+            summary["steps"]["follow_" + name] = st
+            if not check(ok, "follow: the person joins the %s (why %s)" % (name, field(st, "recruit_why"))):
+                clear_people()
+                continue
+            f = followers(g)[0]
+            check(f.get("copy") == str(who), "follow: %s" % ("the host's own person" if who == 0 else "taken over from the host's streets"))
+            time.sleep(5.0)  # past the time in which the owner may say no
+            g.send("trainer tp %.1f %.1f %.1f 0" % (x + 15.0, y, z))
+            h = int(f["ped"])
+            check(wait_for(lambda: near(g, h), 25, 1), "follow: they catch up with the %s from 15 m" % name)
+            check(len(followers(g)) == 1, "follow: still a follower of the %s" % name)
+            shots("02_follow_" + name)
+            g.send("wingman health 100")
+            q, c = where(g, h), where(g, cj(g))
+            if q and c:  # face them: 1.5 m south of them, looking north
+                g.send("trainer tp %.1f %.1f %.1f 0" % (q[0], q[1] - 1.5, q[2]))
+                time.sleep(0.5)
+                g.send("wingman join")
+            check(wait_for(lambda: not followers(g), 4, 0.5), "follow: the key again sends them off (%s)" % field(g.send("wingman"), "recruit_why"))
+            g.send("native 009B %d" % h)  # DELETE_CHAR
+            spawned.clear()
+            time.sleep(1.0)
 
         # ---- keys: Y to invite and join, W (the stick up) on the beats, as a player would ----
         for g in games:

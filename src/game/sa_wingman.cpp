@@ -17,6 +17,7 @@
 #include "game/sa_modscript.h"
 #include "game/sa_modsettings_host.h"
 #include "game/sa_net.h"
+#include "game/sa_net_crowd.h"
 #include "game/sa_networld.h"
 #include "game/sa_overlays.h"
 #include "game/sa_puppet.h"
@@ -640,6 +641,66 @@ namespace gtasa::wingman
             }
         }
 
+        // ---- people who follow this game's CJ (the key at somebody on the street) ---------------------------------------
+        // They are in the player's own group, as anybody recruited the game's way: they keep up, get into the car and fight along, and the
+        // shared streets show them to everybody. Somebody of another player's streets becomes this game's first (net::crowd::recruit).
+        struct Follower
+        {
+            uint32_t ped;
+            int64_t since, checkAt;
+            bool in = false, copy = false; // in the group for sure; taken from another player's streets
+        };
+        std::vector<Follower> g_followers;
+        uint32_t g_recruits = 0;
+        bool follows(uint32_t h)
+        {
+            return h && std::any_of(g_followers.begin(), g_followers.end(), [h](const Follower &f) { return f.ped == h; });
+        }
+        void followerHeard(uint32_t h, bool in)
+        {
+            const auto it = std::find_if(g_followers.begin(), g_followers.end(), [h](const Follower &f) { return f.ped == h; });
+            if (it == g_followers.end())
+                return;
+            if (in)
+            {
+                if (!it->in)
+                    it->in = true, ++g_recruits, trainer::showToast(sa_str::fmt<96>("They follow you now. Face them and press %s to send them off.", platform::keyName(g_key)), 3.5f);
+                return;
+            }
+            trainer::showToast(it->in ? "Somebody stopped following you." : "They can't come along.", 2.5f);
+            g_followers.erase(it);
+        }
+        // every frame: who died or left the group is no follower any more
+        void followersFrame(int64_t now)
+        {
+            constexpr int kSureMs = 4000, kCheckEveryMs = 2000;
+            for (auto it = g_followers.begin(); it != g_followers.end();)
+            {
+                const uint32_t e = entityOf(it->ped);
+                if (!e || hpOf(e) <= 0.0f || (!it->in && now - it->since > kSureMs))
+                {
+                    if (!e && it->copy && now - it->since < kSureMs) // their owner's game said no: that player was first
+                        trainer::showToast("They're already with someone else.", 2.5f);
+                    else if (e && !it->in && hpOf(e) > 0.0f)
+                        trainer::showToast("They can't come along.", 2.5f);
+                    it = g_followers.erase(it);
+                    continue;
+                }
+                if (it->in && now >= it->checkAt)
+                {
+                    it->checkAt = now + kCheckEveryMs;
+                    net::crowd::isRecruit((int32_t)it->ped, [h = it->ped](bool in) { followerHeard(h, in); });
+                }
+                ++it;
+            }
+        }
+        void sendFollowersOff()
+        {
+            for (const Follower &f : g_followers)
+                net::crowd::sendOff((int32_t)f.ped);
+            g_followers.clear();
+        }
+
         // ---- the person's owner: listening -----------------------------------------------------------------------------
         void answerAsk(Combo &c)
         {
@@ -648,7 +709,7 @@ namespace gtasa::wingman
             const int64_t now = msNow();
             if (personTaken(c.owner, c.ped, c.id))
                 a.value = 2;
-            else if (!e || hpOf(e) <= 0.0f || inCar(e) || isFan(c.owner, c.ped) || (g_noListen.count(c.ped) && g_noListen[c.ped] > now))
+            else if (!e || hpOf(e) <= 0.0f || inCar(e) || isFan(c.owner, c.ped) || follows(h) || (g_noListen.count(c.ped) && g_noListen[c.ped] > now))
                 a.value = 0;
             else
             {
@@ -693,7 +754,7 @@ namespace gtasa::wingman
                 uint16_t pid = (uint16_t)(slot << 8 | p.ram[p.flags + slot]);
                 if (networld::isCopy(ent) && !networld::copyKey(slot << 8 | p.ram[p.flags + slot], o, pid))
                     continue;
-                if (isFan(o, pid) || personTaken(o, pid, 0))
+                if (isFan(o, pid) || personTaken(o, pid, 0) || follows(handleOf(ent)))
                     continue;
                 const float ds = d2(q[0], q[1], sp[0], sp[1]);
                 const float dx = q[0] - sp[0], dy = q[1] - sp[1], dd = std::sqrt(std::max(ds, 1e-4f));
@@ -1168,17 +1229,86 @@ namespace gtasa::wingman
             }
             return best;
         }
+        // the nearest person on foot this game's CJ faces (`dist`: how far), players left out; 0: nobody
+        uint32_t facedPerson(float &dist)
+        {
+            const uint32_t cj = cjEntity();
+            const Pool p = pool();
+            float me[3];
+            if (!posOf(cj, me) || !p.ok())
+                return 0;
+            const uint32_t p2 = sa_guest::rd32(::gtasa::addr::kPlayersPed + 0x1BCu);
+            const float head = facingRad(cj);
+            uint32_t best = 0;
+            dist = kRangeRecruit;
+            for (uint32_t slot = 0; slot < p.n; ++slot)
+            {
+                const uint32_t ent = p.objs + slot * kPedSize;
+                float q[3];
+                if (p.ram[p.flags + slot] & 0x80u || ent == cj || ent == p2 || puppet::isPlayerEntity(ent) || inCar(ent) || hpOf(ent) <= 0.0f || !posOf(ent, q))
+                    continue;
+                const float dx = q[0] - me[0], dy = q[1] - me[1], d = std::sqrt(dx * dx + dy * dy);
+                if (d < dist && std::abs(q[2] - me[2]) < 2.0f && facing(dx, dy, head))
+                    dist = d, best = handleOf(ent);
+            }
+            return best;
+        }
+        const char *g_recruitWhy = "-"; // diagnostics: what the last person asked said
+        void askAlong(uint32_t h, int64_t now)
+        {
+            const uint32_t e = entityOf(h);
+            if (follows(h))
+            {
+                g_recruitWhy = "sent_off";
+                std::erase_if(g_followers, [h](const Follower &f) { return f.ped == h; });
+                net::crowd::sendOff((int32_t)h);
+                line(h, say::kDismiss);
+                trainer::showToast("You send them off.", 2.5f);
+                return;
+            }
+            int owner = g_snap.myId;
+            uint16_t id = (uint16_t)h;
+            const bool copy = networld::isCopy(e);
+            const bool known = !copy || networld::copyKey(h, owner, id);
+            const auto fan = std::find_if(g_fans.begin(), g_fans.end(), [&](const Fan &f) { return f.owner == owner && f.id == id; });
+            const bool othersFan = fan != g_fans.end() && fan->star != g_snap.myId;
+            const bool sore = !copy && g_noListen.count(id) && g_noListen[id] > now;
+            const uint32_t cj = handleOf(cjEntity());
+            line(cj, say::kHiMale);
+            switch (recruitAnswer(kindOfPed(e), known && !othersFan && !personTaken(owner, id, 0) && net::crowd::mayRecruit((int32_t)h), sore, (int)g_followers.size()))
+            {
+            case rcCop:
+                g_recruitWhy = "cop";
+                line(h, say::kArrest, 600);
+                return trainer::showToast("A cop: \"Move along.\"", 3.0f);
+            case rcNo:
+                g_recruitWhy = "no";
+                line(h, say::kAnsNo, 600);
+                return trainer::showToast("They're not interested.", 3.0f);
+            case rcBusy:
+                g_recruitWhy = "busy";
+                return trainer::showToast("They're busy with someone else.", 3.0f);
+            case rcFull:
+                g_recruitWhy = "full";
+                return trainer::showToast("Your crew is full.", 3.0f);
+            case rcJoins: break;
+            }
+            g_recruitWhy = "joins";
+            if (fan != g_fans.end())
+                g_fans.erase(fan); // a fan of this CJ's stays for good
+            constexpr uint16_t kOpRelationship = 0x077A; // SET_CHAR_RELATIONSHIP, as the trainer's "friendly": a rival gang member would fight
+            queueJob(kOpRelationship, {Arg::integer((int32_t)h), Arg::integer(1), Arg::integer(0)}, h);
+            forgetJobsOf(h);
+            g_followers.push_back({h, now, 0, false, copy});
+            line(h, say::kAgreeGood, 600);
+            if (!net::crowd::recruit((int32_t)h, sa_clock::nowMsF(), [h](bool in) { followerHeard(h, in); }))
+                followerHeard(h, false);
+        }
         uint32_t g_keyEdges = 0;    // diagnostics: key presses seen, and what the last one did
         const char *g_keyWhy = "-";
         void keyPressed(int64_t now)
         {
             ++g_keyEdges, g_keyWhy = "invite";
-            if (!g_snap.online)
-            {
-                g_keyWhy = "offline";
-                trainer::showToast("Wingman needs another CJ: play online.", 3.0f);
-                return;
-            }
             if (inCar(cjEntity()))
                 return void(g_keyWhy = "car");
             if (missionOn())
@@ -1198,7 +1328,17 @@ namespace gtasa::wingman
             }
             if (mine())
                 return void(g_keyWhy = "busy");
-            const int other = facedPlayer();
+            int other = g_snap.online ? facedPlayer() : -1;
+            float personDist = 0, op[3], mp[3];
+            const uint32_t person = g_facedTest >= 0 ? 0 : facedPerson(personDist);
+            // the nearer of the two; somebody who follows already does not stand in the way of a CJ
+            if (other >= 0 && person && !follows(person) && playerAt(other, op) && posOf(cjEntity(), mp) && d2(op[0], op[1], mp[0], mp[1]) > personDist * personDist)
+                other = -1;
+            if (other < 0 && person)
+            {
+                g_keyWhy = "person";
+                return askAlong(person, now);
+            }
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 g_keyFace = g_faceInfo.empty() ? "-" : g_faceInfo;
@@ -1206,7 +1346,7 @@ namespace gtasa::wingman
             if (other < 0)
             {
                 g_keyWhy = "nobody_faced";
-                trainer::showToast("Face another CJ (within 3 m) to be his wingman.", 3.0f);
+                trainer::showToast("Face somebody (within 3 m): a person follows you, a CJ gets a wingman.", 3.0f);
                 return;
             }
             Combo c;
@@ -1508,6 +1648,17 @@ namespace gtasa::wingman
             freeBlocks(true);
         }
 
+        bool keyEdge()
+        {
+            int key;
+            {
+                std::lock_guard<std::mutex> lock(g_setMu);
+                key = g_key;
+            }
+            const bool down = ps2control::keyDown(key) && modscript::keysForGame(key), edge = down && !g_keyWas;
+            g_keyWas = down;
+            return edge;
+        }
         bool g_wasActive = false, g_wasMission = false;
         uint32_t g_frame = 0;
         int64_t g_slowAt = 0;
@@ -1543,6 +1694,10 @@ namespace gtasa::wingman
                     g_cfg = g_localCfg;
                 }
             }
+            if (!on && safe && !g_followers.empty())
+                sendFollowersOff();
+            if (on && safe)
+                followersFrame(now);
             if (!on || !safe || !g_snap.online)
             {
                 if (on && g_snap.online)
@@ -1558,7 +1713,13 @@ namespace gtasa::wingman
                     g_wasActive = false;
                 }
                 g_inbox.clear();
-                g_keyWas = false;
+                if (on && safe) // alone: people on the street still come along
+                {
+                    if (keyEdge() | (g_testJoin.exchange(0) != 0))
+                        keyPressed(now);
+                }
+                else
+                    g_keyWas = false;
                 if (!g_jobs.empty() && safe)
                     runJobs();
                 return;
@@ -1581,15 +1742,8 @@ namespace gtasa::wingman
             }
             g_inbox.clear();
             // the key (or a test's)
-            int key;
-            {
-                std::lock_guard<std::mutex> lock(g_setMu);
-                key = g_key;
-            }
-            const bool down = ps2control::keyDown(key) && modscript::keysForGame(key);
-            if ((down && !g_keyWas) || g_testJoin.exchange(0))
+            if (keyEdge() | (g_testJoin.exchange(0) != 0))
                 keyPressed(now);
-            g_keyWas = down;
             if (const int t = g_testInvite.exchange(-1); t >= 0)
             {
                 g_facedTest = t;
@@ -1640,6 +1794,9 @@ namespace gtasa::wingman
                                         c.tally.call[1].dir, c.tally.call[1].hit, c.tally.call[2].dir, c.tally.call[2].hit, c.tally.answer[0].dir, c.tally.answer[0].hit,
                                         c.tally.answer[1].dir, c.tally.answer[1].hit, c.tally.answer[2].dir, c.tally.answer[2].hit);
             }
+            out += sa_str::fmt<96>(" | recruits=%u recruit_why=%s followers=%zu", g_recruits, g_recruitWhy, g_followers.size());
+            for (const Follower &f : g_followers)
+                out += sa_str::fmt<64>(" | follower ped=%u in=%d copy=%d", f.ped, f.in ? 1 : 0, f.copy ? 1 : 0);
             for (const Fan &f : g_fans)
                 out += sa_str::fmt<96>(" | fan owner=%d id=%04x star=%d left_ms=%d", f.owner, f.id, f.star, (int)(f.until - msNow()));
             return out;
@@ -1681,7 +1838,7 @@ namespace gtasa::wingman
                 g_testInvite.store(id);
                 return reply("ok");
             }
-            if (v == "join") // as if the key were pressed with an invite up
+            if (v == "join") // as if the key were pressed (with an invite up: joins; facing a person: they follow, or are sent off)
             {
                 g_testJoin.store(1);
                 return reply("ok");

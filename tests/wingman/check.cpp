@@ -159,6 +159,17 @@ int main()
           "kinds by ped type");
     check(!listens(kCop) && !listens(kOther) && listens(kBum) && listens(kGang), "cops and mission people never listen");
 
+    // following: who comes along when the key is pressed at them
+    check(recruitAnswer(kCivMale, true, false, 0) == rcJoins && recruitAnswer(kCivFemale, true, false, 0) == rcJoins && recruitAnswer(kBum, true, false, 0) == rcJoins &&
+              recruitAnswer(kGang, true, false, kMaxFollowers - 1) == rcJoins,
+          "civilians, bums and gang members come along");
+    check(recruitAnswer(kGang, true, false, kMaxFollowers) == rcFull, "the eighth does not");
+    check(recruitAnswer(kCop, true, false, 0) == rcCop && recruitAnswer(kOther, true, false, 0) == rcNo && recruitAnswer(kCivMale, true, true, 0) == rcNo,
+          "nor a cop, a medic, or somebody who slapped a pair lately");
+    check(recruitAnswer(kCivMale, false, false, 0) == rcBusy, "nor somebody who is another's");
+    check(facing(0, 2, 1.5707963f) && facing(1, 2, 1.5707963f) && !facing(2, 1, 1.5707963f) && !facing(0, -2, 1.5707963f) && facing(0, -0.2f, 1.5707963f),
+          "faced: within 35 degrees of straight ahead, or right there");
+
     std::printf("wingman check: %s\n", g_fail ? "FAILED" : "ok");
     return g_fail ? 1 : 0;
 }
