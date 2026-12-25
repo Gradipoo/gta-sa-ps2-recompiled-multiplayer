@@ -145,6 +145,8 @@ namespace gtasa::coopstory
             float at[3] = {};     // where its CJ was at the last tick (netTick), and in which interior
             uint8_t atArea = 0, jumps = 0;
             bool atValid = false;
+            Clock::time_point outAt{}; // [sa fork] its mission selected the streets (04BB 0) while its CJ was in a room, which was here
+            float outFrom[3] = {};
         } L;
         std::atomic<bool> g_shareSpecials{false};  // the host: on a shared mission
         std::atomic<bool> g_followsA{false};       // [sa fork] a joiner: the host is on one and this game follows it
@@ -1220,7 +1222,11 @@ namespace gtasa::coopstory
             int32_t area = 0;
             size_t len = 0;
             if (intOperand(p, 20, area, len) && area >= 0 && area < 256)
+            {
                 L.area = (uint8_t)area;
+                if (area == 0 && L.here != 0 && L.mission >= 0 && L.shared && ram()[script + kScriptIsMission]) // [sa fork]
+                    L.outAt = Clock::now(), std::memcpy(L.outFrom, g_pos, sizeof L.outFrom);
+            }
             break;
         }
         case kOpStartCutscene:
@@ -1330,6 +1336,13 @@ namespace gtasa::coopstory
         {
             if (L.atValid && L.mission >= 0 && L.shared && !L.inCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM)
                 ++L.jumps, g_dirty = true;
+            // [sa fork] and out of a room, when its script did that and no door (the pizza place in "Ryder")
+            if (L.outAt != Clock::time_point{} && area == 0 && !L.inCut && std::hypot(x - L.outFrom[0], y - L.outFrom[1], z - L.outFrom[2]) > kHostJumpM)
+            {
+                if (L.mission >= 0 && L.shared && Clock::now() - L.outAt < std::chrono::seconds(5))
+                    ++L.jumps, g_dirty = true;
+                L.outAt = {};
+            }
         }
         else if (L.atValid && g_heard && (H.flags & kOnMission) && !A.frozenCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM &&
                  std::hypot(x - H.x, y - H.y) > 60.0f && g_fellAt != Clock::time_point{} && Clock::now() - g_fellAt < std::chrono::seconds(30))
