@@ -3,6 +3,7 @@
 
 #include "game/sa_lua.h"
 #include "game/sa_net.h"
+#include "game/sa_openmap.h" // [sa fork] the Open map mod opens the map whatever the rule says
 #include "game/sa_puppet.h" // [sa fork] the look picker
 #include "net/invite.h"
 #include "net/meet_address.h"
@@ -454,8 +455,11 @@ namespace ui::mppage
                          TR_NOOP("Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working."), [=] { flipTrainer(1); }, flipTrainer});
             r.push_back({Row::Choice, TR_NOOP("Players can hurt each other"), hurt ? TR_NOOP("On") : TR_NOOP("Off"),
                          TR_NOOP("On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it."), [=] { flipHurt(1); }, flipHurt});
-            r.push_back({Row::Choice, TR_NOOP("Whole map open"), map ? TR_NOOP("On") : TR_NOOP("Off"),
-                         TR_NOOP("On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes."), [=] { flipMap(1); }, flipMap});
+            if (gtasa::openmap::on()) // [sa fork] the mod opens it whatever the rule says: a switch here would do nothing
+                r.push_back({Row::Info, TR_NOOP("Whole map open"), TR_NOOP("On"), TR_NOOP("Your Open map mod is on, so the map is open for everybody. Switch it in F5 > Mods."), {}, {}});
+            else
+                r.push_back({Row::Choice, TR_NOOP("Whole map open"), map ? TR_NOOP("On") : TR_NOOP("Off"),
+                             TR_NOOP("On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes."), [=] { flipMap(1); }, flipMap});
             { // [sa fork] Story together (sa_coop_bridge.h)
                 const bool story = settings::value("coop.story_together") != 0;
                 const auto flipStory = [story](int) { settings::set("coop.story_together", story ? 0 : 1); };

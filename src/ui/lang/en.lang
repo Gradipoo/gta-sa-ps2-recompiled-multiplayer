@@ -510,6 +510,7 @@ Every button back to its place and size on this screen shape, size and opacity t
 Every controller back to Auto: the first connected plays player 1, the next player 2.	
 Every controller back to Auto: the pad pressed last plays player 1, another one you pressed player 2.	
 Every key of this mod goes back to the one the mod asks for.	
+Every part of the map is open: no roadblocks, and no police for being there. When you host, it is open for everyone in the game. Your story and saves stay as they are.	
 Every place of every region in one list, sorted by name.	
 Every place of every region in one list.	
 Every saved place: go there, replace it with where you stand now, or delete it.	
@@ -1231,6 +1232,7 @@ Open Windows' firewall page
 Open a key to choose another key (or pad buttons) for it, press it for the script (for a pad or a phone), or reset it. Changes are kept when the mod is updated or switched off and on, and are saved with your settings. The mod's files are not touched.	
 Open folder	
 Open it to switch to it, save the mods that are on into it, rename or delete it.	
+Open map	
 Open the list for what each one replaces and who wins it.	
 Open the menu	
 Open the menus with the pad	
@@ -1906,6 +1908,7 @@ The grass that grows on the ground. Simple is easier on a weak graphics chip.
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	
 The host chooses them.	
 The host chooses this.	
+The host decides whether the whole map is open in this game. Your own switch counts again when you leave.	
 The host did not come back.	
 The host ended the game.	
 The host has blocked you. You cannot join this game.	
@@ -2276,6 +2279,8 @@ You keep playing as always. Others can join while your game runs.
 You seem to be in another network than your friend.	
 You took its script access away, so its script stopped: {1}.	
 Your CJ	
+Your Open map mod is on, so the map is open for everybody. Switch it in F5 > Mods.	
+Your own mission has ended, so that you can join. You can start it again later.	
 Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again.	
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	
@@ -2491,7 +2496,6 @@ zip > mods folder > Install all
 {0} does not have: {1}	
 {0} got you	
 {0} got {1}	
-Your own mission has ended, so that you can join. You can start it again later.	
 {0} has another version of: {1}	
 {0} has other map mods: houses and roads can differ	
 {0} has other mods: houses, roads, cars and scripts can differ	

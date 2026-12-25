@@ -35,6 +35,7 @@
 #include "game/sa_net_upon.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
+#include "game/sa_openmap.h" // [sa fork] the Open map mod
 #include "game/sa_net_marks.h"
 #include "game/sa_net_modnames.h"
 #include "game/sa_net_fight.h"
@@ -320,6 +321,8 @@ namespace gtasa::net
         double g_leanUntil = 0, g_leanAgain = 0; // it leans out of it with a gun
         bool g_leanAimed = false;                // with the aim button
         bool g_mapOpen = false;                  // the host's "Whole map open"
+        bool g_modInRules = false;               // [sa fork] hostRules() last had the Open map mod on (g_mutex)
+        uint8_t hostRules();
         uint8_t g_rules = 0;                     // what the host has chosen, as of this frame
         int g_hitBy = -1;                        // who hurt this player last
         double g_hitAt = 0;
@@ -2158,7 +2161,7 @@ namespace gtasa::net
                 }
                 if (here)
                     rodeOffline(sa_clock::nowMsF());
-                return radio::hearDriver(0, sa_clock::nowMsF()), wholemap::frame(false, here, sa_clock::nowMsF());
+                return radio::hearDriver(0, sa_clock::nowMsF()), wholemap::frame(openmap::mapOpen({.mod = openmap::on()}), here, sa_clock::nowMsF());
             }
             if (!here && g_hadPlayer)
                 forgetWorld();
@@ -2173,7 +2176,7 @@ namespace gtasa::net
             watch::markOwn(me);
             fight::markFallen(me);
             int own = -1;
-            bool in = false;
+            bool in = false, guest = false;
             uint8_t players = 0;
             double stateAge[sa_net::kMaxPlayers] = {}, theirNow[sa_net::kMaxPlayers] = {}; // [sa fork]
             std::string names[sa_net::kMaxPlayers];
@@ -2210,6 +2213,9 @@ namespace gtasa::net
                 own = g_session->id();
                 players = g_session->players();
                 in = g_session->phase() == sa_net::Phase::Hosting || g_session->phase() == sa_net::Phase::Joined;
+                guest = own > 0 && (in || g_session->lost());
+                if (g_session->phase() == sa_net::Phase::Hosting && openmap::on() != g_modInRules)
+                    g_session->setRules(hostRules()); // [sa fork] the Open map mod switched on or off while hosting
                 g_rules = in ? g_session->rules() : uint8_t{0};
                 if (!g_session->lost()) // a lost line changes nothing about the map while the game looks for the host
                     g_mapOpen = g_rules & sa_net::WholeMap;
@@ -2265,7 +2271,8 @@ namespace gtasa::net
                         addNews(News::Event, e.from, e);
             }
             trainer::setForbidden(g_rules & sa_net::NoTrainer || fight::fighting());
-            wholemap::frame(g_mapOpen && (g_missionLock || !sa_guest::onMission()), here, now); // looking for the host, a mission may run: it wants its own map
+            // looking for the host, a mission may run: it wants its own map
+            wholemap::frame(openmap::mapOpen({.guest = guest, .rule = g_mapOpen, .ownMission = sa_guest::onMission() && !g_missionLock, .mod = openmap::on()}), here, now);
             if (here)
             {
                 touch::lookAtPlayer(now);
@@ -2476,6 +2483,12 @@ namespace gtasa::net
         {
             return static_cast<uint8_t>((hostChose("net.trainer", openForTests()) ? 0 : sa_net::NoTrainer) | (settings::state("net.hurt") == "1" ? sa_net::PlayersHurt : 0) |
                                         (settings::state("net.map") == "0" ? 0 : sa_net::WholeMap));
+        }
+        // [sa fork] what a host sends: the saved choices, with the map open when the Open map mod is on. g_mutex is held.
+        uint8_t hostRules()
+        {
+            g_modInRules = openmap::on();
+            return static_cast<uint8_t>(savedRules() | (g_modInRules ? sa_net::WholeMap : 0));
         }
         // A phone with another app in front: both loops of the game stand, but the system lets the program run on for a while. This
         // thread only answers the others meanwhile, so the host's game stays up as long as that lasts. It ends with the session.
@@ -2696,7 +2709,7 @@ namespace gtasa::net
             // a game others take part in is not the one the achievements were made for
             achievements::cheatUsed("multiplayer");
             if (host)
-                g_session->setRules(savedRules()), g_session->setGuard(false, askFirst()), applyBlocked(), openRoom();
+                g_session->setRules(hostRules()), g_session->setGuard(false, askFirst()), applyBlocked(), openRoom();
             g_lastPhase = g_session->phase();
             g_lastPlayers = 0;
             std::fill(std::begin(g_welcome), std::end(g_welcome), 0.0);
@@ -3213,7 +3226,7 @@ namespace gtasa::net
         settings::setState({{"net.trainer", trainerAllowed ? "1" : "0"}, {"net.hurt", hurting ? "1" : "0"}, {"net.map", mapOpen ? "1" : "0"}});
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_session && g_session->phase() == sa_net::Phase::Hosting)
-            g_session->setRules(savedRules());
+            g_session->setRules(hostRules());
     }
     std::string joinGame(const std::string &address, const std::string &code)
     {

@@ -32,8 +32,8 @@ int main(int argc, char **argv)
     const fs::path mods = tmp / "mods"; // not there yet: made
 
     std::vector<std::string> w = gtasa::coopmods::seedModFolders(mods);
-    check(w == std::vector<std::string>{"trash-talk", "wingman"}, "an empty (missing) mods folder gets trash-talk and wingman");
-    for (const char *m : {"trash-talk", "wingman"})
+    check(w == std::vector<std::string>{"trash-talk", "wingman", "open-map"}, "an empty (missing) mods folder gets trash-talk, wingman and open-map");
+    for (const char *m : {"trash-talk", "wingman", "open-map"})
     {
         const std::string got = readAll(mods / m / "mod.ini"), want = readAll(root / "examples" / "mods" / m / "mod.ini");
         check(!want.empty() && got == want, std::string(m) + "/mod.ini is examples/mods/" + m + "/mod.ini");

@@ -75,3 +75,16 @@ heat.type = toggle
 heat.default = on
 heat.help = A slap starts a CJ Trash Talk feud between the star and the wingman, or turns an existing one up by one (needs Trash Talk on at the host). The host's value counts.
 )SAMODINI"},
+{"open-map", R"SAMODINI(name=Open map
+version=1.0
+author=gta-sa-ps2-recompiled-multiplayer
+category=scripts
+description=Every part of the map is open from the start: San Fierro, Las Venturas, the desert and the countryside. No roadblocks, and no four stars for being there. Works alone and online, where the host's choice counts for everyone. Your story and your saves stay as they are. Off until you switch it on here.
+priority=50
+
+[settings]
+enabled.label = Enabled
+enabled.type = toggle
+enabled.default = off
+enabled.help = On: go anywhere, in missions too. When you host, the map is open for everyone in the game. Shops and save houses the story has not opened yet stay closed. Turned off while you are in a closed part, you have 3 minutes to drive back before the police come.
+)SAMODINI"},

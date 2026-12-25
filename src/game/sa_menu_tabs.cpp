@@ -5,6 +5,7 @@
 
 #include "game/sa_cleo.h"
 #include "game/sa_fork.h"
+#include "game/sa_openmap.h" // [sa fork] the Open map mod's switch
 #include "game/sa_coopmods.h" // [sa] the co-op mods' switches (the host's count for everyone)
 #include "game/sa_modkeys.h"
 #include "game/sa_modkeymap.h"
@@ -1216,6 +1217,31 @@ namespace gtasa::menu
             rows.push_back(std::move(r));
         }
     }
+    // [sa fork] The Open map mod (sa_openmap.h): its switch beside the co-op mods'. In somebody else's game the host's map counts.
+    void openMapRow(std::vector<Row> &rows)
+    {
+        if (!openmap::installed())
+            return; // switched off or taken out: the mod list below has it
+        const net::Status st = net::status();
+        if (net::connected() && st.id > 0)
+        {
+            rows.push_back(info("Open map", st.rules & sa_net::WholeMap ? "on (host)" : "off (host)", "The host decides whether the whole map is open in this game. Your own switch counts again when you leave."));
+            return;
+        }
+        const bool on = openmap::on();
+        Row r;
+        r.kind = Row::Toggle;
+        r.label = "Open map";
+        r.on = on;
+        r.value = on ? "on" : "off";
+        r.enter = r.left = r.right = [on] {
+            std::string why;
+            const bool ok = openmap::flip(!on, why);
+            trainer::showToast(!ok ? why : on ? "Open map off" : "Open map on");
+        };
+        r.help = "Every part of the map is open: no roadblocks, and no police for being there. When you host, it is open for everyone in the game. Your story and saves stay as they are.";
+        rows.push_back(std::move(r));
+    }
     void openModKeys(const std::string &folder)
     {
         g_detailMod = folder;
@@ -1321,6 +1347,7 @@ namespace gtasa::menu
             on += c.enabled ? 1u : 0u;
         rows.push_back(info("Installed mods", ui::gametext::tagged("{0} on", {std::to_string(on)}),
                             tagged("{0} mods installed, {1} on.", {std::to_string(g_c.cards.size()), std::to_string(on)}) + "\n\n" + tagged("One folder is one mod. Some changes apply at the next start.", {})));
+        openMapRow(rows);
         coopModRows(rows); // [sa fork] the co-op mods' switches (moved here from Play online)
         if (modmgr::available())
             rows.push_back(profileHomeRow());
