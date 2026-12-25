@@ -1040,7 +1040,7 @@ namespace gtasa::coopstory
         if (hud::watches(op))
         {
             std::lock_guard<std::mutex> lock(g_mu);
-            hud::observe(ip, op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
+            hud::observe(script, ip, op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
         }
         if (props::watches(op))
         {

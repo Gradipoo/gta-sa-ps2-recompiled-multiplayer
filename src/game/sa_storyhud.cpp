@@ -3,6 +3,7 @@
 #include "game/sa_coopstory_core.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_world.h"
+#include "game/sa_storymarks.h"
 #include "util/strfmt.h"
 
 #include <algorithm>
@@ -18,6 +19,8 @@ namespace gtasa::coopstory::hud
         constexpr uint16_t kClock = 0x014E, kClockText = 0x03C3, kClockOff = 0x014F, kClockStands = 0x0396, kCounter = 0x0150, kCounterText = 0x03C4, kCounterLine = 0x04F7,
                            kCounterOff = 0x0151;
         constexpr uint16_t kBlips[] = {0x0186, 0x0187, 0x0188, 0x018A, 0x02A7, 0x02A8, 0x04CE, 0x0570, 0x03DC}; // for a car, a person, a thing, a place; with a picture ...
+        constexpr uint16_t kBlipDoor = 0x08DC; // SET_BLIP_ENTRY_EXIT
+        constexpr float kDoorStep = 0.25f;
         constexpr uint16_t kSpriteBlip = 0x02A8, kBlipForCar = 0x0186, kBlipForChar = 0x0187;
         constexpr uint32_t kBlipEntity = 0x4, kBlipSize = 0x1C, kBlipShow = 0x26;
         constexpr double kAgainMs = 2000.0, kMovesMs = 400.0;
@@ -25,6 +28,12 @@ namespace gtasa::coopstory::hud
         // ---- the host's ----
         Shown g_clock{}, g_counter[kMostCounters] = {};
         std::vector<uint32_t> g_mine; // the mission's blips, by handle
+        struct Door
+        {
+            int16_t at[2] = {};
+            uint8_t within = 0;
+        };
+        std::map<uint32_t, Door> g_doors; // and the entrances some of them are tied to
         bool g_making = false;
         bool g_before[n::kTraceCount] = {};
         std::vector<uint8_t> g_told;
@@ -47,6 +56,7 @@ namespace gtasa::coopstory::hud
             bool busy = false, gone = false;
             uint8_t sprite = 0;
             int32_t on = 0; // the copy it goes with, 0: a place
+            Door door{};    // told to the game
         };
         std::map<uint32_t, Here> g_shown; // by the host's handle
         uint32_t g_round = 0;
@@ -77,6 +87,8 @@ namespace gtasa::coopstory::hud
             b = {};
             b.on = kNobody, b.which = handle, b.colour = rd32(t), b.size = static_cast<uint8_t>(sa_guest::rd8(t + kBlipSize)), b.sprite = static_cast<uint8_t>(sa_guest::rd8(t + n::kTraceSprite));
             b.flags = static_cast<uint8_t>(sa_guest::rd8(t + n::kTraceFlags)), b.show = static_cast<uint8_t>(sa_guest::rd8(t + kBlipShow) & 3);
+            if (const auto it = g_doors.find(handle); it != g_doors.end())
+                std::copy(it->second.at, it->second.at + 2, b.door), b.doorWithin = it->second.within;
             const int type = sa_guest::rd8(t + kBlipShow) >> 2 & 15;
             readVec(t + n::kTracePos, b.pos);
             if (type >= 1 && type <= 3) // it goes with a car, a person or a thing
@@ -112,8 +124,8 @@ namespace gtasa::coopstory::hud
         }
     }
 
-    bool watches(uint16_t op) { return g_making || (op >= kClock && op <= kCounterOff) || op == kClockText || op == kClockStands || op == kCounterText || op == kCounterLine || std::find(std::begin(kBlips), std::end(kBlips), op) != std::end(kBlips); }
-    void observe(uint32_t ip, uint16_t op, bool mission)
+    bool watches(uint16_t op) { return g_making || op == kBlipDoor || (op >= kClock && op <= kCounterOff) || op == kClockText || op == kClockStands || op == kCounterText || op == kCounterLine || std::find(std::begin(kBlips), std::end(kBlips), op) != std::end(kBlips); }
+    void observe(uint32_t script, uint32_t ip, uint16_t op, bool mission)
     {
         settle();
         if (!mission)
@@ -132,6 +144,23 @@ namespace gtasa::coopstory::hud
             p[k] = static_cast<uint8_t>(sa_guest::rd8(ip + 2 + k));
         size_t at = 0, len = 0;
         int32_t var = 0, way = 0, line = 0;
+        if (op == kBlipDoor)
+        {
+            const auto word = [script](bool global, uint32_t k) { return marks::wordOf(script, global, k); };
+            int kind = 0;
+            float v[3];
+            if (!numberOperand(p, sizeof p, var, at, kind) || !kind)
+                return;
+            for (float &x : v)
+            {
+                if (!floatValue(p + at, sizeof p - at, word, x, len))
+                    return;
+                at += len;
+            }
+            if (std::fabs(v[0]) < 8000.0f && std::fabs(v[1]) < 8000.0f && v[2] >= 1.0f && g_doors.size() < 200)
+                g_doors[word(kind == 1, static_cast<uint32_t>(var))] = {{static_cast<int16_t>(std::lround(v[0] / kDoorStep)), static_cast<int16_t>(std::lround(v[1] / kDoorStep))}, static_cast<uint8_t>(std::min(v[2], 200.0f))};
+            return;
+        }
         if (op == kClockStands)
             return void(intOperand(p, sizeof p, way, len) ? g_clock.line = way ? 1 : 0 : 0);
         if (p[0] != 2) // a script-wide variable, as every mission has it
@@ -181,7 +210,7 @@ namespace gtasa::coopstory::hud
     }
     void forgetMine()
     {
-        g_clock = {}, g_mine.clear(), g_making = false;
+        g_clock = {}, g_mine.clear(), g_doors.clear(), g_making = false;
         std::fill(std::begin(g_counter), std::end(g_counter), Shown{});
     }
     void tell(double now, bool on, std::vector<std::vector<uint8_t>> &out)
@@ -202,6 +231,7 @@ namespace gtasa::coopstory::hud
             c.value = c.var ? value(c.var) : 0;
         std::vector<Blip> blips;
         std::erase_if(g_mine, [](uint32_t w) { return !traceOf(w); });
+        std::erase_if(g_doors, [](const auto &d) { return !traceOf(d.first); });
         for (const uint32_t w : g_mine)
             if (Blip b; blips.size() < kMostBlips && blipNow(w, b))
             {
@@ -356,9 +386,12 @@ namespace gtasa::coopstory::hud
                             at->second.busy = false, at->second.handle = r.ok ? r.out[0].asInt() : 0;
                         }))
                         return;
-                    g_shown[b.which] = {0, true, false, b.sprite, on};
+                    g_shown[b.which] = {0, true, false, b.sprite, on, {}};
                     continue;
                 }
+                if (Door &d = it->second.door; b.doorWithin && !it->second.busy && traceOf(static_cast<uint32_t>(it->second.handle)) && (d.within != b.doorWithin || d.at[0] != b.door[0] || d.at[1] != b.door[1]) &&
+                                               tryRun(kBlipDoor, {i(it->second.handle), f(b.door[0] * kDoorStep), f(b.door[1] * kDoorStep), f(b.doorWithin)}))
+                    d = {{b.door[0], b.door[1]}, b.doorWithin};
                 if (const uint32_t t = it->second.busy ? 0 : traceOf(static_cast<uint32_t>(it->second.handle)); t && g_news)
                 {
                     if (!it->second.on) // else the game follows it
@@ -389,7 +422,7 @@ namespace gtasa::coopstory::hud
     }
     void worldGone()
     {
-        ++g_round, g_shown.clear(), g_own.clear(), g_mine.clear(), g_making = false, g_news = true;
+        ++g_round, g_shown.clear(), g_own.clear(), g_mine.clear(), g_doors.clear(), g_making = false, g_news = true;
         std::fill(std::begin(g_here), std::end(g_here), Shown{});
     }
     std::string report()
