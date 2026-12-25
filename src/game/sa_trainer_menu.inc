@@ -28,7 +28,8 @@
             Experimental, // [sa] Experimental page (sa_trainer_quest.inc); arg = quest::Page
             Mods,         // [sa] unified menu: the Mods tab (sa_menu_tabs.cpp); arg = menu::ModsPage
             Cleo,         // [sa] unified menu: the CLEO tab
-            Link          // [sa] a tab that opens a page of its own (Multiplayer; arg 1: Achievements): one row that does it
+            Link,         // [sa] a tab that opens a page of its own (Multiplayer; arg 1: Achievements): one row that does it
+            TeleportPlayers // [sa fork] Teleport > Teleport to a player: who else is in the online game
         };
         struct Level : ui::tabmenu::Cursor
         {
@@ -65,6 +66,24 @@
         }
 
         using sa_util::lower; // std::tolower byte by byte (util/str.h)
+        // [sa fork] the others in the online game, for Teleport > Teleport to a player
+        struct OtherPlayer
+        {
+            int player;
+            std::string name, where; // `where`: in the words of the Multiplayer page
+        };
+        bool inOnlineGame(const net::Status &s) { return s.phase == sa_net::Phase::Hosting || s.phase == sa_net::Phase::Joined; }
+        std::vector<OtherPlayer> otherPlayers(const net::Status &s)
+        {
+            std::vector<OtherPlayer> r;
+            if (inOnlineGame(s))
+                for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                    if (const net::Person &w = s.people[p]; p != s.id && w.here)
+                        r.push_back({p, w.name, w.riding      ? std::string(TR_NOOP("In your car"))
+                                                : w.away >= 0 ? gt::tagged("{0} m away", {std::to_string(static_cast<int>(w.away + 0.5f))})
+                                                              : std::string(TR_NOOP("Not in the streets"))});
+            return r;
+        }
         std::vector<std::string> regionNames()
         {
             std::vector<std::string> r;
@@ -88,6 +107,7 @@
             case Lv::Weapons: return "Weapons";
             case Lv::Teleport: return "Teleport";
             case Lv::TeleportList: return "Places";
+            case Lv::TeleportPlayers: return "Players";
             case Lv::World: return "World / Time";
             case Lv::Weather: return "Weather";
             case Lv::Misc: return "Misc / Debug";
@@ -515,6 +535,13 @@
                 }
                 rows.push_back(action("Teleport to the map marker", [] { plTeleportMarker(); })); // [sa] the marker set on the pause menu map
                 rows.back().help = "Moves you to the marker you set on the pause menu map. Does nothing without one.";
+                { // [sa fork]
+                    const net::Status online = net::status();
+                    Row r = sub("Teleport to a player", Lv::TeleportPlayers);
+                    r.value = inOnlineGame(online) ? std::to_string(otherPlayers(online).size()) : std::string(TR_NOOP("offline"));
+                    r.help = TR_NOOP("The others in your online game. Pick one and Enter puts you beside them.");
+                    rows.push_back(std::move(r));
+                }
                 const std::vector<std::string> regions = regionNames();
                 auto rank = [](const std::string &n) {
                     static const char *const kOrder[] = {"Los Santos", "San Fierro", "Las Venturas", "Countryside / desert", "Airports", "Safehouses", "Interiors", "Two-player markers"};
@@ -565,6 +592,20 @@
                 back.value = g_ui.haveSaved ? "set" : "none";
                 back.help = "Moves you back to the spot you marked with Mark this spot.";
                 rows.push_back(std::move(back));
+                break;
+            }
+            case Lv::TeleportPlayers: // [sa fork] the same way there as Multiplayer > a name > Go to this player (sa_net.cpp visit(), which says why not)
+            {
+                const net::Status online = net::status();
+                const std::vector<OtherPlayer> others = otherPlayers(online);
+                for (const OtherPlayer &o : others)
+                {
+                    Row r = action(o.name, [o] { net::goToPlayer(o.player, o.name); }, o.where);
+                    r.help = TR_NOOP("Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.");
+                    rows.push_back(std::move(r));
+                }
+                if (others.empty())
+                    rows.push_back(info(inOnlineGame(online) ? TR_NOOP("Nobody else is in your game yet.") : TR_NOOP("You are not in an online game. Host or join one under Multiplayer."), ""));
                 break;
             }
             case Lv::TeleportList:
