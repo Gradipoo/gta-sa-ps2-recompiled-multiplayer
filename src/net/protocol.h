@@ -1,7 +1,7 @@
 // [sa] The multiplayer protocol (docs/MULTIPLAYER.md): THE one place that says what is on the wire. Header-only standard C++, no
 // sockets, no game: tests/net/net_test.cpp includes it alone.
 //
-// UDP, one datagram = one message. All numbers are little endian, floats are IEEE 754 single, sizes are fixed (but for 11 and 13): a datagram whose
+// UDP, one datagram = one message. All numbers are little endian, floats are IEEE 754 single, sizes are fixed (but for 7, 11 and 13): a datagram whose
 // length is not exactly the length of its type is dropped. Every field is checked in decodeMessage(); a message is used whole or not at all.
 //
 //   header (12 bytes)   u32 magic "SAnt" | u16 kProtocol | u8 type | u8 0 | u32 token (0 until the host gave one)
@@ -15,7 +15,8 @@
 //                         (the host sends everybody's, a guest only its own, in its own place), Clock (the host's), u8 rules (the host's, Rules), 2 x u8 0,
 //                         [sa fork] 8 x u8 way (the host's: how long there and back to each player, in kWayStep ms; 0: not known)
 //   6 Pong        both    u32 time (copied from the Ping), [sa fork] u8 how many of a hundred datagrams from there got lost lately, 3 x u8 0
-//   7 State       both    PlayerState, see encodeState(); the host passes every guest's on to the other guests
+//   7 State       both    PlayerState, see encodeState(); the host passes every guest's on to the other guests. [sa fork] kViewBytes longer while
+//                         a driver shows the passengers a cinematic camera
 //   8 Leave       both    u8 reason, 3 x u8 0
 //   9 Look        anyone  u32 nonce, zeros up to kHelloBytes: "is there a game?", sent to the whole home network while the page is open
 //  10 Here        host    u32 nonce, u32 gameVersion, u8 players (how many), u8 maxPlayers, u8 1 when it asks for a code, u8 0, name[16] (the host's)
@@ -45,6 +46,7 @@
 #pragma once
 
 #include "net/seal.h"
+#include "net/carview.h"
 #include "util/bytes.h"
 
 #include <algorithm>
@@ -59,10 +61,11 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 111; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots
+    constexpr uint16_t kProtocol = 112; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots; 112: PlayerState::view
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
+    constexpr size_t kViewBytes = 22; // [sa fork] more of a State that has a `view`
     constexpr size_t kNameBytes = 16;
     constexpr double kWayStep = 4.0; // [sa fork] Ping's `way`
     constexpr int kMaxEventValues = 16;
@@ -150,6 +153,8 @@ namespace sa_net
             for (int k = 0, at = 0; k < 3; at += 11, ++k)
                 on[k] = static_cast<float>(static_cast<int>(v >> at & (k < 2 ? 0x7FFu : 0x3FFu)) - kOnMost[k]) * kOnStep;
         }
+        bool shows = false;     // [sa fork] a driver's, with friends in the car: `view` is their cinematic camera. Bit 128 of the radio's byte
+        CarView view;
         float aim[2] = {};      // where it points a weapon: radians, 0 = north, and up
         float quat[4] = {0, 0, 0, 1}; // x, y, z, w; length 1
     };
@@ -249,7 +254,7 @@ namespace sa_net
     constexpr float kMaxXY = 20000.0f, kMinZ = -1000.0f, kMaxZ = 5000.0f, kMaxSpeed = 400.0f, kPi = 3.14159265f;
     constexpr uint16_t kFirstVehicle = 400, kLastVehicle = 611;
     constexpr uint8_t kLastWeapon = 46;
-    constexpr uint8_t kRadioOff = 12;
+    constexpr uint8_t kRadioOff = 12, kShows = 128;
 
     // the datagram length of a type; 0: no such type
     inline size_t messageBytes(Type t)
@@ -262,7 +267,7 @@ namespace sa_net
         case Type::Refuse: return kHeaderBytes + 8;
         case Type::Ping: return kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + kMaxPlayers;
         case Type::Pong: return kHeaderBytes + 8;
-        case Type::State: return kStateBytes;
+        case Type::State: return kStateBytes; // [sa fork] and kViewBytes when it `shows`
         case Type::Leave: return kHeaderBytes + 4;
         case Type::Look: return kHelloBytes;
         case Type::Here: return kHeaderBytes + 12 + kNameBytes;
@@ -348,6 +353,8 @@ namespace sa_net
             return false;
         if (s.how & PlayerState::Upon && (s.flags & PlayerState::InVehicle || s.ride >= kMaxPlayers || s.ride == s.id))
             return false;
+        if (s.shows && (!(s.flags & PlayerState::InVehicle) || s.seat || !s.view.valid()))
+            return false;
         if (!(s.flags & PlayerState::InVehicle))
             return true;
         if (s.seat && s.ride >= kMaxPlayers)
@@ -391,7 +398,28 @@ namespace sa_net
             for (int i = 0; i < 4; ++i)
                 q[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 2 * i))) / 32767.0f;
         }
-        // the 70 bytes of a State after the header
+        // [sa fork] the camera of a driver, after everything else of the State: u8 shot, u8 0, i16 off[3] (cm), i16 front[3], i16 up[3] (32000 = 1), u16 fov (hundredths of a degree)
+        inline void encodeView(std::vector<uint8_t> &o, const CarView &v)
+        {
+            const auto put = [&o](float x, float step) { sa_util::putLe16(o, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::fmax(-32767.0f, std::fmin(32767.0f, x / step)))))); };
+            o.push_back(v.shot), o.push_back(0);
+            for (float x : v.off)
+                put(x, CarView::kOffStep);
+            for (float x : v.front)
+                put(x, CarView::kUnitStep);
+            for (float x : v.up)
+                put(x, CarView::kUnitStep);
+            put(v.fov, CarView::kFovStep);
+        }
+        inline void decodeView(const uint8_t *p, CarView &v)
+        {
+            const auto get = [p](int at, float step) { return static_cast<float>(static_cast<int16_t>(sa_util::le16(p + at))) * step; };
+            v.shot = p[0];
+            for (int k = 0; k < 3; ++k)
+                v.off[k] = get(2 + 2 * k, CarView::kOffStep), v.front[k] = get(8 + 2 * k, CarView::kUnitStep), v.up[k] = get(14 + 2 * k, CarView::kUnitStep);
+            v.fov = get(20, CarView::kFovStep);
+        }
+        // the 70 bytes of a State after the header, and its view
         inline void encodeState(std::vector<uint8_t> &o, const PlayerState &s)
         {
             o.push_back(s.id), o.push_back(s.area), o.push_back(s.weapon), o.push_back(s.seat);
@@ -409,13 +437,15 @@ namespace sa_net
             else
                 sa_util::putLe16(o, packModel(s.model, s.extra)), sa_util::putLe16(o, s.carHealth);
             o.push_back(s.colour[0]), o.push_back(s.colour[1]);
-            o.push_back(s.ride), o.push_back(s.radio);
+            o.push_back(s.ride), o.push_back(static_cast<uint8_t>(s.radio | (s.shows ? kShows : 0)));
             putQuat(o, s.quat); // 16 bits each: 32767 = 1.0
             for (float a : s.aim) // 10000 = 1 radian
                 sa_util::putLe16(o, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::fmax(-3.2f, std::fmin(3.2f, a)) * 10000.0f))));
             sa_util::putLe16(o, s.skin);
             o.push_back(s.taken), o.push_back(s.fullHealth);
             o.push_back(s.follows), o.push_back(s.how);
+            if (s.shows)
+                encodeView(o, s.view);
         }
         inline void decodeState(const uint8_t *p, PlayerState &s)
         {
@@ -429,11 +459,13 @@ namespace sa_net
                 s.unpackOn(sa_util::le32(p + 44));
             else
                 s.model = unpackModel(sa_util::le16(p + 44), s.extra), s.carHealth = sa_util::le16(p + 46);
-            s.colour[0] = p[48], s.colour[1] = p[49], s.ride = p[50], s.radio = p[51];
+            s.colour[0] = p[48], s.colour[1] = p[49], s.ride = p[50], s.radio = p[51] & (kShows - 1), s.shows = (p[51] & kShows) != 0;
             for (int i = 0; i < 2; ++i)
                 s.aim[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 60 + 2 * i))) / 10000.0f;
             getQuat(p + 52, s.quat);
             s.skin = sa_util::le16(p + 64), s.taken = p[66], s.fullHealth = p[67], s.follows = p[68], s.how = p[69];
+            if (s.shows)
+                decodeView(p + 70, s.view);
         }
         // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 type, u16 model, u16 driver,
         // u8 colours[2] (a person: weapon, target | shots << 4), u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4].
@@ -563,7 +595,7 @@ namespace sa_net
             o.insert(o.end(), m.way, m.way + kMaxPlayers);
             break;
         case Type::Pong: sa_util::putLe32(o, m.time), o.push_back(m.lost); break;
-        case Type::State: detail::encodeState(o, m.state); break;
+        case Type::State: detail::encodeState(o, m.state); return o; // [sa fork] with its view
         case Type::Leave: o.push_back(static_cast<uint8_t>(m.reason)); break;
         case Type::Look: sa_util::putLe32(o, m.nonce); break;
         case Type::Here:
@@ -598,7 +630,7 @@ namespace sa_net
             out.nonce = sa_util::le32(b);
             return Decoded::OtherProtocol;
         }
-        if (messageBytes(out.type) == 0 || (out.type == Type::Crowd || out.type == Type::Event ? n < messageBytes(out.type) : n != messageBytes(out.type)))
+        if (messageBytes(out.type) == 0 || (out.type == Type::Crowd || out.type == Type::Event || out.type == Type::State ? n < messageBytes(out.type) : n != messageBytes(out.type)))
             return Decoded::Bad;
         auto reason = [&](uint8_t v) {
             out.reason = static_cast<Reason>(v);
@@ -638,6 +670,8 @@ namespace sa_net
                 return Decoded::Bad;
             break;
         case Type::State:
+            if (n != kStateBytes + (b[51] & kShows ? kViewBytes : 0))
+                return Decoded::Bad;
             detail::decodeState(b, out.state);
             return validState(out.state) ? Decoded::Ok : Decoded::Bad;
         case Type::Leave: return reason(b[0]);

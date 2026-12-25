@@ -141,6 +141,8 @@ namespace sa_net
                     out.on[c] = a.on[c] + (b.on[c] - a.on[c]) * k;
             out.heading = wrapAngle(a.heading + wrapAngle(b.heading - a.heading) * k);
             mixQuat(a.quat, b.quat, k, out.quat);
+            if (a.shows && b.shows && a.view.shot == b.view.shot) // [sa fork] over a cut: the one or the other, as `out` is
+                out.view = CarView::mix(a.view, b.view, k);
             return true;
         }
 

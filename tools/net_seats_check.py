@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """More friends than seats, and the radio in a shared car (docs/MULTIPLAYER.md), with three real hidden games.
 
-    python3 tools/net_seats_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--link 25 5 1] [--only radio,full]
+    python3 tools/net_seats_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--link 25 5 1] [--only radio,full,cinema]
 
 Radio: the passengers hear the driver's station, follow a change and "off", cannot change it themselves, nothing starts over while nothing
 changes, and afterwards each has a radio of their own again. Seats: a full car at every door, the last seat for two at the same moment, a
-passenger or the driver who gets out or leaves the game, a seat one of the game's own people has. Exits non-zero when a check fails.
+passenger or the driver who gets out or leaves the game, a seat one of the game's own people has. Cinema: the
+driver's cinematic camera is everybody's in the car, cut at the same moment, and each has their own view again afterwards. Exits non-zero when a check fails.
 """
 import os
 import re
@@ -24,6 +25,7 @@ from net_play_check import field, together, waitFor  # noqa: E402
 ADDRESS = "127.0.0.1:7845"
 RADIO, STARTED = 0x881940, 0x5C  # the radio, and when its track was started
 OFF = 12
+ZOOM = 0x6FE530 + 0xB4  # the view the camera button has chosen in a vehicle (src/game/sa_addr.h kCamCarZoom): 0 bumper, 1 to 3, 5 cinematic
 INFERNUS, SULTAN, POLICE, BIKE = 411, 560, 596, 522
 
 
@@ -320,7 +322,81 @@ def full(t):
     t.well("somebody's seat")
 
 
-CASES = (("radio", radio), ("full", full))
+def cinema(t):
+    check = t.check
+    driver, a, b = t.games
+    n = t.number(driver)
+
+    def zoom(g, to=None):
+        if to is not None:
+            g.send("poke 0x%x %s" % (ZOOM, struct.pack("<I", to).hex()))
+        return struct.unpack("<I", guest_bytes(g, ZOOM, 4))[0]
+
+    def tells():
+        return (field(driver, "cinema") or "0").split(",")[0] == "1"
+
+    def follows(g):
+        return (field(g, "cinema") or "0,0").split(",")[1] != "0"
+
+    def seen(g):
+        """the camera from the middle of the driver's car, and the way it looks, all of one frame"""
+        r = g.send("net")
+        cam = [float(v) for v in re.search(r" cam=(\S+)", r).group(1).split(",")]
+        here = parse_net(r)
+        car = here["me"] if g is driver else here["others"].get(n)
+        return [cam[1 + k] - car[1 + k] for k in range(3)], cam[4:7]
+
+    def apart():
+        """how far each passenger's camera is from the driver's (m), and how much of the way they look is the same (1: all)"""
+        got = {}
+        together(*[lambda g=g: got.__setitem__(g, seen(g)) for g in t.games])
+        (at, way), out = got[driver], []
+        for g in (a, b):
+            off = sum((x - y) ** 2 for x, y in zip(got[g][0], at)) ** 0.5
+            out.append((off, sum(x * y for x, y in zip(got[g][1], way))))
+        return out
+
+    def same(seconds, metres, share):
+        """share of the looks at which both passengers have the driver's picture; around a cut one is a moment behind"""
+        good = all_ = 0
+        end = time.time() + seconds
+        while time.time() < end:
+            all_ += 1
+            good += all(off < metres and turn > 0.9 for off, turn in apart())
+            time.sleep(0.15)
+        return check(all_ > 5 and good >= share * all_, "cinema: both see the driver's picture in %d of %d looks" % (good, all_))
+
+    zoom(driver, 2)
+    t.drive(driver, SULTAN)
+    zoom(a, 0), zoom(b, 3)
+    check(t.board(a, driver) and t.board(b, driver, -2.5), "cinema: two friends in the driver's car")
+    time.sleep(2)
+    check(not tells() and not follows(a) and not follows(b), "cinema: off, everybody has a view of their own")
+    zoom(driver, 5)
+    check(waitFor(tells, 5) and waitFor(lambda: follows(a) and follows(b), 3), "cinema: the driver switches it on, both follow")
+    same(8, 1.0, 0.8)
+    check(zoom(a) == 2 and zoom(b) == 3, "cinema: who sat behind the bumper sees the car: %d, %d" % (zoom(a), zoom(b)))
+    driver.send("key W down")
+    same(6, 4.0, 0.7)
+    driver.send("key W up")
+    zoom(driver, 2)
+    check(waitFor(lambda: not tells() and not follows(a) and not follows(b), 5), "cinema: the driver switches it off, so it is for both")
+    check(waitFor(lambda: zoom(a) == 0 and zoom(b) == 3, 3), "cinema: and each has the view they had chosen: %d, %d" % (zoom(a), zoom(b)))
+    zoom(a, 5)
+    time.sleep(2)
+    check(not follows(b) and not tells(), "cinema: a passenger's own is only theirs")
+    zoom(driver, 5)
+    check(waitFor(lambda: follows(a), 5), "cinema: on again")
+    a.send("press F 200")
+    check(waitFor(lambda: t.how(a) == "foot" and not follows(a), 8) and follows(b), "cinema: who gets out has their own camera, the other one goes on")
+    zoom(a, 2)
+    driver.send("press F 200")
+    check(waitFor(lambda: t.how(driver) == "foot" and not follows(b), 8), "cinema: the driver gets out: over for the one who stays in")
+    zoom(driver, 2)
+    t.well("cinema")
+
+
+CASES = (("radio", radio), ("full", full), ("cinema", cinema))
 
 
 def main():
