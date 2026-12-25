@@ -570,7 +570,7 @@ namespace gtasa::emotes
         uint32_t g_anims = 0, g_lines = 0;
         // an animation of the game's on a ped (a block not loaded yet: asked for, and a stand-in from the always-loaded "ped"
         // block meanwhile). `ms`: how long, which can be longer than the animation. kOnce: it plays through one time
-        constexpr int kOnce = -1;
+        constexpr int kOnce = -1, kUntilCleared = -1; // with loop on: until its task is cleared or replaced
         void playAnim(uint32_t ped, const Anim &a, bool loop, int ms, int delayMs = 0, const Anim *standIn = nullptr)
         {
             const int64_t now = msNow();
@@ -929,7 +929,7 @@ namespace gtasa::emotes
                         if (dancing(s, m.player))
                         {
                             if (m.step != 1)
-                                playAnim(h, kGrooves[(m.id + 3) % kGrooveCount], true, 60000), m.step = 1;
+                                playAnim(h, kGrooves[(m.id + 3) % kGrooveCount], true, kUntilCleared), m.step = 1;
                         }
                         else if (m.own && (m.step != 2 || dist2(at[0], at[1], tp[0], tp[1]) > 8.0f * 8.0f))
                         {
@@ -1159,8 +1159,8 @@ namespace gtasa::emotes
             sayLine(ped, d.sayFoot, e == kSurrender ? -1 : say::kInsultMale, 150);
         }
 
-        // The others' emotes. Their copy here is shown a little in the past, and this game may not have the animation loaded yet: the emote
-        // waits until the copy stands and the animation is there, else the copy's last steps end it, or something else is shown.
+        // An emote waits until its animation is loaded, else something else is shown. The others' copies here are shown a little in the
+        // past: theirs also waits until the copy stands, else its last steps end it.
         constexpr int kStandMs = 500, kLoadMs = 2000; // waits this long for each at most
         struct Waiting
         {
@@ -1181,13 +1181,18 @@ namespace gtasa::emotes
                 const int64_t age = now - w.since;
                 const uint32_t ped = playerPed(s, p), ent = pedEntity(ped);
                 float at[3];
+                if (age > kLoadMs + 1000) // the mod was off or a cutscene ran meanwhile
+                {
+                    w.on = false;
+                    continue;
+                }
                 if (!playerHere(s, p) || dancing(s, p) || !ent || !pedPos(ent, at))
                 {
                     w.on = !dancing(s, p) && playerHere(s, p) && age < kLoadMs; // between two bodies, or gone
                     continue;
                 }
                 const bool car = inVehicle(ent);
-                bool loaded = true, stands = false;
+                bool loaded = true, stands = p == ownerId(s);
                 if (!car)
                 {
                     const Anim &a = emoteAnim(w.emote, w.variant);
@@ -1195,7 +1200,7 @@ namespace gtasa::emotes
                         wantBlock(a.block, now), loaded = blockReady(a.block);
                     if (w.emote == kPointLaugh)
                         wantBlock(def(w.emote).anims[1].block, now), loaded = loaded && blockReady(def(w.emote).anims[1].block);
-                    if (w.seenAt && now > w.seenAt)
+                    if (!stands && w.seenAt && now > w.seenAt)
                         stands = std::sqrt(dist2(at[0], at[1], w.x, w.y)) * 1000.0f / (float)(now - w.seenAt) < 0.6f; // metres a second
                     if (now > w.seenAt)
                         w.x = at[0], w.y = at[1], w.seenAt = now;
@@ -1234,7 +1239,7 @@ namespace gtasa::emotes
             ++g_fired;
             const uint32_t seed = mix((uint32_t)now, (uint32_t)(ownerId(s) + 1) * 7919u + g_fired);
             const int variant = (int)(seed % 7u);
-            playEmote(ownerId(s), h, e, variant, car);
+            g_waiting[ownerId(s)] = {true, e, variant, now}; // waitingFrame() plays it, this same frame when it is loaded
             Event ev;
             ev.player = ownerId(s), ev.emote = e, ev.inCar = car, ev.x = p[0], ev.y = p[1], ev.z = p[2], ev.heading = pedHeading(cj);
             ev.seed = seed ^ (uint32_t)variant << 24, ev.ms = now;
@@ -1694,7 +1699,7 @@ namespace gtasa::emotes
                         e = i;
                 }
                 if (e <= 0 || (e >= kEmoteCount && !isCrew(e)))
-                    return reply("error usage: emotes do dance|surrender|wave|flip|point|punch|cheer|1..7 | emotes crew raise|line|hype|shake");
+                    return reply("error usage: emotes do dance|surrender|wave|flip|point|fake|cheer|1..7 | emotes crew raise|line|hype|shake");
                 if (!g_on.load())
                     return reply("error the mod is off (coop.emotes, or emotes force on)");
                 g_testDo.store(e);

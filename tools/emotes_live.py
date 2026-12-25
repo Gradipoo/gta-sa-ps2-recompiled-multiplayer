@@ -211,7 +211,7 @@ def main():
 
         # one-shots: every screen shows the same animation, one time (flip off and cheer have several to pick from)
         if on:
-            for name in ("surrender", "flip", "point", "punch", "cheer", "wave"):
+            for name in ("surrender", "flip", "point", "fake", "cheer", "wave"):
                 before = [field(g.send("emotes"), "shown0") for g in games]
                 games[0].send("emotes do %s" % name)
                 time.sleep(3)
