@@ -27,6 +27,7 @@
 #include "game/sa_net_crowd.h" // [sa fork] a car of another player's streets
 #include "game/sa_net_calm.h" // [sa fork] copies do nothing of their own accord
 #include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
+#include "game/sa_net_cinema.h" // [sa fork] a passenger sees the driver's cinematic camera
 #include "game/sa_net_watch.h"
 #include "game/sa_storyscene.h" // [sa] multiplayer: the camera of who watches
 #include "core/input/prompt_device.h"
@@ -572,7 +573,8 @@ namespace gtasa::trainer
                         wrf(cam + kCamUp + 4u * i, up[i]);
                     }
                 if (float src[3], front[3], up[3], fov; !g_checkpointUnwind && cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u) &&
-                                                        gtasa::coopstory::scene::camera(src, front, up, fov)) // [sa fork] a scene of the host's mission
+                                                        (gtasa::coopstory::scene::camera(src, front, up, fov) || // [sa fork] a scene of the host's mission
+                                                         gtasa::net::cinema::camera(src, front, up, fov)))       // or the driver's cinematic camera
                 {
                     for (int i = 0; i < 3; ++i)
                     {

@@ -40,6 +40,7 @@
 #include "game/sa_net_modnames.h"
 #include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net_cinema.h"
 #include "game/sa_net_radio.h"
 #include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
@@ -439,6 +440,7 @@ namespace gtasa::net
                     if (rdf(car + n::kVehBrake) > kBrakes)
                         s.flags |= PlayerState::Braking;
                 }
+                cinema::tell(rd32(car + n::kVehDriver) == ped && std::any_of(std::begin(g_ghosts), std::end(g_ghosts), [car](const Ghost &g) { return g.body == Body::Ride && carOf(g.car) == car; }) ? car : 0, s); // [sa fork]
                 float pos[3];
                 readPose(car, pos, s.quat);
                 if (g_rideCar && carOf(g_rideCar) == car)
@@ -453,6 +455,7 @@ namespace gtasa::net
             }
             else
             {
+                cinema::tell(0, s); // [sa fork]
                 bool way = beside, out;
                 if (!(flags & n::kPedOnGround) && (way || (acts::rideStep(ped, way, out), !way)))
                     s.flags |= PlayerState::InAir;
@@ -1967,6 +1970,7 @@ namespace gtasa::net
                 t += fmt<64>(" enter=%d,%u,%d,%d", driver ? 1 : task ? 2 : 0, g_calledOff, to ? sa_guest::rd16(to + a::kEntModelIndex) : 0, theirs ? 1 : 0);
             }
             t += watch::report();
+            t += cinema::report(); // [sa fork]
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (seen[p])
                     t += fmt<32>(" w%d=%d,%d", p, (others[p].flags & PlayerState::Through ? 1 : 0) + (others[p].flags & PlayerState::Watching ? 2 : 0), g_ghosts[p].through ? 1 : 0);
@@ -2161,7 +2165,7 @@ namespace gtasa::net
                 }
                 if (here)
                     rodeOffline(sa_clock::nowMsF());
-                return radio::hearDriver(0, sa_clock::nowMsF()), wholemap::frame(openmap::mapOpen({.mod = openmap::on()}), here, sa_clock::nowMsF());
+                return radio::hearDriver(0, sa_clock::nowMsF()), cinema::follow(nullptr, 0, 0), wholemap::frame(openmap::mapOpen({.mod = openmap::on()}), here, sa_clock::nowMsF());
             }
             if (!here && g_hadPlayer)
                 forgetWorld();
@@ -2292,6 +2296,7 @@ namespace gtasa::net
                     enter = rideButton(now), takeSeat(now), letBe(now), leaveOverfull(now), leanOut(now);
                 const int driver = g_rideCar && in && me.seat ? driverOf(g_rideCar) : -1;
                 radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now, driver, driver >= 0 ? theirNow[driver] : -1.0);
+                cinema::follow(driver >= 0 && g_toldGood[driver] ? &g_told[driver] : nullptr, g_rideCar, now); // [sa fork]
                 watchBoarding(now); // [sa fork]
                 rideThrough(others, seen, me, now); // [sa fork]
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)

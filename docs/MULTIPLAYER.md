@@ -44,6 +44,7 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 - **Traffic and pedestrians** follow the host's density settings in every game (`population::setHostDensity`). When the host's mission clears the streets, they are clear for guests within 400 m too.
 - **Clerks.** A shop's staff is there once when friends are in the same shop: every game's own script makes them, and the copies of the others' are left out. Somebody who walks with a player is not one of them.
 - **Other mods.** The notice about a player with other mods names those that differ (`sa_net_modnames.h`): only there, only here, another version.
+- **The cinematic camera.** While a driver has it on (the last view of the camera button), everybody who rides in that car sees the driver's picture: the same shots, cut at the same moment (`sa_net_cinema.h`). The game picks its shots at random, so the driver's camera itself travels, inside the driver's `State` and measured from the car (`src/net/carview.h`), and only while a friend sits in the car. A passenger who leans out with a gun has their own view meanwhile; when the driver switches it off or either gets out, everybody has the view they had chosen. A passenger's own cinematic camera is only theirs. Check: `tools/net_seats_check.py --only cinema`.
 - **Phones.** A player's phone out shows on their ghost.
 - **Eating, training, trying clothes on, the barber's chair.** What a shop's, a vending machine's or a gym's script has a player do shows on the others' copy, without the things they hold (`sa_net_acts.h`). So does getting into and out of a vehicle: by the door, which opens and shuts, and from the moment they step out they stand beside it (a friend who gets into another player's car as a passenger still sits there at once). Only animations of a list are told (`src/net/acts.h`), and each game first looks whether it has the one it is told of. `SA_NET_POSELOG=1` logs every name a script uses on this player, also those that are not in the list.
 - **People the others have not:** somebody a mod adds, or a story character outside the shared story, shows as somebody of the disc: an officer, a member of the same gang, a woman or a man (`shownPerson` in `sa_net_crowd.cpp`).
@@ -567,6 +568,7 @@ Guests talk to the host only; the host passes their states on.
 | [`src/game/sa_net_crowd.h`](../src/game/sa_net_crowd.h), `sa_net_crowd.cpp` | the shared streets |
 | [`src/game/sa_net_legs.h`](../src/game/sa_net_legs.h), `sa_net_legs.cpp` | the legs of a ghost that aims or fires while it moves |
 | [`src/game/sa_net_radio.h`](../src/game/sa_net_radio.h), `sa_net_radio.cpp` | the driver's station for everybody in the car |
+| [`src/game/sa_net_cinema.h`](../src/game/sa_net_cinema.h), `sa_net_cinema.cpp` | the driver's cinematic camera for everybody in the car |
 | [`src/game/sa_net_map.h`](../src/game/sa_net_map.h), `sa_net_map.cpp` | the rule *Whole map open*: no police and no roadblocks in closed parts |
 | [`src/game/sa_multiplayer_page.h`](../src/game/sa_multiplayer_page.h), `sa_multiplayer_page.cpp` | the page |
 

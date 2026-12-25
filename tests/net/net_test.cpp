@@ -121,6 +121,46 @@ static void packets()
         }
         check(fits, "an event carries the values it uses and no more; another count than its length says is refused");
     }
+    { // [sa fork] a driver whose passengers see the cinematic camera
+        PlayerState on = s;
+        on.shows = true, on.view.shot = 200, on.view.off[0] = -120.25f, on.view.off[1] = 3.5f, on.view.off[2] = 0.75f, on.view.fov = 33.5f;
+        on.view.front[0] = 0.6f, on.view.front[1] = 0.0f, on.view.front[2] = -0.8f, on.view.up[0] = 0.8f, on.view.up[1] = 0.0f, on.view.up[2] = 0.6f;
+        const std::vector<uint8_t> packet = encodeMessage(stateMessage(on));
+        Message got;
+        bool ok = packet.size() == kStateBytes + kViewBytes && decodeMessage(packet.data(), packet.size(), got) == Decoded::Ok && got.state.shows && got.state.radio == 7 && got.state.view.shot == 200 && std::fabs(got.state.view.fov - 33.5f) < 0.011f;
+        for (int k = 0; k < 3; ++k)
+            ok = ok && std::fabs(got.state.view.off[k] - on.view.off[k]) < 0.011f && std::fabs(got.state.view.front[k] - on.view.front[k]) < 1e-4f && std::fabs(got.state.view.up[k] - on.view.up[k]) < 1e-4f;
+        check(ok && encodeMessage(got) == packet && !r.state.shows && d.size() == kStateBytes, "a driver's cinematic camera arrives; without one a State is as long as it was");
+        ok = true;
+        for (size_t n = 0; n < packet.size(); ++n)
+            ok = ok && decodeMessage(packet.data(), n, got) == Decoded::Bad;
+        std::vector<uint8_t> other = packet;
+        other.push_back(0), ok = ok && decodeMessage(other.data(), other.size(), got) == Decoded::Bad;
+        other = d, other.resize(kStateBytes + kViewBytes), ok = ok && decodeMessage(other.data(), other.size(), got) == Decoded::Bad; // it does not say so
+        check(ok, "cut off, longer, or as long without saying so: refused");
+        ok = validState(on);
+        PlayerState bad = on;
+        bad.seat = 1, bad.ride = 3, ok = ok && !validState(bad);
+        bad = on, bad.flags = 0, ok = ok && !validState(bad);
+        bad = on, bad.view.off[1] = 301.0f, ok = ok && !validState(bad);
+        bad = on, bad.view.front[0] = 0.0f, bad.view.front[2] = 0.0f, ok = ok && !validState(bad);
+        bad = on, bad.view.up[0] = 0.6f, bad.view.up[2] = -0.8f, ok = ok && !validState(bad);
+        bad = on, bad.view.fov = 4.0f, ok = ok && !validState(bad);
+        bad = on, bad.view.fov = std::numeric_limits<float>::quiet_NaN(), ok = ok && !validState(bad);
+        check(ok, "a camera on foot, of a passenger, far away, or one that looks nowhere: refused");
+        std::minstd_rand rnd(5);
+        size_t taken = 0;
+        ok = true;
+        for (int i = 0; i < 100000; ++i)
+        {
+            other = packet;
+            for (unsigned k = 1 + rnd() % 3; k; --k)
+                other[kStateBytes + rnd() % kViewBytes] = static_cast<uint8_t>(rnd() >> 8);
+            if (decodeMessage(other.data(), other.size(), got) == Decoded::Ok)
+                ++taken, ok = ok && got.state.view.valid();
+        }
+        check(ok && taken > 1000, "100000 damaged cameras: what is taken is valid");
+    }
     { // [sa fork] on foot on another player's vehicle: the place on it instead of the car's fields
         PlayerState on = s;
         on.flags = PlayerState::Aiming, on.how = PlayerState::Upon | PlayerState::Jetpack << 2, on.ride = 5, on.on[0] = -1.5f, on.on[1] = -9.25f, on.on[2] = 2.75f;
@@ -370,6 +410,63 @@ static void addresses()
 static void interpolation()
 {
     std::printf("interpolation\n");
+    { // [sa fork] The driver's cinematic camera, 30 frames a second, 60 to 100 ms on the way, every 10th State lost: 25 m/s, first a camera that
+      // hangs beside the car, from 5 s on one at the roadside. The passenger's camera is the one or the other, never between them
+        Interpolator in;
+        Shots shots;
+        std::minstd_rand rnd(9);
+        struct Late { double at; PlayerState s; };
+        std::vector<Late> wire;
+        bool cuts = true;
+        uint8_t first = 0;
+        const auto cameraAt = [](float x, bool beside, float out[3]) { out[0] = beside ? x - 4.0f : 160.0f, out[1] = beside ? 3.0f : 12.0f, out[2] = beside ? 1.0f : 2.0f; };
+        for (int i = 1; i <= 300; ++i)
+        {
+            PlayerState s = driver();
+            const bool beside = i < 150;
+            s.pos[0] = 25.0f * static_cast<float>(i) / 30.0f, s.pos[1] = 0, s.vel[0] = 25.0f;
+            s.seq = static_cast<uint32_t>(2 * i), s.time = static_cast<uint32_t>(i * 1000.0 / 30.0);
+            float eye[3];
+            cameraAt(s.pos[0], beside, eye);
+            for (int k = 0; k < 3; ++k)
+                s.view.off[k] = eye[k] - s.pos[k], s.view.front[k] = s.pos[k] - eye[k];
+            CarView::unit(s.view.front);
+            s.view.up[0] = 0, s.view.up[1] = -s.view.front[2], s.view.up[2] = s.view.front[1], CarView::unit(s.view.up);
+            s.shows = true, s.view.shot = shots.number(18, eye, s.view);
+            if (i == 1)
+                first = s.view.shot;
+            if (i < 150)
+                cuts = cuts && s.view.shot == first; // no cut while the camera moves with the car
+            if (i == 150)
+                cuts = cuts && s.view.shot != first;
+            if (rnd() % 10)
+                wire.push_back({i * 1000.0 / 30.0 + 60.0 + rnd() % 40, s});
+        }
+        double worst = 0, slip = 0;
+        bool roadside = false, back = false;
+        size_t next = 0;
+        std::stable_sort(wire.begin(), wire.end(), [](const Late &x, const Late &y) { return x.at < y.at; });
+        for (double now = 1000; now < 9900; now += 1000.0 / 60.0)
+        {
+            while (next < wire.size() && wire[next].at <= now)
+                in.push(wire[next].s, wire[next].at), ++next;
+            PlayerState o;
+            if (!in.sample(now, o) || !o.shows)
+                continue;
+            float eye[3], want[2][3];
+            for (int k = 0; k < 3; ++k)
+                eye[k] = o.pos[k] + o.view.off[k];
+            cameraAt(o.pos[0], true, want[0]), cameraAt(o.pos[0], false, want[1]);
+            const auto off = [&eye](const float w[3]) { return static_cast<double>(std::hypot(eye[0] - w[0], eye[1] - w[1], eye[2] - w[2])); };
+            const bool here = off(want[1]) < off(want[0]);
+            back = back || (roadside && !here), roadside = roadside || here;
+            worst = std::max(worst, std::min(off(want[0]), off(want[1])));
+            slip = std::max(slip, static_cast<double>(std::fabs(std::hypot(o.view.front[0], o.view.front[1], o.view.front[2]) - 1.0f)));
+        }
+        std::printf("       furthest from where the driver had it: %.2f m\n", worst);
+        check(cuts, "a new number at the cut, none while the camera moves with the car");
+        check(roadside && !back && worst < 1.5 && slip < 0.001, "a passenger sees the driver's camera from the same place, and the cut in one step");
+    }
     // 7 m/s, 30 States a second, 60 ms +- 40 ms on the way, every 10th lost, the sender's clock 5000 s off
     Interpolator in;
     std::minstd_rand rnd(3);
