@@ -18,7 +18,8 @@ face them and press Y again, they die, or you leave them far behind. Up to seven
   firemen and dealers are not interested, and neither is somebody who slapped a pair in the last two minutes.
 - **Who is busy:** people a mission or script made, somebody in the middle of a combo, another CJ's fan, and another player's followers.
 - Not during a mission. The mod going off sends everybody home.
-- With a CJ and a person both in front of you, the key goes to the nearer one. A follower never stands in the way of a CJ.
+- With a CJ and a person both in front of you, the key goes to the nearer one. A follower never stands in the way of a CJ or
+  of somebody new: to send one off, have nobody else in front of you.
 
 Online, a follower belongs to the game of the player they follow. Somebody of another player's streets becomes yours first, by the message
 a recruited gang member already used (`kEventTaken`): the owner's game lets go of them, or says no when that player was first, and

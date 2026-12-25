@@ -649,6 +649,7 @@ namespace gtasa::wingman
             uint32_t ped;
             int64_t since, checkAt;
             bool in = false, copy = false; // in the group for sure; taken from another player's streets
+            bool told = false;             // this player has read that they follow
         };
         std::vector<Follower> g_followers;
         uint32_t g_recruits = 0;
@@ -664,7 +665,7 @@ namespace gtasa::wingman
             if (in)
             {
                 if (!it->in)
-                    it->in = true, ++g_recruits, trainer::showToast(sa_str::fmt<96>("They follow you now. Face them and press %s to send them off.", platform::keyName(g_key)), 3.5f);
+                    it->in = true, ++g_recruits;
                 return;
             }
             trainer::showToast(it->in ? "Somebody stopped following you." : "They can't come along.", 2.5f);
@@ -674,18 +675,21 @@ namespace gtasa::wingman
         void followersFrame(int64_t now)
         {
             constexpr int kSureMs = 4000, kCheckEveryMs = 2000;
+            constexpr int kOwnerSaysNoMs = 1500, kGiveUpMs = 10000; // a no comes this soon as a rule; later than that none counts (sa_net_crowd.cpp)
             for (auto it = g_followers.begin(); it != g_followers.end();)
             {
                 const uint32_t e = entityOf(it->ped);
                 if (!e || hpOf(e) <= 0.0f || (!it->in && now - it->since > kSureMs))
                 {
-                    if (!e && it->copy && now - it->since < kSureMs) // their owner's game said no: that player was first
+                    if (!e && it->copy && now - it->since < kGiveUpMs) // their owner's game said no: that player was first
                         trainer::showToast("They're already with someone else.", 2.5f);
                     else if (e && !it->in && hpOf(e) > 0.0f)
                         trainer::showToast("They can't come along.", 2.5f);
                     it = g_followers.erase(it);
                     continue;
                 }
+                if (it->in && !it->told && (!it->copy || now - it->since >= kOwnerSaysNoMs))
+                    it->told = true, trainer::showToast(sa_str::fmt<96>("They follow you now. Face them and press %s to send them off.", platform::keyName(g_key)), 3.5f);
                 if (it->in && now >= it->checkAt)
                 {
                     it->checkAt = now + kCheckEveryMs;
@@ -1229,7 +1233,8 @@ namespace gtasa::wingman
             }
             return best;
         }
-        // the nearest person on foot this game's CJ faces (`dist`: how far), players left out; 0: nobody
+        // the nearest person on foot this game's CJ faces (`dist`: how far), players left out; 0: nobody. Somebody new comes before a
+        // follower, however near: followers crowd around the CJ, and the key would send one off instead of asking
         uint32_t facedPerson(float &dist)
         {
             const uint32_t cj = cjEntity();
@@ -1240,6 +1245,7 @@ namespace gtasa::wingman
             const uint32_t p2 = sa_guest::rd32(::gtasa::addr::kPlayersPed + 0x1BCu);
             const float head = facingRad(cj);
             uint32_t best = 0;
+            bool bestNew = false;
             dist = kRangeRecruit;
             for (uint32_t slot = 0; slot < p.n; ++slot)
             {
@@ -1248,8 +1254,11 @@ namespace gtasa::wingman
                 if (p.ram[p.flags + slot] & 0x80u || ent == cj || ent == p2 || puppet::isPlayerEntity(ent) || inCar(ent) || hpOf(ent) <= 0.0f || !posOf(ent, q))
                     continue;
                 const float dx = q[0] - me[0], dy = q[1] - me[1], d = std::sqrt(dx * dx + dy * dy);
-                if (d < dist && std::abs(q[2] - me[2]) < 2.0f && facing(dx, dy, head))
-                    dist = d, best = handleOf(ent);
+                if (d >= kRangeRecruit || std::abs(q[2] - me[2]) >= 2.0f || !facing(dx, dy, head))
+                    continue;
+                const uint32_t h = handleOf(ent);
+                if (const bool fresh = !walksAlong(h); fresh != bestNew ? fresh : d < dist)
+                    dist = d, best = h, bestNew = fresh;
             }
             return best;
         }
