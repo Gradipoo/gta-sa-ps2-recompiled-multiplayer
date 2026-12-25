@@ -15,6 +15,7 @@
 #include "game/sa_mods.h"
 #include "core/guest/hook.h"
 #include "game/sa_net_acts.h"
+#include "game/sa_net_calm.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
@@ -564,7 +565,7 @@ namespace gtasa::net
                     if (o.body == Body::Ride && o.car == g.car)
                         removeGhost(o);
             }
-            lying::g_peds[&g - g_ghosts] = 0;
+            lying::g_peds[&g - g_ghosts] = calm::g_players[&g - g_ghosts] = 0;
             pose::drop(g.posed), spray::stop(g.stream);
             if (g.flames)
                 run(kKillFx, {i(g.flames)});
@@ -581,6 +582,7 @@ namespace gtasa::net
             g.ped = ped;
             g.body = body;
             g.skin = skin;
+            calm::g_players[&g - g_ghosts] = pedOf(ped);
             // nothing here may hurt or move it: its health, its car and its ways are its own game's business
             run(kCharProofs, {i(ped), i(1), i(1), i(1), i(1), i(1)});
             run(pose::kDrowns, {i(ped), i(0)}); // [sa fork] a player swims
@@ -1280,6 +1282,7 @@ namespace gtasa::net
                               : s->flags & PlayerState::InVehicle                                                                        ? Body::Car
                                                                                                                                          : Body::Foot;
             const uint32_t ped = pedOf(g.ped), car = carOf(g.car);
+            calm::g_players[p] = ped;
             const bool burnt = want == Body::Car && s->carHealth == 0;
             if (g.wreck && !burnt && g.body == Body::Car && want == Body::Car && car && g.model == s->model)
             {
@@ -1363,6 +1366,7 @@ namespace gtasa::net
                 upon::place(under, *s, to.pos, to.vel);
             else if (touch::guide(g.soft, ped, to, now, 0.0, true, push, told)) // run over here: the game's own fall first
                 return;
+            calm::free(g.ped, ped, g.lies || taskOf(ped, a::kFallAndGetUpVtbl), now);
             turnPerson(ped, s->heading);
             placeEntity(ped, to.pos, to.vel), touch::wasPlaced(g.soft, ped);
             letOut(g, *s);
@@ -1831,6 +1835,7 @@ namespace gtasa::net
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
+            std::fill(std::begin(calm::g_players), std::end(calm::g_players), 0u);
             std::fill(std::begin(g_left), std::end(g_left), 0), g_claimed = 0, riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::build::worldGone(), coopstory::scene::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
@@ -1888,6 +1893,17 @@ namespace gtasa::net
                 if (const shots::Shot &b = shots::last(p); b.count)
                     t += fmt<224>(" shot%d=%u,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u", p, b.count, b.at, b.from[0], b.from[1], b.from[2], b.to[0], b.to[1], b.to[2],
                                   b.victim ? sa_guest::rd8(b.victim + n::kEntType) & n::kEntTypeMask : 0u, b.victim);
+            if (static int turn = 0; g_trace && ped && g_session && !(++turn & 3)) // tests: the people of the streets, by the name every game has for them
+                eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t e, int32_t) {
+                    uint32_t which = 0;
+                    if (e == ped || !sa_guest::inRam(rd32(e + n::kEntMatrix), 0x40u) || std::any_of(std::begin(g_ghosts), std::end(g_ghosts), [e](const Ghost &g) { return pedOf(g.ped) == e; }) || !crowd::sharedName(e, g_session->id(), which))
+                        return;
+                    float at[3];
+                    entityPosition(e, at);
+                    const uint32_t slot = sa_guest::rd8(e + n::kPedWeaponSlot), intel = rd32(e + a::kPedIntelligence), reacts = intel ? rd32(intel + n::kIntelTasks + 8u) : 0;
+                    t += fmt<192>(" c%x=%d,%.2f,%.2f,%.2f,%.0f,%u,%x,%d,", which, crowd::isCopy(e) ? 1 : 0, at[0], at[1], at[2], rdf(e + n::kPedHealth), slot < n::kWeaponSlots ? rd32(e + n::kPedWeapons + slot * n::kWeaponStride) : 0u,
+                                  sa_guest::inRam(reacts, 4u) ? rd32(reacts) : 0u, vehicleOf(e) ? 1 : 0) + legs::animations(e);
+                });
             if (g_trace)
                 t += boom::report();
             if (g_trace && ped) // tests: the car and the person next to this player that are no player's, whoever looks after them

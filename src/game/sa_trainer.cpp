@@ -24,6 +24,7 @@
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
 #include "game/sa_net_crowd.h" // [sa fork] a car of another player's streets
+#include "game/sa_net_calm.h" // [sa fork] copies do nothing of their own accord
 #include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
 #include "game/sa_net_watch.h"
 #include "game/sa_storyscene.h" // [sa] multiplayer: the camera of who watches
@@ -716,6 +717,8 @@ namespace gtasa::trainer
             }
             if (net::lying::is(rdu(getRegU32(ctx, 4) + 4u)) && net::lying::unwanted(rdu(getRegU32(ctx, 5))))
                 return skipCall(ctx); // [sa fork] the copy of a player who was thrown off their feet: it lies, it does not fall
+            if (net::calm::refuses(rdu(getRegU32(ctx, 4) + 4u), getRegU32(ctx, 5)))
+                return skipCall(ctx); // [sa fork]
             g_origEventAdd(rdram, ctx, runtime);
         }
 

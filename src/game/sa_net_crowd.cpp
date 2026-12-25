@@ -4,6 +4,7 @@
 
 #include "game/sa_coopstory.h"
 #include "game/sa_net_boom.h"
+#include "game/sa_net_calm.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_garage.h"
 #include "game/sa_net_harm.h"
@@ -1094,6 +1095,7 @@ namespace gtasa::net::crowd
                 if (!(e.flags & CrowdOne::Car))
                     return copyStep(key, kCreateChar, {i(typeFor(e.type)), i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
                         c2.ped = r2.out[0].asInt(), c2.made = true, c2.written = 0, c2.gait = {};
+                        calm::g_people.insert(pedOf(c2.ped));
                         c2.weapon = 0, c2.aims = c2.counted = false, c2.swings = e.swings;
                         doneWith(e.model);
                     });
@@ -1493,6 +1495,7 @@ namespace gtasa::net::crowd
             burnCopy(key, c, entity, at.now);
             if (loose || g_held.count(key)) // [sa fork] held: a co-op mod has it fight here (its health still goes both ways)
                 return;
+            calm::free(c.ped, entity, c.lies || offFeet(entity), at.now);
             const float heading = 2.0f * std::atan2(s.quat[2], s.quat[3]);
             turnPerson(entity, sa_net::Interpolator::wrapAngle(heading));
             placeEntity(entity, s.pos, s.vel), touch::wasPlaced(c.soft, entity);
@@ -1786,6 +1789,14 @@ namespace gtasa::net::crowd
         for (const auto &[key, c] : g_copies)
             if (const uint32_t ped = c.lies || c.is.acts & CrowdOne::Down ? pedOf(c.ped) : 0)
                 lying::g_people.push_back(ped);
+        calm::g_people.clear(); // [sa fork] not those a co-op mod has react here
+        for (const auto &[key, c] : g_copies)
+            if (!g_held.count(key))
+            {
+                calm::g_people.insert(pedOf(c.ped));
+                for (const int32_t r : c.rider)
+                    calm::g_people.insert(pedOf(r));
+            }
         if (!g_copies.empty())
         {
             const bool many = 1 + std::count(at.seen, at.seen + sa_net::kMaxPlayers, true) >= kManyPlayers;
@@ -2154,7 +2165,7 @@ namespace gtasa::net::crowd
         std::fill(std::begin(g_behind), std::end(g_behind), Behind{});
         g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_answers.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
         g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear(), g_walks.clear();
-        g_making = 0, g_told = 0, lying::g_people.clear();
+        g_making = 0, g_told = 0, lying::g_people.clear(), calm::g_people.clear();
         g_makesOwn = true;
     }
     std::string report()
