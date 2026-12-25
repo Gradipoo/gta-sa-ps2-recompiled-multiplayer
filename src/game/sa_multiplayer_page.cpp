@@ -505,6 +505,12 @@ namespace ui::mppage
                 r.push_back({Row::Choice, TR_NOOP("Your CJ"), n ? gtasa::puppet::characters()[static_cast<size_t>(c)].name : "",
                              TR_NOOP("The body and haircut your CJ starts with. The others see it, and your clothes."), [=] { step(1); }, step});
             }
+            { // [sa fork] sa_coopstory.h setWatch
+                const bool watch = settings::value("coop.watch_cutscenes") != 0;
+                const auto flip = [watch](int) { settings::set("coop.watch_cutscenes", watch ? 0 : 1); };
+                r.push_back({Row::Choice, TR_NOOP("Watch the host's cutscenes"), watch ? TR_NOOP("On") : TR_NOOP("Off"),
+                             TR_NOOP("In a friend's story missions. On: you see the cutscenes too. Off: you walk around until they are over."), [flip] { flip(1); }, flip});
+            }
             r.push_back({Row::Info, TR_NOOP("Co-op mods"), TR_NOOP("F5 > Add-ons > Mods"),
                          TR_NOOP("Emotes, CJ Trash Talk and Wingman. When you host, your switches there count for everyone in the game."), {}, {}});
             r.push_back({Row::Action, TR_NOOP("Join by address"), "", TR_NOOP("For a game that is not found by itself: type the address the host sees on this page."), [] { askJoin("", true); }, {}});

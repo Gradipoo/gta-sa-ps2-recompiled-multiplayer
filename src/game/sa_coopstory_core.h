@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -72,8 +73,9 @@ namespace gtasa::coopstory
     struct VoteMsg // joiner -> host
     {
         uint8_t sub; // kSubVote
-        uint8_t reserved[3];
-        uint32_t cutSeq; // the cutscene voted on
+        uint8_t roams; // [sa fork] 1: no vote: this player walks around meanwhile, and is not asked about skipping
+        uint8_t reserved[2];
+        uint32_t cutSeq; // the cutscene voted on, or walked around during (that may be the next one: sceneOf)
     };
 #pragma pack(pop)
     constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
@@ -299,8 +301,25 @@ namespace gtasa::coopstory
                 return false;
             return m_voters.insert(player).second;
         }
+        // [sa fork] this player walks around during cutscene `cut` (told before it starts, too): not one of those who are asked. True: news
+        bool roams(int player, uint32_t cut)
+        {
+            if (cut == 0 || (cut != m_cut && cut != m_cut + 1))
+                return false;
+            uint32_t &of = m_roams[player];
+            return std::exchange(of, cut) != cut;
+        }
+        int watching(const std::set<int> &players) const // how many of them see the cutscene; the vote is theirs
+        {
+            return (int)std::count_if(players.begin(), players.end(), [this](int p) {
+                const auto it = m_roams.find(p);
+                return it == m_roams.end() || it->second != m_cut;
+            });
+        }
         void keepOnly(const std::set<int> &players) // the players still in the game
         {
+            for (auto it = m_roams.begin(); it != m_roams.end();)
+                it = players.count(it->first) ? std::next(it) : m_roams.erase(it);
             for (auto it = m_voters.begin(); it != m_voters.end();)
                 it = players.count(*it) ? std::next(it) : m_voters.erase(it);
         }
@@ -319,6 +338,7 @@ namespace gtasa::coopstory
     private:
         uint32_t m_cut = 0;
         std::set<int> m_voters;
+        std::map<int, uint32_t> m_roams; // [sa fork] player -> the last cutscene they walk around during
         bool m_passed = false;
     };
 
@@ -402,6 +422,11 @@ namespace gtasa::coopstory
     // host has gone on since then (`hostWent` metres); who walked away from a host who stands there is not.
     constexpr float kNearM = 20.0f; // together
     inline bool leftBehind(float apart, float hostWent, bool fell) { return apart > kNearM && (fell || hostWent > kNearM); }
+
+    // [sa fork] The host's cutscene is over: is a player who walked around meanwhile, `apart` metres from the host, put beside them? Who is dead or
+    // arrested comes back from the hospital or the police station (leftBehind), who went into a building stays there, and after the mission everybody
+    // is on their own.
+    inline bool backFromRoaming(float apart, bool onMission, bool down, bool inBuilding) { return onMission && !down && !inBuilding && apart > kNearM; }
 
     // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
     // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
