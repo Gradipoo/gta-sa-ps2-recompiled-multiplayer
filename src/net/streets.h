@@ -11,7 +11,9 @@
 
 namespace sa_net::streets
 {
-    constexpr float kShareWithin = 80.0f, kShareUntil = 110.0f; // metres between players who have one traffic
+    // Metres between players who have one traffic. The game makes people only some 50 m around its player: who shared it from 55 to 110 m away
+    // had 4 people around them instead of 20. Height counts more: who flies over the others does not make their streets.
+    constexpr float kShareWithin = 42.0f, kShareUntil = 54.0f, kHeightCounts = 2.5f;
     // A part of a Crowd that was overtaken on its way: `time` and `last`, the newest had of that car or person, are on its owner's clock. Far
     // below, that clock was set anew.
     constexpr int32_t kClockAnewMs = 5000;
@@ -35,16 +37,18 @@ namespace sa_net::streets
         bool here = false, wanted = false, still = false; // still: its game makes nobody now (the pause menu, a race)
         uint8_t area = 0;
         float pos[3] = {};
+        bool job = false; // on a side job: a taxi's fares are people of its own game's streets, not copies
     };
     // with[p]: whose traffic player p shares, -1: p's own game makes it (or nobody is there). Going in: what p said last.
-    // Wanted players come first (shared police: the police after a player are made by that player's game), then the lower number.
+    // Wanted players come first (shared police: the police after a player are made by that player's game), then who is on a side job, then the lower number.
     inline void choose(const Seat (&seats)[kMaxPlayers], int (&with)[kMaxPlayers])
     {
         int order[kMaxPlayers], count = 0, now[kMaxPlayers];
         bool leads[kMaxPlayers] = {};
-        for (const bool w : {true, false})
+        const auto rank = [](const Seat &s) { return s.wanted ? 0 : s.job ? 1 : 2; };
+        for (const int r : {0, 1, 2})
             for (int p = 0; p < kMaxPlayers; ++p)
-                if (seats[p].here && seats[p].wanted == w)
+                if (seats[p].here && rank(seats[p]) == r)
                     order[count++] = p;
         for (int &q : now)
             q = -1;
@@ -60,7 +64,7 @@ namespace sa_net::streets
                 if (!leads[q] || seats[p].area != seats[q].area)
                     continue;
                 const float *x = seats[p].pos, *y = seats[q].pos;
-                if (std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < (with[p] == q ? kShareUntil : kShareWithin))
+                if (std::hypot(x[0] - y[0], x[1] - y[1], kHeightCounts * (x[2] - y[2])) < (with[p] == q ? kShareUntil : kShareWithin))
                     leads[p] = false, now[p] = q;
             }
         }

@@ -217,6 +217,11 @@ namespace gtasa::net::touch
         return true;
     }
 
+    void solid(uint32_t entity)
+    {
+        if (entity)
+            sa_guest::wr8(entity + n::kEntFlags, static_cast<uint8_t>(sa_guest::rd8(entity + n::kEntFlags) | n::kEntCollides));
+    }
     void pass(Passing &p, uint32_t entity, double now, bool through)
     {
         bool on = through || now < p.until;

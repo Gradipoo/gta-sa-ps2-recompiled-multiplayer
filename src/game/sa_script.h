@@ -69,6 +69,9 @@ namespace gtasa::script
     // locks the achievements session). The list is `kHarmless` in sa_script.cpp; every entry of table() is in it or counts.
     bool changesGame(uint16_t opcode);
 
+    // [sa fork] The game carries out a command of this layer right now (for hooks: a script of the game did not ask). Game thread.
+    bool running();
+
     void install(); // control command `native` (after the trainer hook is installed)
 
     // [sa] A script handle ((pool slot << 8) | the slot's flag byte) still names a live entry of the CPool at *poolPtr

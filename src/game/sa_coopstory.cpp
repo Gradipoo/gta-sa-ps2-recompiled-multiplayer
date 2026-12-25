@@ -10,17 +10,20 @@
 #include "game/sa_storyhud.h"
 #include "game/sa_storymarks.h"
 #include "game/sa_storyprops.h"
+#include "game/sa_storyscene.h"
 #include "game/sa_trainer.h"
 
 #include "runtime/ps2_control.h"
 #include "util/clock.h"
 #include "util/env.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_set>
@@ -46,6 +49,8 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpAddScore = 0x0109, kOpCharArea = 0x0860;
         constexpr uint16_t kOpWarpOut = 0x0362; // [sa fork] WARP_CHAR_FROM_CAR_TO_COORD
         constexpr uint16_t kOpWantedClear = 0x0110, kOpWantedSet = 0x010D, kOpWantedAtLeast = 0x010E; // [sa fork]
+        constexpr uint16_t kOpMaxWanted = 0x01F0, kOpCrime = 0x03C7; // [sa fork] SET_MAX_WANTED_LEVEL, SET_WANTED_MULTIPLIER
+        constexpr uint16_t kOpDoor = 0x07FB; // [sa fork] SWITCH_ENTRY_EXIT: an entrance's name, 1 open, 0 shut
         constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's: addr::kMissionLocals
         constexpr int kSameTextMs = 250; // [sa fork] a script that shows its text again every frame
 
@@ -69,9 +74,9 @@ namespace gtasa::coopstory
             const uint32_t from = global ? addr::kScriptSpace + at : (mission ? addr::kMissionLocals : script + kOffScriptLocals) + 4u * at;
             return span(from, 4) && (v = r32(from), true);
         }
-        bool labelOf(uint32_t script, const uint8_t *p, size_t n, char out[9], size_t &len)
+        bool labelOf(uint32_t script, const uint8_t *p, size_t n, char out[9], size_t &len, bool asWritten = false)
         {
-            if (labelOperand(p, n, out, len))
+            if (labelOperand(p, n, out, len, asWritten))
                 return true;
             bool global = false;
             uint32_t at = 0, w[2] = {};
@@ -81,7 +86,7 @@ namespace gtasa::coopstory
             uint8_t raw[9] = {9};
             std::memcpy(raw + 1, w, 8);
             size_t rawLen = 0;
-            return labelOperand(raw, sizeof raw, out, rawLen) && out[0];
+            return labelOperand(raw, sizeof raw, out, rawLen, asWritten) && out[0];
         }
         bool numberOf(uint32_t script, const uint8_t *p, size_t n, int32_t &v, size_t &len, bool &known)
         {
@@ -134,6 +139,8 @@ namespace gtasa::coopstory
             bool passHasNumber = false;
             uint8_t wantedSeq = 0, wanted = 0; // [sa fork]
             Clock::time_point wantedAt{};
+            Limits limits; // [sa fork] what its mission has set
+            Doors doors;   // [sa fork] and opened
             float at[3] = {};     // where its CJ was at the last tick (netTick), and in which interior
             uint8_t atArea = 0, jumps = 0;
             bool atValid = false;
@@ -241,6 +248,71 @@ namespace gtasa::coopstory
         }
         std::string cutLabel(const char *name) { return name[0] ? std::string(name) : std::string("the cutscene"); }
 
+        // [sa fork] A joiner's car on its way to the host: held where it was put until the ground is there
+        struct Bringing
+        {
+            int32_t car = 0;
+            float at[3] = {};
+            Clock::time_point since{};
+            int frames = 0;
+        } g_brought; // game thread only
+        std::atomic<bool> g_noRoad{false}; // no free spot for it: on foot, as before (a script call's callback: no g_mu there)
+
+        // [sa fork] A joiner: the police limits of the host's mission count here while this game follows it, and its own come back whatever ends that. Said
+        // again every few seconds, as the trainer's (a death may start the player's police anew). Nothing of it can get into a save: while a game follows a
+        // mission the save disks are away and there is no quick save (sa_quicksave.cpp). The game tells its maximum (050F); the multiplier has no such command:
+        // it is 1, or what this game's own scripts last set while connected (observe).
+        Limits g_limits; // as set here now, -1: this game's own
+        std::atomic<int> g_ownMax{-1};
+        float g_ownCrime = 1.0f;
+        bool g_ownAsked = false;
+        void limitsLocked(bool follow)
+        {
+            static Clock::time_point again{};
+            const Limits want = follow ? limitsOf(H) : Limits{};
+            if (!follow && g_limits.max < 0 && g_limits.crime < 0 && !g_ownAsked)
+                return;
+            if (!trainer::playerReady())
+                return;
+            const auto now = Clock::now();
+            const bool due = now >= again;
+            const auto crime = [](float v) { return script::call(kOpCrime, {script::Arg::real(v)}, [](const script::Result &) {}); };
+            if (want.max >= 0 && !g_ownAsked)
+                g_ownMax.store(-1), g_ownAsked = trainer::ownMaxWanted([](int level) { g_ownMax.store(level); });
+            if (want.max >= 0 && g_ownMax.load() >= 0 && (want.max != g_limits.max || due) && trainer::setMaxWanted(want.max))
+            {
+                if (want.max != g_limits.max)
+                    std::fprintf(stderr, "[coopstory] the host's mission: at most %d stars (own: %d)\n", want.max, g_ownMax.load());
+                g_limits.max = want.max;
+            }
+            else if (want.max < 0 && g_ownAsked && (g_limits.max < 0 || trainer::setMaxWanted(std::max(0, g_ownMax.load()))))
+                g_limits.max = -1, g_ownAsked = false;
+            if (want.crime >= 0 && (want.crime != g_limits.crime || due) && crime(want.crime))
+            {
+                if (want.crime != g_limits.crime)
+                    std::fprintf(stderr, "[coopstory] the host's mission: wanted multiplier %.2f (own: %.2f)\n", want.crime, g_ownCrime);
+                g_limits.crime = want.crime;
+            }
+            else if (want.crime < 0 && g_limits.crime >= 0 && crime(g_ownCrime))
+                g_limits.crime = -1.0f;
+            if (due)
+                again = now + std::chrono::seconds(5);
+        }
+
+        // [sa fork] A joiner: the entrances the host's mission has open are opened here too, once each. They are never shut again: no command tells whether an
+        // entrance is open, so shutting one could lock a door this player's own story has opened. What is open stays so until this
+        // game loads a save, and may go into the ones it writes until then (coop/card-guest, or the player's own after the session). A door the mission shuts is not shut here for the same reason.
+        // This game's own scripts may still shut one: it is not opened over their word.
+        std::set<std::string> g_doorsHere;
+        void doorsLocked(bool follow)
+        {
+            if (!follow || !trainer::playerReady()) // (a save being loaded: opened again after it)
+                return g_doorsHere.clear();
+            for (const std::string &name : doorsOf(H))
+                if (!g_doorsHere.count(name) && script::call(kOpDoor, {script::Arg::text(name), script::Arg::integer(1)}, [](const script::Result &) {}))
+                    g_doorsHere.insert(name), std::fprintf(stderr, "[coopstory] the host's mission opens the entrance %s\n", name.c_str());
+        }
+
         void control(bool on)
         {
             script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
@@ -307,11 +379,125 @@ namespace gtasa::coopstory
                              bringTo(tx, ty, tz, rides, fromRoom);
                          });
         }
+        // [sa fork] the vehicle this player drives, 0: none
+        int32_t drivesHere()
+        {
+            const uint32_t me = sa_guest::rd32(addr::kPlayersPed), car = me ? net::world::vehicleOf(me) : 0;
+            return car && sa_guest::rd32(car + addr::net::kVehDriver) == me ? net::world::scriptHandleOf(addr::kVehPoolPtr, addr::kVehPoolStride, car) : 0;
+        }
+        // [sa fork] in the car another joiner drives: their game brings it, and this player with it
+        bool ridesWithFriendLocked()
+        {
+            const net::PlayerView &me = net::playerView(g_myId);
+            if (!ridesHereLocked() || !me.vehicle)
+                return false;
+            for (int p = 1; p < sa_net::kMaxPlayers; ++p)
+                if (const net::PlayerView &v = net::playerView(p); p != g_myId && v.known && v.vehicle == me.vehicle && (v.state.flags & sa_net::PlayerState::InVehicle) && !v.state.rides())
+                    return true;
+            return false;
+        }
+        // [sa fork] The car this player drives goes along, with everybody in it: to a free place on the road near the host. False: it is none for the road.
+        void tryRoadSpot(int32_t car, std::shared_ptr<const std::vector<RoadSpot>> spots, size_t k)
+        {
+            if (drivesHere() != car)
+                return; // got out meanwhile
+            if (k >= spots->size())
+            {
+                std::fprintf(stderr, "[coopstory] no free place on a road near the host: on foot\n");
+                return g_noRoad.store(true);
+            }
+            const RoadSpot s = (*spots)[k];
+            const auto real = [](float v) { return script::Arg::real(v); };
+            const auto whole = [](int32_t v) { return script::Arg::integer(v); };
+            script::call(0x0339, {real(s.pos[0] - 3.0f), real(s.pos[1] - 3.0f), real(s.pos[2] - 0.5f), real(s.pos[0] + 3.0f), real(s.pos[1] + 3.0f), real(s.pos[2] + 2.5f),
+                                  whole(0), whole(1), whole(1), whole(1), whole(0)},
+                         [=](const script::Result &r) { // IS_AREA_OCCUPIED: cars, people, objects
+                             const uint32_t at = net::world::carOf(car);
+                             if (r.ok && r.cond == 1)
+                                 return tryRoadSpot(car, spots, k + 1);
+                             if (!at || drivesHere() != car)
+                                 return;
+                             const float still[3] = {};
+                             const auto none = [](const script::Result &) {};
+                             net::world::writeVec(at + addr::net::kMoveSpeed, still), net::world::writeVec(at + addr::net::kTurnSpeed, still);
+                             script::call(0x00AB, {whole(car), real(s.pos[0]), real(s.pos[1]), real(s.pos[2])}, none); // SET_CAR_COORDINATES
+                             if (s.turned)
+                                 script::call(0x0175, {whole(car), real(s.heading)}, none); // SET_CAR_HEADING
+                             script::call(0x0519, {whole(car), whole(1)}, none);            // FREEZE_CAR_POSITION
+                             script::call(0x0373, {}, none);                                // SET_CAMERA_BEHIND_PLAYER
+                             if (g_brought.car && g_brought.car != car)
+                                 script::call(0x0519, {whole(g_brought.car), whole(0)}, none);
+                             g_brought = {car, {s.pos[0], s.pos[1], s.pos[2]}, Clock::now(), 0};
+                             std::fprintf(stderr, "[coopstory] the car goes along: %.1f, %.1f, %.1f (place %zu of %zu)\n", s.pos[0], s.pos[1], s.pos[2], k + 1, spots->size());
+                         });
+        }
+        bool bringCarLocked()
+        {
+            const int32_t car = drivesHere();
+            const uint32_t at = car ? net::world::carOf(car) : 0;
+            const uint8_t type = at ? sa_guest::rd8(at + 0x5D0u) : 0xFF; // eVehicleType: cars, big wheels, quads, bikes, bicycles (as sa_quicksave.cpp's onWheels)
+            if (!(type <= 2 || type == 9 || type == 10) || !(sa_guest::rdf(at + addr::net::kVehHealth) > 0.0f))
+                return false;
+            struct Asked
+            {
+                std::vector<RoadSpot> nodes;
+                int left = 0;
+            };
+            const auto asked = std::make_shared<Asked>();
+            const std::array<float, 3> host{H.x, H.y, H.z};
+            const int seat = g_myId;
+            const auto answered = [=] {
+                if (--asked->left == 0)
+                    tryRoadSpot(car, std::make_shared<const std::vector<RoadSpot>>(roadSpots(asked->nodes, host.data(), seat)), 0);
+            };
+            script::call(0x04E4, {script::Arg::real(H.x), script::Arg::real(H.y)}, [](const script::Result &) {});                         // REQUEST_COLLISION
+            script::call(0x03CB, {script::Arg::real(H.x), script::Arg::real(H.y), script::Arg::real(H.z)}, [](const script::Result &) {}); // LOAD_SCENE
+            constexpr int kLooks = 17; // at the host, and all around them at 25 and 50 m
+            asked->left = kLooks;
+            for (int k = 0; k < kLooks; ++k)
+            {
+                const float out = k == 0 ? 0.0f : k <= 8 ? 25.0f : 50.0f, turn = 0.7853982f * static_cast<float>(k);
+                if (!script::call(0x02C1, {script::Arg::real(H.x + out * std::cos(turn)), script::Arg::real(H.y + out * std::sin(turn)), script::Arg::real(H.z), script::Arg::out(), script::Arg::out(), script::Arg::out()},
+                                  [=](const script::Result &r) { // GET_CLOSEST_CAR_NODE
+                                      if (r.ok && r.out.size() >= 3)
+                                          asked->nodes.push_back({{r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()}, 0.0f, false});
+                                      answered();
+                                  }))
+                    answered();
+            }
+            return true;
+        }
+        // [sa fork] every frame, whatever became of the session: the car that was brought along is let go once the ground is there
+        void holdBrought()
+        {
+            const int32_t car = g_brought.car;
+            if (!car)
+                return;
+            const uint32_t at = net::world::carOf(car);
+            if (!at)
+                return void(g_brought = {});
+            const float still[3] = {};
+            net::world::writeVec(at + addr::net::kMoveSpeed, still), net::world::writeVec(at + addr::net::kTurnSpeed, still);
+            const auto letGo = [car] {
+                if (std::exchange(g_brought.car, 0) == car)
+                    script::call(0x0519, {script::Arg::integer(car), script::Arg::integer(0)}, [](const script::Result &) {}); // FREEZE_CAR_POSITION
+            };
+            if (Clock::now() - g_brought.since > std::chrono::seconds(4))
+                return letGo();
+            if (++g_brought.frames % 5)
+                return;
+            const float z = g_brought.at[2];
+            script::call(0x02CE, {script::Arg::real(g_brought.at[0]), script::Arg::real(g_brought.at[1]), script::Arg::real(z + 1.5f), script::Arg::out()}, [=](const script::Result &r) { // GET_GROUND_Z_FOR_3D_COORD
+                if (r.ok && !r.out.empty() && r.out[0].asFloat() != 0.0f && std::fabs(r.out[0].asFloat() - z) < 3.0f && g_brought.car == car)
+                    letGo();
+            });
+        }
         // [sa] Beside the host, outside: a joiner is never put into an interior (the entrance takes each player in by itself, with the
         // interior loaded; a teleport there left it unselected and CJ fell under the map: Ryder's barber, the pizza place). One that is
         // in an interior itself is brought out properly (back to the outside world first). False: the host is inside, nothing done.
         // [sa fork] `sceneOver`: the host's cutscene has just ended here: the interior the game shows is still the scene's, not this player's
-        bool besideHostLocked(bool sceneOver = false)
+        // `withCar`: who drives brings the car. `again`: the second look at who rode along (A.rodeAt)
+        bool besideHostLocked(bool sceneOver = false, bool withCar = true, bool again = false)
         {
             if (H.area != 0)
             {
@@ -331,6 +517,14 @@ namespace gtasa::coopstory
             // [sa fork] near enough, and one of the two rides (perhaps both in one car) or the host is in the air: nobody is pulled about
             if (A.areaBefore == 0 && (sceneOver || myArea() == 0) && (rides || !stands) && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) < kNearM)
                 return true;
+            if (!fromRoom && ridesWithFriendLocked()) // [sa fork] not torn out: on foot only if that friend has left the wheel by then
+            {
+                if (!again)
+                    A.rodeAt = Clock::now() + std::chrono::seconds(3);
+                return true;
+            }
+            if (withCar && !fromRoom && bringCarLocked()) // [sa fork]
+                return true;
             A.areaBefore = 0;
             if (!stands)
                 return toPathLocked(rides, fromRoom), true;
@@ -340,12 +534,6 @@ namespace gtasa::coopstory
             return true;
         }
 
-        // [sa fork] the vehicle this player drives, 0: none
-        int32_t drivesHere()
-        {
-            const uint32_t me = sa_guest::rd32(addr::kPlayersPed), car = me ? net::world::vehicleOf(me) : 0;
-            return car && sa_guest::rd32(car + addr::net::kVehDriver) == me ? net::world::scriptHandleOf(addr::kVehPoolPtr, addr::kVehPoolStride, car) : 0;
-        }
         // [sa fork] after the host's cutscene: back to the wheel. False: this player did not drive, or the car is gone, taken or far from the host
         bool backAtWheelLocked()
         {
@@ -443,8 +631,12 @@ namespace gtasa::coopstory
         void frame()
         {
             std::lock_guard<std::mutex> lock(g_mu);
+            holdBrought(); // [sa fork]
+            restLocked();
+            const bool follows = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs) && (H.flags & kOnMission) && L.mission < 0;
+            limitsLocked(follows), doorsLocked(follows);
             if (!g_online || g_host)
-                hud::frame(false), props::frame(false), marks::frame(false);
+                hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area);
             if (!g_online && !A.frozenCut && L.mission < 0)
                 return;
             // this game's own mission: over once its thread is gone and ONMISSION is clear for a moment
@@ -457,7 +649,8 @@ namespace gtasa::coopstory
                 {
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
                     L.mission = -1, L.sawThread = false, L.quiet = 0, L.ended = (uint8_t)(L.ended + (L.shared ? 1 : 0)), g_dirty = true, L.shared = false;
-                    hud::forgetMine(), props::forgetMine(), marks::forgetMine();
+                    hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine();
+                    L.limits = {}, L.doors = {};
                     L.inCut = L.cutLoads = L.cutHeld = false;
                 }
             }
@@ -483,10 +676,14 @@ namespace gtasa::coopstory
                 return;
             }
             // a joiner: follow the host's story
-            restLocked();
             const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
             g_followsA.store(hostThere && (H.flags & kOnMission) && L.mission < 0, std::memory_order_relaxed);
             hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0, g_hostStill), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0), marks::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
+            using SceneHost = scene::Host;
+            const SceneHost sceneHost = !g_online ? SceneHost::Gone : !hostThere ? SceneHost::Silent : (H.flags & kInCutscene) || A.frozenCut ? SceneHost::Cutscene
+                                        : (H.flags & kOnMission) && L.mission < 0 ? SceneHost::Mission : SceneHost::Idle;
+            if (const float at[3] = {H.x, H.y, H.z}; scene::frame(sceneHost, at, H.area))
+                besideHostLocked(); // out of the room the mission had taken everybody into
             if (!hostThere)
             {
                 if (A.cut != Applied::kNone)
@@ -498,7 +695,7 @@ namespace gtasa::coopstory
                     std::fprintf(stderr, "[coopstory] the host is gone: control back\n");
                 }
                 if (!g_online)
-                    A = Applied{}, g_heard = false, g_specialReady.store(0);
+                    A = Applied{}, g_heard = false, g_specialReady.store(0), g_noRoad.store(false);
                 return;
             }
             hostStandsLocked(); // keeps its time
@@ -617,7 +814,7 @@ namespace gtasa::coopstory
                 std::memcpy(name, H.cutName, 8);
                 std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, scene);
                 if (!A.frozenCut)
-                    control(false), A.areaBefore = myArea(), A.carBefore = drivesHere();
+                    control(false), A.areaBefore = scene::leaving() ? uint8_t{0} : myArea(), A.carBefore = drivesHere();
                 A.frozenCut = scene, A.votes = 0xFF;
                 if (ownStory)
                     std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
@@ -651,8 +848,10 @@ namespace gtasa::coopstory
             {
                 A.rodeAt = {};
                 if ((H.flags & kOnMission) && !scene && !A.frozenCut && H.area == 0 && !ridesWithHostLocked() && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
-                    besideHostLocked();
+                    besideHostLocked(false, true, true);
             }
+            if (g_noRoad.exchange(false) && (H.flags & kOnMission) && !scene && !A.frozenCut) // [sa fork]
+                besideHostLocked(false, false);
             // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
             // after about 17-20 s)
@@ -726,7 +925,10 @@ namespace gtasa::coopstory
                           g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, L.passSeq, L.here, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
                           H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_passesShown.load(), H.area, H.passSeq, g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
                           g_votesIn);
-            return b + hud::report() + props::report() + marks::report();
+            std::string more(160, '\0'); // [sa fork]
+            more.resize((size_t)std::snprintf(more.data(), more.size(), " maxWanted=%d crime=%.2f maxHere=%d,%d crimeHere=%.2f,%.2f", L.limits.max, L.limits.crime, g_limits.max, g_ownMax.load(), g_limits.crime, g_ownCrime));
+            more += " doors=" + std::to_string(L.doors.open.size()) + " doorsHere=" + std::to_string(g_doorsHere.size());
+            return b + more + hud::report() + props::report() + marks::report() + scene::report();
         }
     }
 
@@ -774,9 +976,14 @@ namespace gtasa::coopstory
             std::lock_guard<std::mutex> lock(g_mu);
             marks::observe(script, ip, op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
         }
+        if (scene::watches(op))
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            scene::observe(op, ram() + ip + 2, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
+        }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
             op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpPrint && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
-            op != kOpPrintNumberBig && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast)
+            op != kOpPrintNumberBig && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime && op != kOpDoor)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -791,7 +998,8 @@ namespace gtasa::coopstory
             L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true, L.cutLoads = L.cutHeld = false;
             L.shared = g_online && g_host && storyMission(idx);
             L.missionSeq += L.shared ? 1u : 0u;
-            hud::forgetMine(), props::forgetMine(), marks::forgetMine();
+            L.limits = {}, L.doors = {}; // [sa fork]
+            hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine();
             std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (!g_host ? "joined: own story" : L.shared ? "host: shared" : "host: a side job, not shared") : "offline");
             break;
         }
@@ -891,6 +1099,38 @@ namespace gtasa::coopstory
             L.wanted = soon ? wantedBoth(was, word) : word;
             ++L.wantedSeq, g_dirty = g_dirty || !soon || L.wanted != was; // one that says the same every frame goes along with the next state
             L.wantedAt = now;
+            break;
+        }
+        case kOpMaxWanted: // [sa fork]
+        case kOpCrime:
+        {
+            const bool theirs = L.mission >= 0 && L.shared && ram()[script + kScriptIsMission], calls = !std::memcmp(ram() + script + 8, "NATIVE", 6); // this program's own (sa_script.cpp)
+            int32_t level = 0;
+            float crime = 0;
+            size_t len = 0;
+            bool known = true;
+            const auto word = [script](bool g, uint32_t a) { uint32_t v = 0; return scriptWord(script, g, a, v) ? v : ~0u; };
+            if (calls || (op == kOpMaxWanted ? !numberOf(script, p, 20, level, len, known) || !known || level < 0 || level > 6 : !floatValue(p, 20, word, crime, len) || crime < 0.0f))
+                return;
+            if (theirs)
+            {
+                if (op == kOpMaxWanted ? std::exchange(L.limits.max, level) != level : std::exchange(L.limits.crime, crime) != crime)
+                    g_dirty = true;
+            }
+            else if (op == kOpCrime)
+                g_ownCrime = crime;
+            else if (g_ownAsked) // this game's own scripts, while the mission's limit is on
+                g_ownMax.store(level);
+            break;
+        }
+        case kOpDoor: // [sa fork]
+        {
+            char name[9];
+            int32_t open = 0;
+            size_t len = 0, l2 = 0;
+            bool known = true;
+            if (L.mission >= 0 && L.shared && ram()[script + kScriptIsMission] && labelOf(script, p, 20, name, len, true) && numberOf(script, p + len, 20 - len, open, l2, known) && known && L.doors.note(name, open != 0))
+                g_dirty = true;
             break;
         }
         case kOpSelectInterior:
@@ -1013,6 +1253,7 @@ namespace gtasa::coopstory
             // While the host still walks about they are not; then they begin with its start
             if (L.cutLoads && !L.cutHeld && (r16(addr::kPad0DisableControls) || (span(addr::kFadeValue, 1) && ram()[addr::kFadeValue])))
                 L.cutHeld = true, g_dirty = true;
+            scene::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, L.inCut, L.area, out);
             if (!due && !g_dirty)
                 return;
             StateMsg s{};
@@ -1034,6 +1275,9 @@ namespace gtasa::coopstory
             for (int k = 0; k < 10; ++k)
                 std::memcpy(s.specials[k], L.specials[k], 8);
             s.area = area, s.jumpSeq = L.jumps, s.wantedSeq = L.wantedSeq, s.wanted = L.wanted;
+            s.limits = (uint8_t)((L.limits.max >= 0 ? kLimitMax : 0) | (L.limits.crime >= 0 ? kLimitCrime : 0)); // [sa fork]
+            s.maxWanted = (uint8_t)std::max(0, L.limits.max), s.crime = std::max(0.0f, L.limits.crime);
+            L.doors.tell(s);
             s.passSeq = L.passSeq, s.passNumber = L.passNumber, s.passTime = L.passTime, s.passStyle = L.passStyle;
             s.passHasNumber = L.passHasNumber ? 1 : 0;
             std::memcpy(s.passLabel, L.passLabel, 8);
@@ -1079,6 +1323,8 @@ namespace gtasa::coopstory
             props::heard(body, n);
         if (!g_host && from == 0 && body[0] == marks::kSubMarks)
             marks::heard(body, n);
+        if (!g_host && from == 0 && body[0] == scene::kSubScene)
+            scene::heard(body, n);
         if (!g_host && from == 0 && body[0] == kSubState && readState(body, n, H)) // an older host's is shorter (no area, no pass)
             g_heard = true, g_heardAt = Clock::now();
     }

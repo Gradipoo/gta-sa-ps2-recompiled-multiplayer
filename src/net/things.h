@@ -17,11 +17,12 @@
 
 namespace sa_net::things
 {
-    enum : uint32_t { kGrenade = 16, kTearGas = 17, kMolotov = 18, kRocket = 19, kSeeker = 20, kSatchel = 39 }; // the things' own types
+    enum : uint32_t { kGrenade = 16, kTearGas = 17, kMolotov = 18, kRocket = 19, kSeeker = 20, kSatchel = 39, kFlare = 58 }; // the things' own types
     enum class Stuck : uint32_t { World, PlayersCar, Player, Crowd, Count }; // the place is in the world, or on a player's car or body, or on a car or person of a player's streets
     constexpr uint32_t kLastKind = 3;        // grenade, Molotov, rocket, a weak rocket
+    constexpr uint32_t kShell = 10;          // [sa fork] a tank's: it flies too fast to be a thing
     constexpr float kMostSpeed = 150.0f, kMostOffset = 20.0f;
-    inline bool isThrown(uint32_t type) { return (type >= kGrenade && type <= kSeeker) || type == kSatchel; }
+    inline bool isThrown(uint32_t type) { return (type >= kGrenade && type <= kSeeker) || type == kSatchel || type == kFlare; }
 
     struct Thing
     {
@@ -86,7 +87,7 @@ namespace sa_net::things
             if (t.what != static_cast<uint32_t>(Stuck::World) && ((t.which >> 16) >= static_cast<uint32_t>(kMaxPlayers) || !inRange(std::hypot(t.at[0], t.at[1], t.at[2]), 0.0f, kMostOffset)))
                 return false;
         }
-        return say == Say::Thrown ? isThrown(t.what) : say == Say::Boom ? t.what <= kLastKind : true;
+        return say == Say::Thrown ? isThrown(t.what) : say == Say::Boom ? t.what <= kLastKind || t.what == kShell : true;
     }
 
     // [sa fork] The fires that burn on the ground around a player, as a body over sa_coop_bridge: how many, then for each i16 x, y, z in tenths of a

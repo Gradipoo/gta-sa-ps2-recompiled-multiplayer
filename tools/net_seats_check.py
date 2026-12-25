@@ -68,6 +68,8 @@ class Party:
             if self.how(g) != "foot":
                 g.send("native 0362 1 %ff %ff %ff" % (SPOT[0], SPOT[1] + 8 * k, SPOT[2]))
                 waitFor(lambda: self.how(g) == "foot", 6)
+        time.sleep(0.5)  # everybody is out first: a car that goes while friends sit in it is theirs, and stays
+        for g in of or self.games:
             lua(g, "if V then pcall(world.deleteVehicle, V) end V = nil")  # the streets are shared: left here, the others could get into it
             g.send("trainer tp %f %f %f" % (SPOT[0] - 12, SPOT[1] + 8 * k, SPOT[2]))
         time.sleep(1)
@@ -94,11 +96,14 @@ class Party:
 
     def moves(self, g):
         """whoever stayed on foot is not stuck"""
-        x, y, _ = self.at(g)
+        def at():  # also without a session, where "net" tells of no place
+            return [float(v) for v in lua(g, "local x, y = player.position() return x .. ' ' .. y").split()[-2:]]
+
+        x, y = at()
         for key in ("W", "S", "A"):
             g.send("press %s 900" % key)
             time.sleep(1.3)
-            u, v, _ = self.at(g)
+            u, v = at()
             if abs(u - x) + abs(v - y) > 1.0:
                 return True
         return False
@@ -236,22 +241,63 @@ def full(t):
     sits.send("net leave")
     time.sleep(3)
     check(t.how(sits) == "foot", "a passenger leaves the game: on the street")
+    check(t.moves(sits), "and can walk")
     check(t.board(stands, driver), "and the seat is free for the next")
     sits.send("net join %s ABCD2345" % ADDRESS)
     check(waitFor(lambda: "joined id=" in sits.send("net"), 15), "the one who left is back")
     t.foot(sits)
+    # the passengers stay when the driver gets out ("Who sits where")
+    ways, end = [], time.time() + 8
     driver.send("press F 200")
-    check(waitFor(lambda: t.how(driver) == "foot" and t.how(stands) == "foot", 12), "the driver gets out: so does the passenger: %s" % " / ".join(t.all_how()))
+    check(waitFor(lambda: t.how(driver) == "foot", 8), "the driver gets out")
+    while time.time() < end:
+        ways.append(t.how(stands))
+        time.sleep(0.3)
+    check(set(ways) == {"ride"}, "the passenger stays in, all the time: %s" % " ".join(ways))
+    check(t.p.sees(driver, t.number(stands)) == "ride", "and the driver's game says the same: %s" % t.p.sees(driver, t.number(stands)))
+    driver.send("press F 200")
+    check(waitFor(lambda: t.how(driver) == "car" and t.p.sees(stands, t.number(driver)) == "car", 12) and t.how(stands) == "ride",
+          "the driver gets in again, the passenger still sits there: %s" % " / ".join(t.all_how()))
+    driver.send("press F 200")
+    waitFor(lambda: t.how(driver) == "foot", 8)
+    time.sleep(4)
+    stands.send("press F 200")
+    check(waitFor(lambda: t.how(stands) == "foot", 8) and t.moves(stands), "without a driver the passenger can get out and walk")
     t.well("two-seater")
 
+    def back(g):
+        g.send("net join %s ABCD2345" % ADDRESS)
+        return check(waitFor(lambda: "joined id=" in g.send("net"), 15), "the driver is back")
+
+    def has_it(g):  # sits in a passenger seat of a car that is this game's own
+        return t.how(g) == "car" and field(g, "seat") not in ("", "0")
+
+    # the driver's game is gone: the car is the first passenger's ("Who sits where")
     t.drive(a, INFERNUS)
     check(t.board(driver, a), "a guest drives, the host rides along")
     a.send("net leave")
-    check(waitFor(lambda: t.how(driver) == "foot", 12), "the driver leaves the game: the passenger stands in the street")
-    check(t.moves(driver), "and can walk")
-    a.send("net join %s ABCD2345" % ADDRESS)
-    check(waitFor(lambda: "joined id=" in a.send("net"), 15), "the driver is back")
+    check(waitFor(lambda: has_it(driver), 12) and t.model(driver) == INFERNUS, "the driver leaves the game: the passenger sits in the car, which is theirs now")
+    lua(driver, "V = player.vehicle()")
+    back(a)
+    check(waitFor(lambda: t.how(driver) == "ride" and t.p.sees(driver, t.number(a)) == "car" and t.p.sees(a, 0) == "ride", 15),
+          "both in one car again: %s" % " / ".join(t.all_how()))
+    a.send("net leave")
+    check(waitFor(lambda: has_it(driver), 12), "the driver leaves the game once more")
+    lua(driver, "V = player.vehicle()")
+    driver.send("press F 200")
+    check(waitFor(lambda: t.how(driver) == "foot", 8) and t.moves(driver), "the passenger can get out and walk")
+    back(a)
     t.well("driver gone")
+
+    t.drive(a, SULTAN)
+    check(t.board(driver, a) and t.board(b, a, -2.5), "a guest drives, the host and a friend ride along")
+    a.send("net leave")
+    check(waitFor(lambda: has_it(driver) and t.how(b) == "ride", 15), "the driver leaves the game: the car is the first passenger's, the other one sits in it again: %s" % " / ".join(t.all_how()))
+    check(waitFor(lambda: t.p.sees(driver, t.number(b)) == "ride" and t.p.sees(b, 0) == "car", 8), "and both see it so")
+    lua(driver, "V = player.vehicle()")
+    t.foot()
+    back(a)
+    t.well("two passengers, driver gone")
 
     t.drive(driver, SULTAN)
     check(t.board(a, driver) and t.board(b, driver, -2.5), "four-seater: all three")

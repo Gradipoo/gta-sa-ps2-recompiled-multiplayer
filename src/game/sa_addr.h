@@ -361,6 +361,9 @@ namespace gtasa::addr
     // TheCamera.LODDistMultiplier (float). guestfn.py: named kLodDistMult in sa_camtrace / sa_drawdist / sa_foliage.
     constexpr uint32_t kLodDistMult = 0x006FE620u;
     // CPools::ms_p*Pool (CPool *: objects +0, flags +4, size +8). CONFIRMED SA_TRAINER_ADDRESSES.md:261-265 ($gp + 0x828 ..).
+    // How many cars there are, by who made them (kVehMadeBy 1, 2, 3); the word after the first one: of the first ones, the police's. The game counts them when it makes, marks and deletes one.
+    // Counted live against the pool on 2026-12-24. guestfn: .data / .bss; VERIFIED
+    constexpr uint32_t kCarsOfStreets = 0x0066B458u, kCarsOfScripts = 0x0066B460u, kCarsParked = 0x0066B464u;
     constexpr uint32_t kPedPoolPtr = 0x0066B918u, kVehPoolPtr = 0x0066B91Cu, kBldPoolPtr = 0x0066B920u, kObjPoolPtr = 0x0066B924u,
                        kDummyPoolPtr = 0x0066B928u;
     // CPed::m_pTargetedObject on the console: the CEntity the player's aim locked on, 0 = free aim. guestfield.py ped 0x75C
@@ -1278,6 +1281,9 @@ namespace gtasa::addr::net
     // The marker over a locked target (disassembly): MarkTarget(player, place *, red, green, blue, alpha, plain; f12 size) keeps it in an array, the
     // colour at +0x14 of player 0's. The player's frame (0x1A0CD0, the player in s1) calls it once and comes back to kMarkedByPlayer, with
     // red = 255 * (1 - health / full health) and green the rest; its other two callers mark in white.
+    // Room for somebody a script puts down (disassembly): ClearSpaceForMissionEntity(place *, entity) deletes every vehicle that the entity would
+    // stand in, unless it is locked or a script's own, and the people in it. 009A, 00A1, 0362 and others call it.
+    constexpr uint32_t kFnClearSpace = 0x0030AA10u;
     constexpr uint32_t kFnMarkTarget = 0x0013F5E0u, kMarkedByPlayer = 0x001A1640u, kPedLockTarget = 0x75Cu, kMarkColour = 0x00688264u;
     // Thrown and fired things (disassembly 0x130220 CProjectileInfo::AddProjectile, 0x1312C0 the end of one): 32 slots of 0x24 bytes, the weapon's
     // type at +0, who threw it +4, whom it follows +8, until when +0xC, in use (a byte) +0x10; the thing itself in a second table.

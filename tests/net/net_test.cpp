@@ -3,6 +3,7 @@
 #include "net/acts.h"
 #include "net/finder.h"
 #include "net/firewall.h"
+#include "net/garages.h"
 #include "net/invite.h"
 #include "net/reach.h"
 #include "net/session.h"
@@ -1449,6 +1450,7 @@ static void thrownThings()
               !unpackThing(Say::Stuck, word(stuck, 0, 1u << 8 | 4), u) && !unpackThing(Say::Stuck, word(stuck, 1, static_cast<uint32_t>(kMaxPlayers) << 16 | 1), u) && !unpackThing(Say::Stuck, with(stuck, 2, 30), u),
           "no other weapon, kind, player, and nothing that sticks far from its car");
     check(!unpackThing(Say::Thrown, boom, u) && !unpackThing(Say::Boom, thrown, u) && !unpackThing(Say::Gone, boom, u) && !unpackThing(Say::Stuck, thrown, u), "one kind of message is never read as another");
+    check(unpackThing(Say::Boom, word(boom, 0, kShell), u) && u.what == kShell && !unpackThing(Say::Boom, word(boom, 0, kShell + 1), u) && unpackThing(Say::Thrown, word(thrown, 0, 1u << 8 | kFlare), u), "[sa fork] a tank's shell and an aircraft's flares");
     const float push[12] = {0.2f, -0.9f, 0, 12, -3, 0.5f, 40, 1, 0, 0.01f, 0, 2};
     bool fair = fairPush(push, 12);
     for (const float bad : {nan, inf, 3e38f, -3e38f, 1001.0f})
@@ -1712,13 +1714,13 @@ static void whoseStreets()
     int with[kMaxPlayers];
     std::fill(std::begin(with), std::end(with), -1);
     Seat s[kMaxPlayers];
-    s[0] = at(0), s[1] = at(70), s[2] = at(175);
+    s[0] = at(0), s[1] = at(35), s[2] = at(87);
     streets::choose(s, with);
     check(with[0] == -1 && with[1] == 0 && with[2] == -1, "near share, the third is on its own");
-    s[1] = at(100);
+    s[1] = at(50);
     streets::choose(s, with);
     check(with[1] == 0 && with[2] == -1, "a convoy: the middle one still follows the first, so the last one fills its own streets");
-    s[1] = at(115);
+    s[1] = at(57);
     streets::choose(s, with);
     check(with[1] == -1 && with[2] == 1, "too far from the first: the middle one leads, the last one follows it");
     s[2].wanted = true;
@@ -1727,11 +1729,23 @@ static void whoseStreets()
     s[2].still = true;
     streets::choose(s, with);
     check(with[2] == -1 && with[1] == -1, "one in the pause menu does not");
-    s[2] = at(115), s[2].area = 3;
+    s[2] = at(57), s[2].job = true;
+    streets::choose(s, with);
+    check(with[2] == -1 && with[1] == 2, "who is on a side job leads: the fares are people of its own streets");
+    s[1].wanted = true;
+    streets::choose(s, with);
+    check(with[1] == -1 && with[2] == 1, "but the police come first");
+    s[1].wanted = false, s[2].job = false, s[2].still = true;
+    streets::choose(s, with);
+    s[2] = at(57), s[2].area = 3;
     streets::choose(s, with);
     check(with[2] == -1, "nor is anybody shared with a room");
-    s[2] = Seat{}, s[1] = at(100);
-    int late[kMaxPlayers], early[kMaxPlayers]; // 100 m apart: it counts who followed whom, and who joined a moment ago hears it from them
+    s[2] = Seat{}, s[1] = at(10), s[0].pos[2] = 60;
+    streets::choose(s, with);
+    check(with[1] == -1, "who flies over the others does not make their streets");
+    s[0].pos[2] = 0;
+    s[2] = Seat{}, s[1] = at(50);
+    int late[kMaxPlayers], early[kMaxPlayers]; // 50 m apart: it counts who followed whom, and who joined a moment ago hears it from them
     std::fill(std::begin(late), std::end(late), -1), std::fill(std::begin(early), std::end(early), -1);
     early[1] = late[1] = 0;
     streets::choose(s, early), streets::choose(s, late);
@@ -1832,6 +1846,24 @@ void scriptedActs()
     check(taken == 2u * (acts::kLastAct + 1u) && now.is <= acts::kLastAct && !acts::read({}, phone, now) && !acts::read({1}, phone, now) && !acts::read({1, 1}, phone, now) && !acts::read({1, 1, 1, 1}, phone, now), "a number that is not in the list and a body of another length are not taken");
 }
 
+// [sa fork] net/garages.h: which places are in a garage, from lines as an .ipl has them (made up)
+void garages()
+{
+    std::printf("garages\n");
+    std::vector<Garage> all;
+    int odd = 0;
+    readGarages("inst\r\n1, name, 0, 1, 2, 3, 0, 0, 0, 1, -1\r\nend\r\ngrge\r\n"
+                "100.0, 200.0, 10.0, 106.0, 200.0, 100.0, 208.0, 14.0, 1, 16, home # a comment\r\n"
+                "0, 0, 0, 5, 5, -5, 5, 4, 1, 5, turned\r\n"
+                "0, 0, 0, 5, 0, 5, 1, 4, 1, 5, slanted\r\n1, 2, 3\r\nend\r\nenex\r\n0, 0, 0, 6, 0, 0, 8, 4, 1, 16, no\r\nend\r\n", all, odd);
+    check(all.size() == 2 && odd == 2 && all[0].type == 16 && all[0].name == "home" && all[1].name == "turned", "the section's lines are read, no other's; one that is not a garage is counted");
+    if (all.size() != 2)
+        return;
+    const auto in = [](const Garage &g, float x, float y, float z) { const float p[3] = {x, y, z}; return g.holds(p); };
+    check(in(all[0], 103, 204, 10.6f) && !in(all[0], 99, 204, 10.6f) && !in(all[0], 103, 209, 10.6f) && !in(all[0], 103, 204, 20) && !in(all[0], 103, 204, 5), "inside, beside, above and below");
+    check(in(all[1], 0, 5, 1) && !in(all[1], 4, 1, 1) && !in(all[1], 0, 11, 1) && !in(all[1], NAN, 5, 1), "one that stands at an angle");
+}
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -1860,6 +1892,7 @@ int main(int argc, char **argv)
     whoseStreets();
     whileStanding();
     scriptedActs();
+    garages();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

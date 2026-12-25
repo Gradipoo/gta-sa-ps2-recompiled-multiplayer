@@ -49,7 +49,7 @@ namespace gtasa::net::crowd
     std::vector<sa_net::ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<sa_net::ModEvent> &events,
                                          std::vector<sa_net::CrowdOne> &send);
     // [sa fork] who a copy can be made of (also in a player's car, sa_net_riders.h)
-    bool tellablePerson(int model);
+    int shownModel(uint32_t ped);
     bool showablePerson(int model, uint8_t from);
     bool askForPerson(int model); // true: may be there, ask the game (kModelLoaded)
     void doneWithPerson(int model);
@@ -57,7 +57,7 @@ namespace gtasa::net::crowd
     bool isForeignCar(int32_t handle); // it stands for another game's, or a player's
     // [sa fork] player `p` got out of the car (the copy of it here) and somebody still sits in it: it stays, as the street's copy of that car as soon as
     // the player's game tells of it. Nobody tells of it: this game's own.
-    void leaveBehind(int p, int32_t car, double now);
+    void leaveBehind(int p, int32_t car, double now, bool empty = false); // empty: nobody does; the same car stays as well, but it goes when nobody tells of it
     int32_t takeBack(int p, int model, const float pos[3], double now); // the player gets in again: that car, no longer the street's; 0: none
     bool keeps(int32_t car); // it was left behind and is another game's still
     void claim(int32_t car, double now); // this game's own from now on; its owner, if it has one, hears so
@@ -72,6 +72,8 @@ namespace gtasa::net::crowd
     bool provoked(int player, double now); // [sa fork] that player has hurt somebody of this game's a moment ago
     int policeCopies();                    // [sa fork] the others' policemen here: the game counts them as its own (sa_population.cpp)
     // [sa fork] the cars this game told of lately (address, number); the copies of the others' (owner << 16 | number, script handle)
+    // the car this player drove and left, with another player near it: the game does not take it away, however far this player is
+    bool besideFriend(uint32_t car);
     void eachOwnCar(const std::function<void(uint32_t car, uint32_t number)> &fn);
     void eachCopyCar(const std::function<void(uint32_t which, int32_t car)> &fn);
     // who sits beside and behind the driver of the streets' cars: what to tell the others, and what they told (sa_net_riders.h carries it)
@@ -85,6 +87,8 @@ void take(uint32_t car, double now);
 bool isCopyCar(uint32_t car);          // [sa fork] this car stands for another game's
     bool isPicture(uint32_t ped); // [sa fork] isCopy, and no co-op mod has it fight here (hold)
     bool isCopy(uint32_t ped); // [sa fork] this person stands for another game's
+    // [sa fork] the copies (people or cars) farther than `beyond` metres from this player
+    void eachFarCopy(bool cars, float beyond, const std::function<void(uint32_t)> &fn);
     uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there
     void worldGone();
     // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod

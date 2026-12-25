@@ -22,7 +22,7 @@ namespace sa_net
         constexpr int kReadsPerPoll = 512;        // a flood cannot hold up the frame
         constexpr double kGuestPerSecond = 500.0, kCrowdsPerSecond = 60.0, kStrangerPerSecond = 80.0; // datagrams a guest / all strangers together may send: seven guests at once ask twice a second each, and check beside it
 
-        constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 16 * kMaxPlayers;
+        constexpr size_t kEventsWaiting = 512, kEventWindow = 64, kCrowdsWaiting = 16 * kMaxPlayers;
         constexpr size_t kAroundBytes = 28; // UDP and IP put this much around every datagram
         // An event that is not confirmed goes out again after so long at least, [sa fork] and not before its answer can be here: on a slow line
         // everything went out two or three times. A line that loses datagrams (`lost`, 0..1) gets the first copy at once all the same: what is

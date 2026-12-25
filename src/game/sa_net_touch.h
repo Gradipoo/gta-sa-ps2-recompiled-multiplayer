@@ -49,6 +49,7 @@ namespace gtasa::net::touch
         double until = 0, last = 0;
         bool on = false;
     };
+    void solid(uint32_t entity); // a copy that is given to somebody else, or is this game's own from now on: `pass` is not asked about it any more, and without its collision a car has no weight and floats away
     void pass(Passing &p, uint32_t entity, double now, bool through); // through: not at all now
     bool inMe(uint32_t entity, bool person); // it and this player's car or person are in one another
 }

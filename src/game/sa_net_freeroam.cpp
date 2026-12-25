@@ -1,6 +1,7 @@
 // [sa] See sa_net_freeroam.h. Everything but freeroamChosen() and cardPrefix() runs on the game thread.
 #include "game/sa_net_freeroam.h"
 
+#include "game/sa_coopstory_core.h"
 #include "game/sa_achievements.h"
 #include "game/sa_addr.h"
 #include "core/guest/hook.h"
@@ -134,6 +135,8 @@ namespace gtasa::net::freeroam
             if (now > g_toHostUntil)
             {
                 g_toHost = false, g_went = "gave up";
+                if (const PlayerView &host = playerView(0); host.known) // [sa fork]
+                    trainer::showToast(fmt<256>("%s is where you cannot be put now (in a building, in the air or at sea). Later: press their name in the player list", host.name.empty() ? "The host" : host.name.c_str()), 10.0f);
                 return;
             }
             const PlayerView &host = playerView(0), &me = playerView(ownId());
@@ -201,7 +204,9 @@ namespace gtasa::net::freeroam
             const float to[3] = {r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()};
             if (std::hypot(to[0] - x, to[1] - y) > kPathAway || std::fabs(to[2] - z) > 25.0f)
                 return done(fmt<128>("the next path is %.0f m away", std::hypot(to[0] - x, to[1] - y)));
-            run(a::freeroam::kOpSetCharCoordinates, {i(ped), f(to[0]), f(to[1]), f(to[2])});
+            float own[2]; // [sa fork] several may come to the same place
+            coopstory::besideHost(ownId(), 0.0f, 0.0f, own[0], own[1]);
+            run(a::freeroam::kOpSetCharCoordinates, {i(ped), f(to[0] + 0.5f * own[0]), f(to[1] + 0.5f * own[1]), f(to[2])});
             run(0x0373, {});
             done("");
         });

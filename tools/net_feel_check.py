@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
 from net_play_check import together, waitFor  # noqa: E402
 
-SPOT = (1490.0, -2493.0, 13.6)  # the airport's runway: flat, open, no traffic
+SPOT = (1490.0, -2593.0, 13.6)  # the airport's southern runway: flat, open, no traffic. Below the northern one (y -2466) runs a road tunnel, and the report's nearest car was one of there
 FREE = (1455.0, -2545.0, 13.6)  # south of it: no cars left over from the parts before
 ADDRESS = "127.0.0.1:7833"
 LATE_MS = 150.0  # a shot, from one game to the other, over a line of 25 ms
@@ -116,6 +116,7 @@ def afoot(p):
                 g.send("key Space up")
             g.send("press F 200")
             waitFor(lambda g=g: p.how(g) == "foot", 8)
+            time.sleep(2)  # as in crash(): a teleport before the last step takes the car along
 
 
 def board(p, model, seat=1):
@@ -349,6 +350,7 @@ def crash(p):
             if p.how(g) in ("car", "ride"):
                 g.send("press F 200")
                 waitFor(lambda g=g: p.how(g) == "foot", 8)
+                time.sleep(2)  # "foot" from the first step out of the door: a teleport before the last one takes the car along
         p.both("density 0 0")
         # both face north: the one who is hit stands 16 metres ahead
         x = SPOT[0] - (30 if by is p.host else 0)  # the second pair beside the cars of the first
@@ -365,6 +367,7 @@ def crash(p):
         # the friend gets out and walks away: their empty car
         other.send("press F 200")
         waitFor(lambda: p.how(other) == "foot", 8)
+        time.sleep(2)
         other.run("trainer tp %f %f %f" % (x - 9, SPOT[1] + 20, SPOT[2]))
         by.run("trainer tp %f %f %f" % (x, SPOT[1] - 1, SPOT[2]))
         time.sleep(3)

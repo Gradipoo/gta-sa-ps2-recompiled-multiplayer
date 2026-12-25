@@ -136,7 +136,8 @@ namespace gtasa::net::boom
                 return 0;
             if (!stillThere(k))
             {
-                if (!g_own || rd32(recordOf(k) + n::kProjOwner) != g_own || !sa_net::things::isThrown(rd32(recordOf(k))))
+                const uint32_t by = rd32(recordOf(k) + n::kProjOwner), ride = g_own ? vehicleOf(g_own) : 0; // [sa fork] or the aircraft this player flies
+                if (!g_own || (by != g_own && !(by && by == ride && rd32(ride + n::kVehDriver) == g_own)) || !sa_net::things::isThrown(rd32(recordOf(k))))
                     return 0;
                 g_slots[k] = {};
                 g_slots[k].thing = thing, g_slots[k].number = g_nextNumber;
@@ -209,6 +210,12 @@ namespace gtasa::net::boom
                     if (t.number)
                         g_slots[k].number = 0; // said
                 }
+            }
+            else if (const uint32_t who = getRegU32(ctx, 5), ride = g_own ? vehicleOf(g_own) : 0; getRegU32(ctx, 6) == kShell && who && (who == g_own || (who == ride && rd32(ride + n::kVehDriver) == g_own)))
+            { // [sa fork] of the tank this player drives
+                Thing t;
+                readVec(at, t.at), t.what = kShell;
+                announce(Say::Boom, t);
             }
             const harm::Blast was = g_hurts; // [sa fork] it may set off another one before it is done
             float place[3];
@@ -644,7 +651,7 @@ namespace gtasa::net::boom
                     has < most && g_throws[e.from].take(now, 8, 4))
                 {
                     launch(e.from, who.ped, t, now);
-                    if (t.what != kRocket && t.what != kSeeker && std::hypot(t.speed[0], t.speed[1], t.speed[2]) > 0.5f) // [sa fork] not one that lies there already, told of again
+                    if (t.what != kRocket && t.what != kSeeker && t.what != kFlare && std::hypot(t.speed[0], t.speed[1], t.speed[2]) > 0.5f) // [sa fork] not one that lies there already, told of again
                         swing::g_heard[e.from] = {swing::kThrow, now};
                 }
                 continue;
