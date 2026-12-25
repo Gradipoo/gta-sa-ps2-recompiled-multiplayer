@@ -38,6 +38,12 @@ namespace gtasa::coopstory::props
     // a joiner
     void heard(const uint8_t *body, size_t n);
     void frame(bool follow);
+    // sa_net_shots.cpp, a joiner: a bullet of this player hit `object`, perhaps the copy of a thing of the mission: the host's game is told (kSubHit)
+    void shot(uint32_t object, uint32_t weapon, const float from[3], const float at[3]);
+    void tellHits(std::vector<std::vector<uint8_t>> &out);
+    // the host: a joiner has hit one of the mission's things. It takes the hit here, as one of the host's own bullets: a mission may count only those
+    void hitHeard(const uint8_t *body, size_t n);
+    bool isMine(uint32_t object); // the host: the mission has made it; the bullets that a friend's copy fires for the looks do nothing to it
     void beforeSave(); // the copies are not in a save
     void worldGone();
     std::string report();

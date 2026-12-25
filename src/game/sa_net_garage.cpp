@@ -5,6 +5,7 @@
 #include "game/sa_net_world.h"
 #include "net/garages.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace gtasa::net::garage
@@ -37,6 +38,12 @@ namespace gtasa::net::garage
             if (g.holds(pos))
                 return true;
         return false;
+    }
+
+    bool sprays(const float pos[3])
+    {
+        constexpr int kSprayShop = 5; // eGarageType
+        return std::any_of(g_all.begin(), g_all.end(), [pos](const sa_net::Garage &g) { return g.type == kSprayShop && g.holds(pos); });
     }
 
     bool keeps(uint32_t car, bool copies)

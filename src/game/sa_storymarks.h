@@ -28,6 +28,8 @@ namespace gtasa::coopstory::marks
 #pragma pack(pop)
     static_assert(sizeof(Mark) == 36 && sizeof(Head) == 4, "wire sizes");
 
+    // a variable of `script`; ~0 (no number) when there is none
+    uint32_t wordOf(uint32_t script, bool global, uint32_t at);
     // the host: a script command is about to run; `mission`: it is the shared mission's own script
     void observe(uint32_t script, uint32_t ip, uint16_t op, bool mission);
     bool watches(uint16_t op);

@@ -22,6 +22,7 @@
 #include "game/sa_net_walk.h"
 #include "game/sa_coopstory.h"
 #include "game/sa_storyhud.h"
+#include "game/sa_storybuild.h"
 #include "game/sa_storymarks.h"
 #include "game/sa_storyprops.h"
 #include "game/sa_storyscene.h"
@@ -1363,7 +1364,7 @@ namespace gtasa::net
             letOut(g, *s);
             if (std::hypot(s->vel[0], s->vel[1]) > 0.5f)
                 g.facing = s->heading;
-            else if ((std::fabs(sa_net::Interpolator::wrapAngle(s->heading - g.facing)) > 0.03f || (acts::g_heard[p].is.is >= sa_net::acts::kFirstRide && now >= g.turnAgain + 100.0)) && now >= g.turnAgain) // again and again at a car's door: turned wrong they get in beside it
+            else if ((std::fabs(sa_net::Interpolator::wrapAngle(s->heading - g.facing)) > 0.03f || (sa_net::acts::rides(acts::g_heard[p].is.is) && now >= g.turnAgain + 100.0)) && now >= g.turnAgain) // again and again at a car's door: turned wrong they get in beside it
             {
                 g.facing = s->heading, g.turnAgain = now + 80.0;
                 run(kSetHeading, {i(g.ped), f(s->heading * 180.0f / sa_net::kPi)});
@@ -1826,7 +1827,7 @@ namespace gtasa::net
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
-            std::fill(std::begin(g_left), std::end(g_left), 0), g_claimed = 0, riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::scene::worldGone();
+            std::fill(std::begin(g_left), std::end(g_left), 0), g_claimed = 0, riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::build::worldGone(), coopstory::scene::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
             crowd::worldGone(), boom::forgetThings();
@@ -2892,7 +2893,7 @@ namespace gtasa::net
         wholemap::install(runtime);
         shots::install(runtime), harm::install(runtime);
         boom::install(runtime);
-        wheels::install(runtime);
+        wheels::install(runtime), moves::install(runtime);
         radio::install(runtime);
         legs::install(runtime);
         core::hook::replace(runtime, n::kFnMarkTarget, &markTargetHook, g_markTarget, "net");

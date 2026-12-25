@@ -1,13 +1,17 @@
 // [sa fork] See sa_net_moves.h.
 #include "game/sa_net_moves.h"
 
+#include "core/guest/hook.h"
 #include "game/sa_net_carlook.h"
 #include "game/sa_net_shots.h"
 #include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
+#include "game/sa_trainer.h"
+#include "util/clock.h"
 #include "util/strfmt.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -23,7 +27,9 @@ namespace gtasa::net::moves
         constexpr uint32_t kHasHydraulics = 0x20000u, kSpringOut = 0x830u, kWheelZ = 0x894u, kSpringLong = 0x8E4u;
         constexpr uint32_t kPlane = 4u;
         constexpr double kEveryMs = 100.0, kAgainMs = 1500.0, kForgetMs = 4000.0;
-        enum : uint8_t { Nitro = 1, Guns = 2 };
+        enum : uint8_t { Nitro = 1, Guns = 2, Water = 4 };
+        constexpr size_t kPlainBody = 15, kWaterBody = kPlainBody + 12;
+        constexpr int kWaterFar = 2000; // cm: no nozzle is farther from the middle of its vehicle
 
         struct State
         {
@@ -31,6 +37,7 @@ namespace gtasa::net::moves
             uint8_t flags = 0, gear = 0; // gear: 0 out, 100 folded away
             int16_t turret[2] = {};      // 1/10000 rad
             int8_t wheel[4] = {};        // how high each hangs, in 2 cm; 0: no hydraulics
+            int16_t nozzle[3] = {}, jet[3] = {}; // only with Water, along the vehicle's own axes: where it starts (cm), which way and how fast (1/10000 of the game's)
             bool operator==(const State &) const = default;
             bool still() const { return !part && !flags && !gear && !turret[0] && !turret[1] && !wheel[0]; }
         };
@@ -43,10 +50,21 @@ namespace gtasa::net::moves
             bool lit = false, had = false; // this copy's nitro; it had some of its own
             float top[4] = {}, was[4] = {}, wheelZ[4] = {}, length[4] = {}; // hydraulics: the height a spring hangs from, the wheel a frame ago, now, the game's own length
             bool lifted[4] = {};
+            float nozzle[3] = {}, jet[3] = {}; // the water here, as `is` has it but without its steps
+            bool pours = false;
+            double pourAt = -1e9; // the job that makes it was given then; long ago: it is done
         };
         Theirs g_theirs[sa_net::kMaxPlayers];
         State g_told;
         double g_toldAt = -1e9, g_nextTell = 0;
+        struct Pour // the water of the vehicle this player drives, as the game last asked for it
+        {
+            uint32_t veh = 0;
+            double at = -1e9;
+            float from[3] = {}, jet[3] = {}; // along the vehicle's axes
+        };
+        Pour g_pour;
+        PS2Runtime::RecompiledFunction g_water = nullptr;
 
         bool hasPart(int model)
         {
@@ -56,6 +74,7 @@ namespace gtasa::net::moves
             return false;
         }
         bool hasTurret(int model) { return model == 432 || model == 407 || model == 601; }
+        bool hasWater(int model) { return model == 407 || model == 601; }
         bool isPlane(uint32_t veh) { return rd32(veh + kVehType) == kPlane; }
         bool isCar(uint32_t veh) { return carlook::hasDamage(veh); }
         // where the flash is; false: it has no guns
@@ -68,6 +87,52 @@ namespace gtasa::net::moves
                     return std::copy(g.at, g.at + 3, at), two = g.two, true;
             return false;
         }
+        PS2_GUEST_CC void waterHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (const uint32_t veh = ctx->pc == n::kFnWaterCannon ? getRegU32(ctx, 4) : 0; veh && veh == carlook::ownRide())
+            {
+                float from[3], jet[3], row[3], pos[3];
+                readVec(getRegU32(ctx, 5), from), readVec(getRegU32(ctx, 6), jet), entityPosition(veh, pos);
+                g_pour.veh = veh, g_pour.at = sa_clock::nowMsF();
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    readVec(rd32(veh + n::kEntMatrix) + 0x10u * k, row);
+                    g_pour.from[k] = (from[0] - pos[0]) * row[0] + (from[1] - pos[1]) * row[1] + (from[2] - pos[2]) * row[2];
+                    g_pour.jet[k] = jet[0] * row[0] + jet[1] * row[1] + jet[2] * row[2];
+                }
+            }
+            g_water(rdram, ctx, runtime);
+        }
+        // the same call for a copy, once a frame as the game does it
+        void pour(int p, double now)
+        {
+            Theirs &t = g_theirs[p];
+            if (now >= t.pourAt && now - t.pourAt < 500.0) // the last one still waits
+                return;
+            std::array<float, 6> way;
+            std::copy(t.nozzle, t.nozzle + 3, way.begin()), std::copy(t.jet, t.jet + 3, way.begin() + 3);
+            t.pourAt = now;
+            const bool taken = trainer::postGuest([p, car = t.car, way](uint32_t scratch, uint32_t, int stage) {
+                trainer::GuestStep s;
+                const uint32_t veh = stage ? 0 : carOf(car);
+                if (!veh)
+                    return g_theirs[p].pourAt = -1e9, s;
+                float from[3], jet[3] = {}, row[3];
+                entityPosition(veh, from);
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    readVec(rd32(veh + n::kEntMatrix) + 0x10u * k, row);
+                    for (uint32_t c = 0; c < 3; ++c)
+                        from[c] += row[c] * way[k], jet[c] += row[c] * way[3 + k];
+                }
+                writeVec(scratch, from), writeVec(scratch + 0x10u, jet);
+                wrf(scratch + 0xCu, 0.0f), wrf(scratch + 0x1Cu, 0.0f);
+                s.done = false, s.addr = n::kFnWaterCannon, s.a[0] = veh, s.a[1] = scratch, s.a[2] = scratch + 0x10u;
+                return s;
+            });
+            if (!taken)
+                t.pourAt = -1e9;
+        }
         int16_t angle(float v) { return static_cast<int16_t>(std::isfinite(v) ? std::lround(std::clamp(v, -3.2f, 3.2f) * 10000.0f) : 0); }
         State stateOf(uint32_t veh, double now)
         {
@@ -75,6 +140,12 @@ namespace gtasa::net::moves
             s.model = static_cast<uint16_t>(sa_guest::rd16(veh + a::kEntModelIndex));
             if (now - shots::mountedAt() < 180.0)
                 s.flags |= Guns;
+            if (g_pour.veh == veh && now - g_pour.at < 200.0)
+            {
+                s.flags |= Water;
+                for (int k = 0; k < 3; ++k)
+                    s.nozzle[k] = static_cast<int16_t>(std::isfinite(g_pour.from[k]) ? std::lround(std::clamp(g_pour.from[k] * 100.0f, -1.0f * kWaterFar, 1.0f * kWaterFar)) : 0), s.jet[k] = angle(g_pour.jet[k]);
+            }
             if (!isCar(veh))
                 return s;
             if (rd32(veh + kFlags) & kHasNitro && rdf(veh + kNitro) < 0.0f)
@@ -107,9 +178,10 @@ namespace gtasa::net::moves
         }
         t.lit = false;
     }
+    void install(PS2Runtime &runtime) { core::hook::replace(runtime, n::kFnWaterCannon, &waterHook, g_water, "net"); }
     bool gearUp(uint32_t veh) { return isPlane(veh) && rdf(veh + kGear) > 0.0f; }
 
-    // u8 4, u16 model, u8 flags, u16 part, u8 gear, i16 turret[2], i8 wheel[4]
+    // u8 4, u16 model, u8 flags, u16 part, u8 gear, i16 turret[2], i8 wheel[4]; with Water also i16 nozzle[3], i16 jet[3]
     void tell(double now, std::vector<Body> &out)
     {
         if (now < g_nextTell && g_nextTell - now < 1000.0)
@@ -126,14 +198,21 @@ namespace gtasa::net::moves
         put(s.model), b.push_back(s.flags), put(s.part), b.push_back(s.gear), put(static_cast<uint16_t>(s.turret[0])), put(static_cast<uint16_t>(s.turret[1]));
         for (const int8_t w : s.wheel)
             b.push_back(static_cast<uint8_t>(w));
+        for (int k = 0; s.flags & Water && k < 6; ++k)
+            put(static_cast<uint16_t>(k < 3 ? s.nozzle[k] : s.jet[k - 3]));
         out.push_back(std::move(b));
     }
     void heard(int from, const Body &b, double now)
     {
-        if (from < 0 || from >= sa_net::kMaxPlayers || b.size() != 15 || b[0] != kMoves)
+        if (from < 0 || from >= sa_net::kMaxPlayers || b.size() < kPlainBody || b[0] != kMoves || b.size() != (b[3] & Water ? kWaterBody : kPlainBody))
             return;
         const auto get = [&b](size_t k) { return static_cast<uint16_t>(b[k] | b[k + 1] << 8); };
+        int16_t water[6] = {};
+        for (size_t k = 0; b.size() == kWaterBody && k < 6; ++k)
+            if (water[k] = static_cast<int16_t>(get(kPlainBody + 2 * k)); k < 3 && std::abs(water[k]) > kWaterFar)
+                return;
         Theirs &t = g_theirs[from];
+        std::copy(water, water + 3, t.is.nozzle), std::copy(water + 3, water + 6, t.is.jet);
         t.is.model = get(1), t.is.flags = b[3], t.is.part = get(4), t.is.gear = std::min<uint8_t>(b[6], 100), t.is.turret[0] = static_cast<int16_t>(get(7)), t.is.turret[1] = static_cast<int16_t>(get(9));
         for (size_t k = 0; k < 4; ++k)
             t.is.wheel[k] = static_cast<int8_t>(b[11 + k]);
@@ -158,7 +237,7 @@ namespace gtasa::net::moves
             const int model = static_cast<int>(sa_guest::rd16(veh + a::kEntModelIndex));
             if (t.car != cars[p])
             {
-                t.car = cars[p], t.part = t.turret[0] = t.turret[1] = t.gear = 0, t.lit = false, t.nextFlash = 0;
+                t.car = cars[p], t.part = t.turret[0] = t.turret[1] = t.gear = 0, t.lit = t.pours = false, t.nextFlash = 0;
                 for (int k = 0; k < 4; ++k)
                     t.top[k] = t.was[k] = t.wheelZ[k] = 0, t.lifted[k] = false;
                 if (isPlane(veh))
@@ -177,6 +256,16 @@ namespace gtasa::net::moves
                                 if (r.ok && !r.out.empty())
                                     run(0x064F, {i(r.out[0].asInt())}); // PLAY_AND_KILL_FX_SYSTEM
                             });
+            }
+            if (const bool water = want.flags & Water && hasWater(model); water || t.pours)
+            {
+                for (int k = 0; water && k < 3; ++k) // told ten times a second, made every frame
+                {
+                    const float part = t.pours ? std::fmin(1.0f, 10.0f * dt) : 1.0f;
+                    t.nozzle[k] += (static_cast<float>(want.nozzle[k]) / 100.0f - t.nozzle[k]) * part, t.jet[k] += (static_cast<float>(want.jet[k]) / 10000.0f - t.jet[k]) * part;
+                }
+                if ((t.pours = water))
+                    pour(p, now);
             }
             if (!isCar(veh))
                 continue;
@@ -239,7 +328,7 @@ namespace gtasa::net::moves
             if (player < 0 || p == player)
                 putOut(g_theirs[p]), g_theirs[p] = {};
         if (player < 0)
-            g_told = {}, g_toldAt = -1e9;
+            g_told = {}, g_toldAt = -1e9, g_pour = {};
     }
     std::string report(const int32_t (&cars)[sa_net::kMaxPlayers])
     {

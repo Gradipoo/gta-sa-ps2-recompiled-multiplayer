@@ -1,5 +1,5 @@
-// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on. And how a player gets
-// into and out of a vehicle, which the game's own tasks do. The others are told a
+// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on, sit at the barber's. And
+// how a player gets into and out of a vehicle, which the game's own tasks do. The others are told a
 // number of this list, never a name, so nobody can make another game play an animation that is not in it. game/sa_net_acts.h shows it.
 //
 // No name here is backed by the repository: they are the ones the PC version's animation files are known to have, and the console's are
@@ -41,7 +41,7 @@ namespace sa_net::acts
         {"CLO_Pose_In", "CLOTHES", How::Stay}, {"CLO_Pose_In_O", "CLOTHES", How::Stay}, {"CLO_Pose_Loop", "CLOTHES", How::Loop}, {"CLO_Pose_Torso", "CLOTHES", How::Stay}, {"CLO_Pose_Legs", "CLOTHES", How::Stay},
         {"CLO_Pose_Shoes", "CLOTHES", How::Stay}, {"CLO_Pose_Hat", "CLOTHES", How::Stay}, {"CLO_Pose_Watch", "CLOTHES", How::Stay}, {"CLO_Pose_Out", "CLOTHES", How::Once}, {"CLO_Pose_Out_O", "CLOTHES", How::Once},
         {"CLO_Buy", "CLOTHES", How::Once}, {"CLO_In", "CLOTHES", How::Once}, {"CLO_Out", "CLOTHES", How::Once},
-        // getting into and out of a vehicle: the game's own tasks play these (kFirstRide and on)
+        // getting into and out of a vehicle: the game's own tasks play these (kFirstRide to kLastRide)
         {"CAR_Lshuffle_RHS", "PED", How::Stay}, {"CAR_alignHI_LHS", "PED", How::Stay}, {"CAR_alignHI_RHS", "PED", How::Stay}, {"CAR_align_LHS", "PED", How::Stay}, {"CAR_align_RHS", "PED", How::Stay}, {"CAR_close_LHS", "PED", How::Stay}, {"CAR_close_RHS", "PED", How::Stay}, {"CAR_closedoorL_LHS", "PED", How::Stay}, {"CAR_closedoorL_RHS", "PED", How::Stay}, {"CAR_closedoor_LHS", "PED", How::Stay}, {"CAR_closedoor_RHS", "PED", How::Stay}, {"CAR_doorlocked_LHS", "PED", How::Stay}, {"CAR_doorlocked_RHS", "PED", How::Stay}, {"CAR_getinL_LHS", "PED", How::Stay}, {"CAR_getinL_RHS", "PED", How::Stay}, {"CAR_getin_LHS", "PED", How::Stay}, {"CAR_getin_RHS", "PED", How::Stay}, {"CAR_getoutL_LHS", "PED", How::Stay}, {"CAR_getoutL_RHS", "PED", How::Stay}, {"CAR_getout_LHS", "PED", How::Stay}, {"CAR_getout_RHS", "PED", How::Stay}, {"CAR_jackedLHS", "PED", How::Stay}, {"CAR_jackedRHS", "PED", How::Stay}, {"CAR_jumpin_LHS", "PED", How::Stay}, {"CAR_open_LHS", "PED", How::Stay}, {"CAR_open_RHS", "PED", How::Stay}, {"CAR_pulloutL_LHS", "PED", How::Stay}, {"CAR_pulloutL_RHS", "PED", How::Stay}, {"CAR_pullout_LHS", "PED", How::Stay}, {"CAR_pullout_RHS", "PED", How::Stay}, {"CAR_shuffle_RHS", "PED", How::Stay},
         {"TRUCK_ALIGN_LHS", "TRUCK", How::Stay}, {"TRUCK_ALIGN_RHS", "TRUCK", How::Stay}, {"TRUCK_Shuffle", "TRUCK", How::Stay}, {"TRUCK_close_LHS", "TRUCK", How::Stay}, {"TRUCK_close_RHS", "TRUCK", How::Stay}, {"TRUCK_closedoor_LHS", "TRUCK", How::Stay}, {"TRUCK_closedoor_RHS", "TRUCK", How::Stay}, {"TRUCK_getin_LHS", "TRUCK", How::Stay}, {"TRUCK_getin_RHS", "TRUCK", How::Stay}, {"TRUCK_getout_LHS", "TRUCK", How::Stay}, {"TRUCK_getout_RHS", "TRUCK", How::Stay}, {"TRUCK_jackedLHS", "TRUCK", How::Stay}, {"TRUCK_jackedRHS", "TRUCK", How::Stay}, {"TRUCK_open_LHS", "TRUCK", How::Stay}, {"TRUCK_open_RHS", "TRUCK", How::Stay}, {"TRUCK_pullout_LHS", "TRUCK", How::Stay}, {"TRUCK_pullout_RHS", "TRUCK", How::Stay},
         {"VAN_close_back_LHS", "VAN", How::Stay}, {"VAN_close_back_RHS", "VAN", How::Stay}, {"VAN_getin_Back_LHS", "VAN", How::Stay}, {"VAN_getin_Back_RHS", "VAN", How::Stay}, {"VAN_getout_back_LHS", "VAN", How::Stay}, {"VAN_getout_back_RHS", "VAN", How::Stay}, {"VAN_open_back_LHS", "VAN", How::Stay}, {"VAN_open_back_RHS", "VAN", How::Stay},
@@ -57,7 +57,20 @@ namespace sa_net::acts
         {"WF_getoffBACK", "WAYFARER", How::Stay}, {"WF_getoffLHS", "WAYFARER", How::Stay}, {"WF_getoffRHS", "WAYFARER", How::Stay}, {"WF_jumponL", "WAYFARER", How::Stay}, {"WF_jumponR", "WAYFARER", How::Stay},
         {"BMX_getoffBACK", "BMX", How::Stay}, {"BMX_getoffLHS", "BMX", How::Stay}, {"BMX_getoffRHS", "BMX", How::Stay}, {"BMX_jumponL", "BMX", How::Stay}, {"BMX_jumponR", "BMX", How::Stay},
         {"CHOPPA_getoffBACK", "CHOPPA", How::Stay}, {"CHOPPA_getoffLHS", "CHOPPA", How::Stay}, {"CHOPPA_getoffRHS", "CHOPPA", How::Stay}, {"CHOPPA_jumponL", "CHOPPA", How::Stay}, {"CHOPPA_jumponR", "CHOPPA", How::Stay},
-        {"MTB_getoffBACK", "MTB", How::Stay}, {"MTB_getoffLHS", "MTB", How::Stay}, {"MTB_getoffRHS", "MTB", How::Stay}, {"MTB_jumponL", "MTB", How::Stay}, {"MTB_jumponR", "MTB", How::Stay}};
+        {"MTB_getoffBACK", "MTB", How::Stay}, {"MTB_getoffLHS", "MTB", How::Stay}, {"MTB_getoffRHS", "MTB", How::Stay}, {"MTB_jumponL", "MTB", How::Stay}, {"MTB_jumponR", "MTB", How::Stay},
+        // 0.5.0 has the list up to here. The numbers travel, so new ones go to the end
+        // the barber's chair and the tattoo shop: what the customer does (the barber and the tattooist are the shop's own people)
+        {"BRB_Sit_In", "HAIRCUTS", How::Stay}, {"BRB_Sit_Loop", "HAIRCUTS", How::Loop}, {"BRB_Sit_Out", "HAIRCUTS", How::Once}, {"BRB_Hair_01", "HAIRCUTS", How::Stay}, {"BRB_Hair_02", "HAIRCUTS", How::Stay},
+        {"BRB_Beard_01", "HAIRCUTS", How::Stay}, {"BRB_Buy", "HAIRCUTS", How::Once},
+        {"TAT_Sit_In_P", "TATTOOS", How::Stay}, {"TAT_Sit_Loop_P", "TATTOOS", How::Loop}, {"TAT_Sit_Out_P", "TATTOOS", How::Once}, {"TAT_Back_Sit_In_P", "TATTOOS", How::Stay}, {"TAT_Back_Sit_Loop_P", "TATTOOS", How::Loop},
+        {"TAT_Back_Sit_Out_P", "TATTOOS", How::Once}, {"TAT_ArmL_In_P", "TATTOOS", How::Stay}, {"TAT_ArmL_Pose_P", "TATTOOS", How::Loop}, {"TAT_ArmL_Out_P", "TATTOOS", How::Once}, {"TAT_ArmR_In_P", "TATTOOS", How::Stay},
+        {"TAT_ArmR_Pose_P", "TATTOOS", How::Loop}, {"TAT_ArmR_Out_P", "TATTOOS", How::Once}, {"TAT_Back_In_P", "TATTOOS", How::Stay}, {"TAT_Back_Pose_P", "TATTOOS", How::Loop}, {"TAT_Back_Out_P", "TATTOOS", How::Once},
+        {"TAT_Bel_In_P", "TATTOOS", How::Stay}, {"TAT_Bel_Pose_P", "TATTOOS", How::Loop}, {"TAT_Bel_Out_P", "TATTOOS", How::Once}, {"TAT_Che_In_P", "TATTOOS", How::Stay}, {"TAT_Che_Pose_P", "TATTOOS", How::Loop},
+        {"TAT_Che_Out_P", "TATTOOS", How::Once},
+        // dates, things picked up and put down, a bomb laid
+        {"Playa_Kiss_01", "KISSING", How::Once}, {"Playa_Kiss_02", "KISSING", How::Once}, {"Playa_Kiss_03", "KISSING", How::Once}, {"gift_give", "KISSING", How::Once},
+        {"liftup", "CARRY", How::Once}, {"liftup05", "CARRY", How::Once}, {"liftup105", "CARRY", How::Once}, {"putdwn", "CARRY", How::Once}, {"putdwn05", "CARRY", How::Once}, {"putdwn105", "CARRY", How::Once},
+        {"BOM_Plant", "BOMBER", How::Once}, {"BOM_Plant_In", "BOMBER", How::Stay}, {"BOM_Plant_Loop", "BOMBER", How::Loop}, {"BOM_Plant_2Idle", "BOMBER", How::Once}};
     constexpr uint8_t kLastAct = static_cast<uint8_t>(std::size(kActs) - 1);
     constexpr uint8_t firstRide()
     {
@@ -66,7 +79,15 @@ namespace sa_net::acts
             ++k;
         return k;
     }
-    constexpr uint8_t kFirstRide = firstRide(); // from here on: a vehicle's door and seat
+    constexpr uint8_t lastRide()
+    {
+        uint8_t k = firstRide();
+        while (kActs[k + 1].name[0] != 'B' || kActs[k + 1].name[1] != 'R' || kActs[k + 1].name[2] != 'B')
+            ++k;
+        return k;
+    }
+    constexpr uint8_t kFirstRide = firstRide(), kLastRide = lastRide(); // a vehicle's door and seat
+    constexpr bool rides(uint8_t act) { return act >= kFirstRide && act <= kLastRide; }
     constexpr size_t kLongestName = 23; // what the game's task keeps of one
 
     inline bool sameName(const char *x, const char *y) // whatever the case

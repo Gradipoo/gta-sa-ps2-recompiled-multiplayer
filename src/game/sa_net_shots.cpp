@@ -6,10 +6,13 @@
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_harm.h"
 #include "game/sa_net_world.h"
+#include "game/sa_storyprops.h"
 #include "game/sa_trainer.h"
 #include "util/clock.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <deque>
 #include <unordered_map>
 
@@ -27,8 +30,11 @@ namespace gtasa::net::shots
         uint32_t g_shown = 0; // the muzzle's address while fireCopy() lets a copy shoot
 
         uint32_t g_showing = 0; // [sa fork] the copy that shoots for the looks now: its bullet hits no person and no car
+        uint32_t g_hitting = 0; // [sa fork] hitObject: where its numbers for the call that comes are
         double g_mountedAt = -1e9;
         std::unordered_map<uint32_t, Shot> g_people; // [sa fork] who of the streets has shot
+
+        constexpr uint32_t kEntObject = 4u; // [sa fork] CEntity's type, next to n::kEntPed
 
         int playerOf(uint32_t ped)
         {
@@ -40,6 +46,14 @@ namespace gtasa::net::shots
         // CWeapon::DoBulletImpact(weapon, shooter, victim or 0, start, end, point of the hit, ...)
         PS2_GUEST_CC void impactHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            if (ctx->pc == n::kFnBulletImpact && g_hitting && getRegU32(ctx, 7) == g_hitting) // [sa fork] nobody is told of it, and it counts as no shot of this player
+            {
+                SET_GPR_U32(ctx, 8, g_hitting + 0x10u); // a job of the trainer's queue can only give four arguments
+                SET_GPR_U32(ctx, 9, g_hitting + 0x20u);
+                SET_GPR_U32(ctx, 10, 0);
+                g_hitting = 0;
+                return g_impact(rdram, ctx, runtime);
+            }
             const int p = ctx->pc == n::kFnBulletImpact ? playerOf(getRegU32(ctx, 5)) : -1; // another pc: it goes on after a pause
             const uint32_t victim = getRegU32(ctx, 6);
             if (p < 0)
@@ -77,7 +91,9 @@ namespace gtasa::net::shots
             const uint32_t kind = victim ? static_cast<uint32_t>(sa_guest::rd8(victim + n::kEntType)) & n::kEntTypeMask : 0;
             if (p == g_own && kind == n::kEntVehicle) // [sa fork]
                 crowd::hurtBy(victim, p);
-            if (p != g_own && (kind == n::kEntVehicle || kind == n::kEntPed))
+            if (p == g_own && kind == kEntObject) // [sa fork]
+                coopstory::props::shot(victim, rd32(getRegU32(ctx, 4)), s.from, s.to);
+            if (p != g_own && (kind == n::kEntVehicle || kind == n::kEntPed || (kind == kEntObject && coopstory::props::isMine(victim)))) // [sa fork] its thing of the mission: props::hitHeard
             {
                 ctx->pc = getRegU32(ctx, 31);
                 return;
@@ -143,6 +159,33 @@ namespace gtasa::net::shots
         out = g_mine.front();
         g_mine.pop_front();
         return true;
+    }
+    void hitObject(int32_t object, uint32_t weapon, int times, const float from[3], const float at[3])
+    {
+        const std::array<float, 3> start{from[0], from[1], from[2]}, point{at[0], at[1], at[2]};
+        trainer::postGuest([=](uint32_t scratch, uint32_t, int stage) {
+            trainer::GuestStep s;
+            const uint32_t me = rd32(a::kPlayersPed), thing = stage < times ? entityOf(a::kObjPoolPtr, a::kObjectElementSize, object) : 0;
+            // the start, the end, the point of the hit (CColPoint: the place, what it stands on at +0x10), the gun
+            const uint32_t numbers = (scratch + 0x1Fu) & ~0xFu, gun = numbers + 0x60u;
+            g_hitting = 0;
+            if (!me || !thing || !(static_cast<uint32_t>(sa_guest::rd8(thing + n::kEntFlags)) & n::kEntCollides)) // broken by the one before
+                return s;
+            float way[3], back[3], length = 0;
+            for (int k = 0; k < 3; ++k)
+                way[k] = point[k] - start[k], length += way[k] * way[k];
+            length = std::fmax(0.1f, std::sqrt(length));
+            float end[3];
+            for (int k = 0; k < 3; ++k)
+                back[k] = -way[k] / length, end[k] = point[k] - back[k];
+            for (uint32_t k = 0; k < 0x60u + n::kWeaponStride; k += 4)
+                sa_guest::wr32(numbers + k, 0);
+            writeVec(numbers, start.data()), writeVec(numbers + 0x10u, end), writeVec(numbers + 0x20u, point.data()), writeVec(numbers + 0x30u, back);
+            sa_guest::wr32(gun, weapon), sa_guest::wr32(gun + n::kWeaponClip, 1), sa_guest::wr32(gun + n::kWeaponAmmo, 1);
+            g_hitting = numbers;
+            s.done = false, s.addr = n::kFnBulletImpact, s.a[0] = gun, s.a[1] = me, s.a[2] = thing, s.a[3] = numbers;
+            return s;
+        });
     }
     void fireCopy(int32_t handle, const Fired &shot, bool car)
     {

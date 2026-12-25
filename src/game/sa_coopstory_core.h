@@ -11,6 +11,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gtasa::coopstory
@@ -58,7 +59,7 @@ namespace gtasa::coopstory
         uint8_t jumpSeq;      // [0.5.1] +1 each time the mission put the host somewhere else (a jump within one frame of its game)
         uint8_t wantedSeq;    // [sa fork] +1 for each time the mission sets or clears the wanted level
         uint8_t wanted;       // what the last one made of it: 0 to 6, | kAtLeast: only when it is less
-        uint8_t reserved2;
+        uint8_t riots;        // [sa fork] 1: the host's streets riot (06C8), in a mission or not
         int32_t textNumber;   // [sa fork] the newest text's number
         TextMsg before[kTextsBefore]; // [sa fork] the texts textSeq - 1, textSeq - 2 ...: two in one frame, or a state that got lost; op 0: none
         // [sa fork] the police limits the mission has set (01F0 SET_MAX_WANTED_LEVEL, 03C7 SET_WANTED_MULTIPLIER): see limitsOf
@@ -133,6 +134,24 @@ namespace gtasa::coopstory
         return l;
     }
 
+    // [sa fork] Whether the streets riot: the host's word counts in a joiner's game while it follows the host's story, and its own comes back after it.
+    // Its own scripts may change theirs meanwhile: what is found there and was not put there is this player's own.
+    struct Riots
+    {
+        int own = -1; // -1: nothing is put there
+        uint8_t put = 0;
+        uint8_t next(bool follow, bool hosts, uint8_t is) // what goes there now
+        {
+            if (own >= 0 && is != put)
+                own = is;
+            if (!follow)
+                return own < 0 ? is : static_cast<uint8_t>(std::exchange(own, -1));
+            if (own < 0)
+                own = is;
+            return put = hosts ? 1 : 0;
+        }
+    };
+
     // [sa fork] The entrances the mission has open: the latest word on each name counts; of more than kMostDoors the oldest goes.
     inline bool doorName(const std::string &name)
     {
@@ -171,6 +190,91 @@ namespace gtasa::coopstory
                 out.push_back(name);
         }
         return out;
+    }
+
+    // [sa fork] A joiner's shots at a thing the host's mission has made (its copy here, sa_storyprops.h): joiner -> host
+    constexpr uint8_t kSubHit = 7, kSubBuild = 8;
+#pragma pack(push, 1)
+    struct HitMsg
+    {
+        uint8_t sub, weapon, times, reserved; // times: a shotgun's pellets, or shots that came in one frame
+        uint32_t which;                       // Prop::which
+        float from[3], at[3];                 // where the bullet came from, where it hit
+    };
+    // [sa fork] What the mission's script does to a building of the map: another model in its place (03B6), or there / not there (0363). host -> joiners
+    struct Swap
+    {
+        float pos[3], radius;
+        uint16_t base, now;  // the model that stood there, the one that stands there now (0363: both the model)
+        uint8_t there;       // 0363: 0 or 1; kOtherModel: 03B6
+        uint8_t reserved[3];
+        bool operator==(const Swap &o) const { return !std::memcmp(this, &o, sizeof o); }
+    };
+#pragma pack(pop)
+    static_assert(sizeof(HitMsg) == 32 && sizeof(Swap) == 24, "wire sizes");
+    constexpr uint8_t kOtherModel = 2, kMostTimes = 30;
+    constexpr size_t kMostSwaps = 12;
+    inline bool placeOk(const float (&v)[3])
+    {
+        return std::all_of(v, v + 3, [](float f) { return f > -10000.0f && f < 10000.0f; }); // (no NaN either)
+    }
+    // false: not such a message, or one no game would send
+    inline bool readHit(const uint8_t *body, size_t n, HitMsg &h)
+    {
+        if (n != sizeof h || body[0] != kSubHit)
+            return false;
+        std::memcpy(&h, body, sizeof h);
+        const bool gun = (h.weapon >= 22 && h.weapon <= 34) || h.weapon == 38;
+        return gun && h.times >= 1 && h.times <= kMostTimes && placeOk(h.from) && placeOk(h.at) && std::hypot(h.from[0] - h.at[0], h.from[1] - h.at[1], h.from[2] - h.at[2]) < 400.0f;
+    }
+    inline bool swapOk(const Swap &s)
+    {
+        return placeOk(s.pos) && s.radius > 0.0f && s.radius <= 300.0f && s.base && s.now && s.there <= kOtherModel && (s.there == kOtherModel || s.base == s.now);
+    }
+    inline bool samePlace(const Swap &x, const Swap &y)
+    {
+        return x.base == y.base && (x.there == kOtherModel) == (y.there == kOtherModel) && std::hypot(x.pos[0] - y.pos[0], x.pos[1] - y.pos[1], x.pos[2] - y.pos[2]) < 0.1f;
+    }
+    // The script's next word on a building joins what it has said before: `base` stays what stood there first, so that it can be put back
+    inline void noteSwap(std::vector<Swap> &all, Swap s)
+    {
+        if (!swapOk(s))
+            return;
+        if (s.there == kOtherModel)
+            for (Swap &o : all)
+            {
+                Swap first = s;
+                first.base = o.base;
+                if (samePlace(o, first) && o.now == s.base)
+                    return void(o.now = s.now);
+            }
+        else
+            for (Swap &o : all)
+                if (samePlace(o, s))
+                    return void(o.there = s.there);
+        if (all.size() < kMostSwaps)
+            all.push_back(s);
+    }
+    inline std::vector<uint8_t> packSwaps(const std::vector<Swap> &all)
+    {
+        const size_t many = std::min(all.size(), kMostSwaps);
+        std::vector<uint8_t> b{kSubBuild, static_cast<uint8_t>(many), 0, 0};
+        b.resize(4 + many * sizeof(Swap));
+        if (many)
+            std::memcpy(b.data() + 4, all.data(), many * sizeof(Swap));
+        return b;
+    }
+    inline bool readSwaps(const uint8_t *body, size_t n, std::vector<Swap> &out)
+    {
+        if (n < 4 || body[0] != kSubBuild || body[1] > kMostSwaps || n != 4 + body[1] * sizeof(Swap))
+            return false;
+        std::vector<Swap> all(body[1]);
+        if (!all.empty())
+            std::memcpy(all.data(), body + 4, all.size() * sizeof(Swap));
+        if (!std::all_of(all.begin(), all.end(), swapOk))
+            return false;
+        out = std::move(all);
+        return true;
     }
 
     // more than half of the players in the game (the host counts)

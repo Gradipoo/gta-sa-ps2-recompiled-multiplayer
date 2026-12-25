@@ -1839,6 +1839,7 @@ void scriptedActs()
     check(acts::numberOf("eat_burger") == acts::numberOf("EAT_Burger") && !acts::numberOf("") && !acts::numberOf("EAT_Burge") && !acts::numberOf("EAT_Burgers") && !acts::numberOf("PARA_float"), "the case does not count, another name is none of them");
     bool phone = false;
     acts::Now now;
+    check(acts::kFirstRide == 60 && acts::kLastRide == 185 && acts::rides(60) && acts::rides(185) && !acts::rides(59) && !acts::rides(186), "the numbers are still those of 0.5.0: new names only at the end");
     check(acts::read(acts::write(true, {acts::kLastAct, 255}), phone, now) && phone && now == acts::Now{acts::kLastAct, 255} && acts::read(acts::write(false, {}), phone, now) && !phone && now == acts::Now{}, "it arrives as it was, with the phone");
     size_t taken = 0;
     for (int v = 0; v < 65536; ++v)

@@ -50,7 +50,7 @@ namespace gtasa::net::acts
                 if (!sa_guest::inRam(tree, 4u) || tree & 3u)
                     continue;
                 static const auto keys = [] {
-                    std::array<uint32_t, sa_net::acts::kLastAct + 1u> v{};
+                    std::array<uint32_t, sa_net::acts::kLastRide + 1u> v{};
                     for (uint32_t q = sa_net::acts::kFirstRide; q < v.size(); ++q)
                         v[q] = keygen::uppercaseKey(kActs[q].name);
                     return v;
@@ -104,7 +104,7 @@ namespace gtasa::net::acts
             bool way, out;
             if ((is = rideStep(ped, way, out)) != 0)
                 task = kActs[is].name[0] ? 1u : 0u;
-            else if (way && now.is >= sa_net::acts::kFirstRide) // between two steps of it
+            else if (way && sa_net::acts::rides(now.is)) // between two steps of it
                 is = now.is, task = was;
         }
         if (is && (is != now.is || task != was))
@@ -117,7 +117,7 @@ namespace gtasa::net::acts
     enum class Door : uint8_t { None, Open, Hold, Shut };
     inline Door doorOf(uint8_t act)
     {
-        if (act < sa_net::acts::kFirstRide || act > sa_net::acts::kLastAct)
+        if (!sa_net::acts::rides(act))
             return Door::None;
         char name[24] = {};
         for (uint32_t k = 0; k + 1 < sizeof name && kActs[act].name[k]; ++k)

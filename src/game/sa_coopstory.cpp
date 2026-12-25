@@ -7,6 +7,7 @@
 #include "game/sa_net.h"
 #include "game/sa_net_world.h"
 #include "game/sa_script.h"
+#include "game/sa_storybuild.h"
 #include "game/sa_storyhud.h"
 #include "game/sa_storymarks.h"
 #include "game/sa_storyprops.h"
@@ -38,7 +39,7 @@ namespace gtasa::coopstory
         constexpr uint32_t kOffScriptIp = 0x14, kScriptIsMission = 0xDC;
         constexpr uint16_t kOpLaunchMission = 0x0417, kOpLoadCutscene = 0x02E4, kOpStartCutscene = 0x02E7, kOpClearCutscene = 0x02EA;
         constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5,
-                           kOpPrint = 0x00BB; // [sa fork] PRINT: as PRINT_NOW, but behind the texts that wait
+                           kOpPrint = 0x00BB, kOpPrintNumber = 0x01E4, kOpPrintNumberNow = 0x01E5, kOpPrintHelpOn = 0x0512; // 01E4 and 01E5: as PRINT and PRINT_NOW, with a number; 0512: a hint that stays until the script takes it away; [sa fork] PRINT: as PRINT_NOW, but behind the texts that wait
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
         constexpr float kDrivesOnM = 150.0f; // [sa fork] who drives this near keeps the car after a scene
@@ -297,6 +298,17 @@ namespace gtasa::coopstory
                 g_limits.crime = -1.0f;
             if (due)
                 again = now + std::chrono::seconds(5);
+        }
+
+        // [sa fork] A joiner: riots as in the host's game, between missions as well. One byte of the game; no save code reads it (its readers: kRiots).
+        Riots g_riots;
+        void riotsLocked(bool follow)
+        {
+            if (!span(addr::kRiots, 1) || !trainer::playerReady())
+                return;
+            const uint8_t was = ram()[addr::kRiots], now = g_riots.next(follow, H.riots == 1, was);
+            if (now != was)
+                sa_guest::wr8(addr::kRiots, now), std::fprintf(stderr, "[coopstory] riots: %s (own: %d)\n", now ? "on" : "off", g_riots.own < 0 ? now : g_riots.own);
         }
 
         // [sa fork] A joiner: the entrances the host's mission has open are opened here too, once each. They are never shut again: no command tells whether an
@@ -633,8 +645,10 @@ namespace gtasa::coopstory
             std::lock_guard<std::mutex> lock(g_mu);
             holdBrought(); // [sa fork]
             restLocked();
-            const bool follows = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs) && (H.flags & kOnMission) && L.mission < 0;
-            limitsLocked(follows), doorsLocked(follows);
+            const bool hears = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            const bool follows = hears && (H.flags & kOnMission) && L.mission < 0;
+            limitsLocked(follows), doorsLocked(follows), riotsLocked(hears);
+            build::frame(follows); // [sa fork]
             if (!g_online || g_host)
                 hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area);
             if (!g_online && !A.frozenCut && L.mission < 0)
@@ -649,7 +663,7 @@ namespace gtasa::coopstory
                 {
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
                     L.mission = -1, L.sawThread = false, L.quiet = 0, L.ended = (uint8_t)(L.ended + (L.shared ? 1 : 0)), g_dirty = true, L.shared = false;
-                    hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine();
+                    hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine(), build::forgetMine();
                     L.limits = {}, L.doors = {};
                     L.inCut = L.cutLoads = L.cutHeld = false;
                 }
@@ -746,7 +760,7 @@ namespace gtasa::coopstory
                         script::call(kOpPrintHelp, {script::Arg::text(label)}, [](const script::Result &) {});
                     else if (t.op == kOpPrintNow || t.op == kOpPrintBig || t.op == kOpPrint)
                         script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
-                    else if (t.op == kOpPrintNumberBig) // [sa fork]
+                    else if (t.op == kOpPrintNumberBig || t.op == kOpPrintNumber || t.op == kOpPrintNumberNow) // [sa fork]
                         script::call(t.op, {script::Arg::text(label), script::Arg::integer(t.number), script::Arg::integer(t.time), script::Arg::integer(t.flag)}, [](const script::Result &) {});
                     else
                         continue;
@@ -927,8 +941,9 @@ namespace gtasa::coopstory
                           g_votesIn);
             std::string more(160, '\0'); // [sa fork]
             more.resize((size_t)std::snprintf(more.data(), more.size(), " maxWanted=%d crime=%.2f maxHere=%d,%d crimeHere=%.2f,%.2f", L.limits.max, L.limits.crime, g_limits.max, g_ownMax.load(), g_limits.crime, g_ownCrime));
+            more += " riots=" + std::to_string(span(addr::kRiots, 1) ? ram()[addr::kRiots] : 0) + "," + std::to_string(g_riots.own);
             more += " doors=" + std::to_string(L.doors.open.size()) + " doorsHere=" + std::to_string(g_doorsHere.size());
-            return b + more + hud::report() + props::report() + marks::report() + scene::report();
+            return b + more + hud::report() + props::report() + marks::report() + scene::report() + build::report();
         }
     }
 
@@ -976,6 +991,11 @@ namespace gtasa::coopstory
             std::lock_guard<std::mutex> lock(g_mu);
             marks::observe(script, ip, op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
         }
+        if (build::watches(op)) // [sa fork]
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            build::observe(script, ip, op, ram()[script + kScriptIsMission] && L.mission >= 0 && L.shared);
+        }
         if (scene::watches(op))
         {
             std::lock_guard<std::mutex> lock(g_mu);
@@ -983,7 +1003,7 @@ namespace gtasa::coopstory
         }
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
             op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpPrint && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
-            op != kOpPrintNumberBig && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime && op != kOpDoor)
+            op != kOpPrintNumberBig && op != kOpPrintNumber && op != kOpPrintNumberNow && op != kOpPrintHelpOn && op != kOpWantedClear && op != kOpWantedSet && op != kOpWantedAtLeast && op != kOpMaxWanted && op != kOpCrime && op != kOpDoor)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -999,7 +1019,7 @@ namespace gtasa::coopstory
             L.shared = g_online && g_host && storyMission(idx);
             L.missionSeq += L.shared ? 1u : 0u;
             L.limits = {}, L.doors = {}; // [sa fork]
-            hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine();
+            hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine(), build::forgetMine();
             std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (!g_host ? "joined: own story" : L.shared ? "host: shared" : "host: a side job, not shared") : "offline");
             break;
         }
@@ -1029,6 +1049,7 @@ namespace gtasa::coopstory
         case kOpPrintBig:
         case kOpPrint:
         case kOpPrintHelp:
+        case kOpPrintHelpOn:
         {
             if (L.mission < 0 || !L.shared) // only a shared mission's texts are
                 return;
@@ -1038,9 +1059,9 @@ namespace gtasa::coopstory
             bool k1 = true, k2 = true;
             if (!labelOf(script, p, 20, label, len))
                 return;
-            if (op != kOpPrintHelp && (!numberOf(script, p + len, 20 - len, time, l2, k1) || !numberOf(script, p + len + l2, 20 - len - l2, flag, l3, k2) || !k1 || !k2))
+            if (op != kOpPrintHelp && op != kOpPrintHelpOn && (!numberOf(script, p + len, 20 - len, time, l2, k1) || !numberOf(script, p + len + l2, 20 - len - l2, flag, l3, k2) || !k1 || !k2))
                 return; // a time or style this game cannot read: not shared
-            noteText(op, label, time, flag, 0);
+            noteText(op == kOpPrintHelpOn ? kOpPrintHelp : op, label, time, flag, 0); // a hint that stays: nobody tells the joiners when it goes, so theirs is an ordinary one
             break;
         }
         case kOpLoadSpecial:
@@ -1058,6 +1079,8 @@ namespace gtasa::coopstory
             g_dirty = true;
             break;
         }
+        case kOpPrintNumber: // [sa fork]
+        case kOpPrintNumberNow:
         case kOpPrintNumberBig: // [sa] the mission's "MISSION PASSED!" with its cash or respect
         {
             if (L.mission < 0 || !L.shared)
@@ -1068,7 +1091,7 @@ namespace gtasa::coopstory
             bool known = true;
             if (!labelOf(script, p, 20, label, len) || !numberOf(script, p + len, 20 - len, number, l2, known))
                 return;
-            if (!missionPassedLabel(label)) // [sa fork] a text like the others, with a number in it
+            if (op != kOpPrintNumberBig || !missionPassedLabel(label)) // [sa fork] a text like the others, with a number in it
             {
                 bool k1 = true, k2 = true;
                 if (known && numberOf(script, p + len + l2, 20 - len - l2, time, l3, k1) && numberOf(script, p + len + l2 + l3, 20 - len - l2 - l3, style, l4, k2) && k1 && k2)
@@ -1249,6 +1272,7 @@ namespace gtasa::coopstory
             hud::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out);
             props::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out);
             marks::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out);
+            build::tell(sa_clock::nowMsF(), L.mission >= 0 && L.shared && players.size() > 1, out); // [sa fork]
             // the script holds the host's controls or has made the screen dark, as before nearly every scene: the friends can be held as well.
             // While the host still walks about they are not; then they begin with its start
             if (L.cutLoads && !L.cutHeld && (r16(addr::kPad0DisableControls) || (span(addr::kFadeValue, 1) && ram()[addr::kFadeValue])))
@@ -1278,6 +1302,7 @@ namespace gtasa::coopstory
             s.limits = (uint8_t)((L.limits.max >= 0 ? kLimitMax : 0) | (L.limits.crime >= 0 ? kLimitCrime : 0)); // [sa fork]
             s.maxWanted = (uint8_t)std::max(0, L.limits.max), s.crime = std::max(0.0f, L.limits.crime);
             L.doors.tell(s);
+            s.riots = span(addr::kRiots, 1) && ram()[addr::kRiots] ? 1 : 0;
             s.passSeq = L.passSeq, s.passNumber = L.passNumber, s.passTime = L.passTime, s.passStyle = L.passStyle;
             s.passHasNumber = L.passHasNumber ? 1 : 0;
             std::memcpy(s.passLabel, L.passLabel, 8);
@@ -1288,6 +1313,7 @@ namespace gtasa::coopstory
             g_dirty = false, g_sentAt = now, ++g_sent;
             return;
         }
+        props::tellHits(out); // [sa fork]
         // a joiner: its vote, again and again while the cutscene runs (a lost one is sent again)
         if (due && g_heard && (H.flags & kInCutscene) && g_myVoteCut == H.cutSeq && g_myVoteCut)
         {
@@ -1317,6 +1343,10 @@ namespace gtasa::coopstory
             }
             return;
         }
+        if (g_host && body[0] == kSubHit && L.mission >= 0 && L.shared) // [sa fork]
+            props::hitHeard(body, n);
+        if (!g_host && from == 0 && body[0] == kSubBuild)
+            build::heard(body, n);
         if (!g_host && from == 0 && body[0] == hud::kSubHud)
             hud::heard(body, n);
         if (!g_host && from == 0 && body[0] == props::kSubProps)

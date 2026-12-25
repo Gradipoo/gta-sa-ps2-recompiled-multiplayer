@@ -16,6 +16,7 @@
 #include "game/sa_net_marks.h"
 #include "game/sa_net_modnames.h"
 #include "game/sa_net_riders.h"
+#include "game/sa_net_sprayfee.h"
 #include "game/sa_net_swing.h"
 #include "game/sa_net_walk.h"
 #include "util/clock.h"
@@ -522,6 +523,7 @@ namespace gtasa::net::coop
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own)
                     bodies[p] = seats[p].body, cars[p] = seats[p].car;
+            sprayfee::frame(sa_guest::rd32(a::kPlayersPed), cars);
             std::vector<riders::Body> in;
             riders::frame(own, bodies, cars, t, in);
             for (const auto &b : in)
