@@ -978,6 +978,13 @@ namespace gtasa::addr
     constexpr uint32_t kCamGlideBegan = kTheCamera + 0x78u, kCamGlideMs = kTheCamera + 0x7Cu;
     constexpr uint32_t kCamGlideFrom[4] = {kTheCamera + 0x890u, kTheCamera + 0x89Cu, kTheCamera + 0x8D8u, kTheCamera + 0x8E4u};
     constexpr uint32_t kCamActiveIndex = kTheCamera + 0x59u; // 0x006FE589
+    // [sa fork] The cinematic camera (disassembly 2026-12-25 of CCamera::CamControl 0x214E80 and the five functions 0x21F470 .. 0x21FC90 that pick its
+    // shots at random, one per kind of vehicle). kCamCarZoom (u32): the view the camera button has chosen in a vehicle, 0 bumper, 1 to 3 behind it,
+    // 5 cinematic; the button skips 4 (0x2151F4 .. 0x215274). kCamCinemaWanted (u8): cleared at the start of every CamControl, set when the zoom is 5
+    // (0x218644) or the vehicle is a train. kCamCinemaRuns (u8, $gp + 0x514): a shot runs; cleared by 0x21A760, which CamControl calls when
+    // another camera has the word (a scope, a script's). kCamBars (u8): the black bars (SetWideScreenOn 0x2208F0). kCamFov (float): in a CCam.
+    constexpr uint32_t kCamCarZoom = kTheCamera + 0xB4u, kCamCinemaWanted = kTheCamera + 0x2Fu, kCamCinemaRuns = kGp + 0x514u, kCamBars = kTheCamera + 0x3Du;
+    constexpr uint32_t kCamFov = 0xB4u;
     // TheCamera.Cams[0].Mode (int16; the three CCam at +0x174, 0x238 apart, Mode at +0xC). guestfn 0x6FE6B0: named
     // kCamModes in sa_audio3d only; sa_hud wrote the same sum (0x6FE530 + 0x174 + 0xC).
     constexpr uint32_t kCamModes = kTheCamera + 0x174u + 0xCu; // 0x006FE6B0

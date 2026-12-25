@@ -24,6 +24,27 @@ UP, DOWN, LEFT, RIGHT = 0x400, 0x800, 0x1000, 0x2000
 LETTERS = ("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "./-_~:\\'()+,=@#")  # ui/pad_typer.cpp
 
 
+def freeze(pid, on):
+    """stops a process where it stands, as a phone does with a sleeping app, or lets it go on"""
+    if os.name != "nt":
+        return os.kill(pid, signal.SIGSTOP if on else signal.SIGCONT)
+    import ctypes  # Windows has no such signals; its own calls do the same to all threads of the process
+    from ctypes import wintypes
+    kernel32, ntdll = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+    kernel32.OpenProcess.restype, kernel32.OpenProcess.argtypes = wintypes.HANDLE, (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    call = ntdll.NtSuspendProcess if on else ntdll.NtResumeProcess
+    call.restype, call.argtypes = wintypes.LONG, (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x0800, False, pid)  # PROCESS_SUSPEND_RESUME
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if (status := call(handle)) < 0:
+            raise OSError("%s: status 0x%08x" % ("suspend" if on else "resume", status & 0xFFFFFFFF))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def mppageRows(g):
     """the page's headline and its rows {label: (number, value)}"""
     head, *rows = g.send("mppage state").split(" | ")
@@ -234,8 +255,8 @@ def main():
         phone.send("net away 16")
         time.sleep(14)
         check(net(other).startswith("ok joined") and " p0=" in net(other), "another app in front for 16 s, the system lets the game run: the guest is still in")
-        check(waitFor(lambda: (now := mppageRows(phone)[1]).keys() >= {"Copy invite", "New code"} and before["Join code"] == now["Join code"], 20), "back: the page is as it was")
-        os.kill(phone.proc.pid, signal.SIGSTOP)
+        check(waitFor(lambda: (now := mppageRows(phone)[1]).keys() >= {"Copy invite", "New code"} and before["Copy the join code"] == now["Copy the join code"], 20), "back: the page is as it was")
+        freeze(phone.proc.pid, True)
         try:
             check(waitFor(lambda: net(other).startswith("ok looking"), 20), "the phone stops the game: the guest looks for the host")
             check("Connection lost, looking for the host" in log(other), "and reads it")
@@ -246,7 +267,7 @@ def main():
             other.send("mppage close")
             time.sleep(10)
         finally:
-            os.kill(phone.proc.pid, signal.SIGCONT)
+            freeze(phone.proc.pid, False)
         check(waitFor(lambda: net(other).startswith("ok joined") and " p0=" in net(other), 30), "the phone comes back: so does the guest, by itself")
         check(net(phone).startswith("ok hosting"), "the host's game is still open")
 

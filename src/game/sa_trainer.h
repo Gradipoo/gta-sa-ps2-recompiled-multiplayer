@@ -77,6 +77,7 @@ namespace gtasa::trainer
     // false: not installed or the queue is full. changesGame: the trainer's own world actions pass true (they lock the achievements
     // session, docs/ACHIEVEMENTS.md); Lua, CLEO, the mod pages and the other host modules post with the default (not wired yet).
     bool postGuest(GuestStepFn step, bool changesGame = false);
+    std::string jobReport(); // [sa fork] how many jobs wait, the most since the last question, how many were lost
 
     // [sa] M3 (mod scripts, sa_lua.h): `fn` runs on the game thread once per game frame, before the job queue is drained (jobs it
     // posts run in the same frame). showToast: a toast at the right edge regardless of the trainer's toast setting.
@@ -88,6 +89,10 @@ namespace gtasa::trainer
     bool playerReady(); // the player ped exists (in game, not loading)
     // [sa] the CWeaponInfo model of a weapon type, to load before CPed::GiveWeapon (0: none to load: fists, the parachute ...)
     int weaponModel(int type);
+    // [sa fork] The mission the player is on ends as failed, by its own script (game thread). False: none runs, it is one of the trainer's, or it begins in
+    // a way this does not know. canFailMission: whether it could.
+    bool failMission();
+    bool canFailMission();
     bool missionReplay(); // a story mission is replayed (Experimental > Missions): the script's state is put back after it
     // [sa] Achievement pop-ups (core/achievements/card.h): a frontend sound of the game's own menu bank through the trainer beep's path
     // (a game-thread job; not without a player ped); true when it was sent. And: the game's picture is hidden by a full-screen menu,

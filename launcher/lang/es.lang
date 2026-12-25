@@ -2280,3 +2280,9 @@ Keep only one speed on at a time.	Deja activada solo una velocidad a la vez.
 The radar's map is drawn mirrored on the left of the screen.	El mapa del radar se dibuja reflejado a la izquierda de la pantalla.
 The clock stands still in the opening; the slower clock has not been seen yet.	El reloj está parado en la introducción; todavía no se ha visto el reloj más lento.
 Only the start has been tried: a whole round of the game was not played.	Solo se probó el comienzo: no se jugó una ronda entera.
+They press Multiplayer, then Join a game, and paste the code. It works while your game is running.	Pulsan Multijugador, luego Unirse a una partida, y pegan el código. Funciona mientras tu juego está abierto.
+Friends in other homes can use it when your router lets the game open its port. The game says so if it does not.	Los amigos en otras casas pueden usarlo si tu router deja que el juego abra su puerto. Si no, el juego lo dice.
+Your router gave no internet address, so this code works in your home network or VPN. The game asks the router again when you host.	Tu router no dio una dirección de internet, así que este código sirve en tu red de casa o tu VPN. El juego vuelve a preguntar al router cuando creas la partida.
+Not complete yet. The code has 16 letters and digits, such as ABCD-EFGH-K7M2-PQRS.	Aún no está completo. El código tiene 16 letras y cifras, como ABCD-EFGH-K7M2-PQRS.
+Paste the code your friend sent you, or type it. A whole invite, or an address with the code after it, works too.	Pega el código que te envió tu amigo, o escríbelo. También vale una invitación completa, o una dirección con el código detrás.
+First choose a game, or paste the code.	Primero elige una partida o pega el código.

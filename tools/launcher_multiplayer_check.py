@@ -317,12 +317,22 @@ def check_finds(work):
 def check_copies(work):
     r = Run(work, "copy")
     out = os.path.join(r.work, "copied.txt")
-    r.click("sheet:multiplayer-host", ["Copy invite"], SA_LAUNCHER_TEST_COPY=out)
-    text = open(out, encoding="utf-8").read() if os.path.isfile(out) else ""
-    code = r.ini("sa.ini").get("net.code")
-    check(text == f"Join my San Andreas game (version {VERSION})\nAddress: 192.168.1.20:7777 or 100.101.102.103:7777\nCode: {code}", "Copy invite: version, both addresses, the code")
-    r.click("sheet:multiplayer-join", ["Paste", "Start and join"], SA_LAUNCHER_TEST_CLIPBOARD=text)
-    check((r.game_env() or {}).get("SA_NET_CODE") == code, "and Paste reads it back")
+    copied = lambda: open(out, encoding="utf-8").read() if os.path.isfile(out) else ""
+    for router, address in (("81.2.33.4:7777", "81.2.33.4:7777"), ("none", "192.168.1.20:7777")):
+        r.click("sheet:multiplayer-host", ["Copy the code"], SA_LAUNCHER_TEST_COPY=out, SA_LAUNCHER_TEST_ROUTER=router)
+        text, code = copied(), r.ini("sa.ini").get("net.code")
+        check(re.fullmatch(r"[A-Z2-9]{4}(-[A-Z2-9]{4}){3}", text) and text.replace("-", "").endswith(code), f"Copy the code: 16 letters and digits, nothing else ({text})")
+        for sent in (text, text.replace("-", "").lower() if any(c.isdigit() for c in text) else text, f"[21:04] pickle: {text} come"):
+            r.click("sheet:multiplayer-join", ["Paste", "Start and join"], SA_LAUNCHER_TEST_CLIPBOARD=sent)
+            got = r.game_env() or {}
+            check(got.get("SA_NET_JOIN") == address and got.get("SA_NET_CODE") == code, f"and Paste reads {address} and the secret back ({sent})")
+        os.remove(out)
+    grey = lh.find_all(r.run("sheet:multiplayer-host", SA_LAUNCHER_TEST_ROUTER="asking"), "Copy the code", enabled=False)
+    check(bool(grey) and not any(h.on for h in grey), "nothing to copy while the router is asked")
+    # the whole message of the game's page (Copy invite) is still read
+    r.click("sheet:multiplayer-join", ["Paste", "Start and join"], SA_LAUNCHER_TEST_CLIPBOARD=INVITE.format(VERSION))
+    got = r.game_env() or {}
+    check(got.get("SA_NET_JOIN") == "192.168.1.20:7777,100.101.102.103:7778" and got.get("SA_NET_CODE") == "ABCD2345", "a whole invite is read as before")
     out = os.path.join(r.work, "shared.txt")
     if sys.platform == "darwin":
         r.click("sheet:multiplayer-host", ["Share..."], SA_LAUNCHER_TEST_SHARE=out)
@@ -333,7 +343,7 @@ def check_copies(work):
         print("note  this Mac: " + shared.strip().split("\n")[-1])
     else:
         check(lh.find_hit(r.run("sheet:multiplayer-host"), "Share...") is None, "no Share button where the system has no share menu")
-    check(lh.find_hit(r.run("sheet:multiplayer-host", size="390x844", args=PHONE), "Share...") is None, "nor on a phone: Copy invite there")
+    check(lh.find_hit(r.run("sheet:multiplayer-host", size="390x844", args=PHONE), "Share...") is None, "nor on a phone: Copy the code there")
 
 
 def check_places(work):

@@ -32,6 +32,7 @@ namespace gtasa::ach::rules
         {"cleo-script", true, "a CLEO script is running", "a CLEO script is loaded and running (it can write memory and run any command)"},
         {"lua-change", true, "a Lua mod changed the game", "a Lua mod calls a script command that changes the game (script::changesGame)"},
         {"tuning-garage", true, "the tuning garage was used", "parts, paint, nitro, hydraulics on the player's car from F5 > Tuning, anywhere"},
+        {"open-map", true, "the Open map mod is on", "the Open map mod opens parts of the map that the story still keeps closed"},
         {"mod-gameplay-data", true, "a mod replaces handling, weapon or ped data", "an enabled mod that replaces handling.cfg, weapon.dat, ped.dat or pedstats.dat"},
         // ---- does not count (decided / proposed) --------------------------------------------------------------------------------------
         {"population-density", false, "", "traffic and pedestrian density, spawn distance, realistic spawning"},

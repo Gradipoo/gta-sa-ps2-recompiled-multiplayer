@@ -6,6 +6,9 @@
 // fan for a minute (they follow only him), a perfect one brings a friend, a bad one gets both CJs slapped (15 health each; a CJ at 25
 // or less can be knocked out for good), and a slap starts or heats up a CJ Trash Talk feud between the two.
 //
+// The same key facing somebody on the street (nobody else needed, offline too): they join this player's group and follow until the key
+// is pressed at them again (recruitAnswer; net::crowd::recruit makes somebody of another player's streets this game's first).
+//
 // Its own mod, separate from the emotes mod: the mod folder `wingman` (examples/mods/wingman), off until its Enabled setting is on.
 // The host's switch and settings count for the whole game (sa_coopmods.h): joiners need nothing installed, and a change reaches
 // everyone already in the game. Each CJ's own game judges its own presses (lag never costs a point); the person's owner (the shared

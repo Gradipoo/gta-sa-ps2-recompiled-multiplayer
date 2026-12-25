@@ -97,6 +97,21 @@ namespace screens
 
         std::string invite(const App &app) { return sa_net::inviteText({g.own, g.code, mpOwnVersion(app)}); }
 
+        // [sa fork] where a friend finds this computer, for the join code
+        np::HostAt hostAt()
+        {
+            if (!offscreen())
+            {
+                const np::HostAt h = np::hostAddress();
+                ui::wakeAt(ui::state.wall + (h.ready ? 5.0 : 0.2));
+                return h;
+            }
+            sa_net::Address at; // a check, a picture: the router's answer, "asking", or none
+            const std::string router = sa_env::strOr("SA_LAUNCHER_TEST_ROUTER");
+            const bool internet = sa_net::parseAddress(router, false, at);
+            return {internet || g.own.empty() ? at : g.own[0], router != "asking", internet};
+        }
+
         bool sameNetworkGame(const sa_net::FoundGame &f) { return f.sameVersion && f.players < f.maxPlayers; }
 
         // A pasted or typed text: what is in it. An invite is shown short in the one-line field, its version is kept beside it.
@@ -186,7 +201,7 @@ namespace screens
                 ok = bool(std::ofstream(to, std::ios::binary) << text);
             else if (!offscreen())
                 ok = launcher::copyText(text);
-            toast(ok ? g.online ? tr("Code copied. Send it to your friends.") : tr("Invite copied. Send it to your friends.") : tr("Couldn't reach the clipboard."), ok ? 0 : theme::kAmber);
+            toast(ok ? g.online || !internetPlay() ? tr("Code copied. Send it to your friends.") : tr("Invite copied. Send it to your friends.") : tr("Couldn't reach the clipboard."), ok ? 0 : theme::kAmber);
         }
 
         // a point and one line, for what has to be known before starting
@@ -693,17 +708,18 @@ namespace screens
         }
 
         // the one thing to send: the code, large, and what copies it. In a low window the code and Copy share a line
-        void sendBox(App &app, Rect r, float &y)
+        void sendBox(App &app, Rect r, float &y, const np::HostAt &host)
         {
+            const bool ours = !internetPlay(), asking = ours && !host.ready; // [sa fork] our join code: the address and the code in one
             if (!g.low)
             {
                 ui::label(kFontSemibold, px(theme::bodyText()), {r.x, y, r.w, px(20)}, theme::kText, tr("Send this to your friends"));
                 y += px(28);
             }
-            const std::string text = g.online ? sa_net::codeText(g.code) : invite(app);
-            const std::string shown = g.code.empty() ? tr("No code needed") : sa_net::codeText(g.code), what = g.online ? tr("Code for the internet") : tr("Code for your network");
+            const std::string text = ours ? sa_net::joinCodeText(host.at, g.code) : g.online ? sa_net::codeText(g.code) : invite(app);
+            const std::string shown = asking ? tr("Checking...") : ours ? text : g.code.empty() ? tr("No code needed") : sa_net::codeText(g.code), what = g.online || (ours && host.internet) ? tr("Code for the internet") : tr("Code for your network");
             const bool share = launcher::kTextShare && !theme::touchFirst; // (a phone's layout on a Mac: a test)
-            const std::string copyL = g.online ? tr("Copy the code") : tr("Copy invite"), shareL = tr("Share...") + "##mp";
+            const std::string copyL = g.online || ours ? tr("Copy the code") : tr("Copy invite"), shareL = tr("Share...") + "##mp";
             const float pad = px(g.low ? 10 : 14), gap = px(8), h = px(theme::tap(g.low ? 34 : 38)), in = r.w - pad * 2;
             const float cw = std::min(in - gap - h, ui::buttonWidth(copyL, theme::icon::kCopy)), first = cw + gap + h, sw = share ? ui::buttonWidth(shareL, theme::icon::kShare) : 0;
             const bool stacked = share && first + gap + sw > in;
@@ -722,7 +738,7 @@ namespace screens
                 ui::label(kFontBody, px(theme::smallText()), {box.x + pad, ty, line ? in - buttonsW - gap : in, small}, theme::kDim, what, align);
             ui::label(kFontSemibold, size, {box.x + pad, ty + small, in, big}, theme::kText, shown, align);
             const float bx = line ? box.right() - pad - buttonsW : box.cx() - buttonsW * 0.5f, by = line ? box.cy() - buttonsH * 0.5f : box.y + pad + textH + space;
-            if (ui::button(copyL, {bx, by, cw, h}, ButtonStyle::Secondary, theme::icon::kCopy))
+            if (ui::button(copyL, {bx, by, cw, h}, ButtonStyle::Secondary, theme::icon::kCopy, !asking))
                 mpCopyInvite(text);
             const Rect again{bx + cw + gap, by, h, h}; // a new code, beside what copies it
             rectEx(again, theme::kSurfaceHi, theme::kSurfaceHi, px(theme::kRadiusSmall + 2), theme::ink(0.07f), ui::hairline());
@@ -735,7 +751,7 @@ namespace screens
             if (share)
             {
                 const Rect b = stacked ? Rect{box.cx() - sw * 0.5f, by + h + gap, sw, h} : Rect{bx + first + gap, by, sw, h};
-                if (ui::button(shareL, b, ButtonStyle::Secondary, theme::icon::kShare))
+                if (ui::button(shareL, b, ButtonStyle::Secondary, theme::icon::kShare, !asking))
                 {
                     const auto open = [text, b] {
                         if (!launcher::shareText(text, "San Andreas invite.txt", b.x, b.y, b.w, b.h))
@@ -760,7 +776,8 @@ namespace screens
                 iconLine(r, y, theme::kAmber, theme::icon::kWarning, tr("No network found. Connect to one and the invite appears here."), 14);
             else
             {
-                sendBox(app, r, y);
+                const np::HostAt host = internetPlay() ? np::HostAt{} : hostAt();
+                sendBox(app, r, y, host);
                 if (g.online)
                 {
                     trustNotice(r, y, tr("Share this only with friends you trust"), tr("Everybody who joins can see your internet address, and you see theirs."));
@@ -769,12 +786,17 @@ namespace screens
                     para(r, y, tr("They press Multiplayer, then Join a game, and type the code. It works while your game is running."), theme::kDim, 0, 4);
                     para(r, y, tr("A new code is made each hour."), theme::kDim, 0, 14);
                 }
+                else if (!internetPlay()) // [sa fork]
+                {
+                    para(r, y, tr("They press Multiplayer, then Join a game, and paste the code. It works while your game is running."), theme::kDim, 0, 8);
+                    if (host.ready)
+                        para(r, y, host.internet ? tr("Friends in other homes can use it when your router lets the game open its port. The game says so if it does not.")
+                                                 : tr("Your router gave no internet address, so this code works in your home network or VPN. The game asks the router again when you host."), theme::kDim, 0, 14);
+                }
                 else
                 {
                     para(r, y, g.code.empty() ? tr("They press Multiplayer, then Join a game. Your game is in the list there.")
                                               : tr("They press Multiplayer, then Join a game. Your game is in the list there and asks for this code."), theme::kDim, 0, 8);
-                    if (!internetPlay())
-                        para(r, y, tr("Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite."), theme::kDim, 0, 14);
                 }
             }
             hostPermission(app, r, y);
@@ -813,13 +835,13 @@ namespace screens
                            : tr("That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.");
             else if (g.pasted)
                 text = internetPlay() ? tr("There is no code or invite in what you copied. Copy your friend's whole message and try again.")
-                                      : tr("There is no invite in what you copied. Copy your friend's whole message and try again.");
+                                      : tr("There is no code or invite in what you copied. Copy your friend's whole message and try again.");
             else if (!g.field.empty())
                 text = internetPlay() ? tr("Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.")
-                                      : tr("No address yet. It looks like 192.168.1.20, with the code after it.");
+                                      : tr("Not complete yet. The code has 16 letters and digits, such as ABCD-EFGH-K7M2-PQRS.");
             else
                 return para(in, y, internetPlay() ? tr("The twelve letters your friend sent you. A whole invite or an address works too.")
-                                                  : tr("Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale."), theme::kDim, 0, 12);
+                                                  : tr("Paste the code your friend sent you, or type it. A whole invite, or an address with the code after it, works too."), theme::kDim, 0, 12);
             iconLine(in, y, color, icon, text, 12);
         }
 
@@ -830,7 +852,7 @@ namespace screens
             const Rect field{r.x, y, r.w - pw - gap, h};
             ui::FieldOptions options;
             options.wholePaste = true;
-            const ui::FieldEvent typed = ui::textFieldEx("#mp-invite", field, g.field, internetPlay() ? "ABCD-2345-EFGH" : "192.168.1.20 ABCD2345", 600, options);
+            const ui::FieldEvent typed = ui::textFieldEx("#mp-invite", field, g.field, internetPlay() ? "ABCD-2345-EFGH" : "ABCD-EFGH-K7M2-PQRS", 600, options);
             if (typed == ui::FieldEvent::Changed)
             {
                 g.pasted = false;
@@ -938,7 +960,7 @@ namespace screens
             {
                 f.label = tr("Start and join");
                 f.enabled = g.understood;
-                f.note = !g.understood ? g.picked ? tr("Type the game's code first.") : internetPlay() ? tr("First choose a game, or type your friend's code.") : tr("First choose a game, or paste the invite.")
+                f.note = !g.understood ? g.picked ? tr("Type the game's code first.") : internetPlay() ? tr("First choose a game, or type your friend's code.") : tr("First choose a game, or paste the code.")
                          : !g.invite.version.empty() && g.invite.version != mpOwnVersion(app) ? tr("This only works when you both have the same version.")
                          : save                ? tr("The game starts. Load your save, and you join by yourself.")
                                                : tr("The game starts and you join your friend.");

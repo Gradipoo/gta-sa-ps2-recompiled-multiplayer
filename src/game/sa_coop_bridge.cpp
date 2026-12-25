@@ -8,6 +8,7 @@
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
+#include "game/sa_net_radio.h"
 #include "game/sa_net_acts.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_carlook.h"
@@ -18,10 +19,12 @@
 #include "game/sa_net_riders.h"
 #include "game/sa_net_sprayfee.h"
 #include "game/sa_net_swing.h"
+#include "game/sa_net_flinch.h"
 #include "game/sa_net_walk.h"
 #include "util/clock.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net.h" // [sa fork] missionsHeld
 #include "game/sa_net_world.h"
 #include "game/sa_overlays.h"
 #include "game/sa_networld.h"
@@ -55,7 +58,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31, kSong = 32; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -178,7 +181,8 @@ namespace gtasa::net::coop
             std::memcpy(l.clothes, b.data(), puppet::kClothesDescSize);
             l.character = character, l.known = true, ++l.version;
         }
-        std::atomic<bool> g_storyHosting{false};
+        std::atomic<bool> g_storyHosting{false}; // the host's missions are open and shared
+        double g_sharedUntil = 0; // [sa fork] the host's last mission has ended: its end is still told
 
         // ---- the co-op memory card: online, saves go to a card of their own (first a copy of the normal one), so playing
         // the story together never writes over single player's saves; the normal card is back when the game ends.
@@ -274,12 +278,13 @@ namespace gtasa::net::coop
                     carlook::heard(from, body, g_seats[from].open);
                 break;
             case kRiders: riders::heard(from, body); break;
-            case kSwing: walk::heard(from, body), swing::heard(from, body, sa_clock::nowMsF()); break;
+            case kSwing: walk::heard(from, body), swing::heard(from, body, sa_clock::nowMsF()), flinch::heard(from, body, sa_clock::nowMsF()); break;
             case kMark: marks::heard(from, body); break;
             case kFires: boom::firesHeard(from, body, sa_clock::nowMsF()); break;
             case kDensity: densityHeard(from, body); break;
             case kModNames: modnames::heard(from, body); break;
             case kGear: gearHeard(from, body); break;
+            case kSong: radio::songHeard(from, body, sa_clock::nowMsF()); break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
             }
@@ -312,7 +317,7 @@ namespace gtasa::net::coop
         // nothing is heard of this player any more: without their dents or horn until they tell of them again. Their clothes stay until they leave (frame)
         void forgetPlayer(int p)
         {
-            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), tow::forget(p), moves::forget(p), riders::forget(p), modnames::g_theirs[p] = {};
+            g_damage[p] = {}, g_matching[p] = {}, carlook::forget(p), tow::forget(p), moves::forget(p), riders::forget(p), radio::forget(p), modnames::g_theirs[p] = {};
             g_phone[p] = g_phoneOn[p] = false, g_phonePed[p] = 0, g_phoneNext[p] = 0, acts::forget(p);
             g_horn[p] = g_siren[p] = false, g_sirenNext[p] = 0, walk::g_theirs[p] = 0;
             std::erase_if(g_partial, [&](const auto &x) { return x.first.first == p; });
@@ -339,7 +344,7 @@ namespace gtasa::net::coop
         const uint32_t type = e.id - kEventBase;
         if (type == kCarLook) // one car each, and told again every few seconds; a tyre someone shot is told once
             return (e.value[0] & 0xFFu) == 1u && e.count > 2 && (e.value[2] & 0xFFu) == carlook::kTyre ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Stale;
-        if (type == kSwing || type == kMark || type == kDensity)
+        if (type == kSwing || type == kMark || type == kDensity || type == kSong)
             return sa_net::Standing::Kind::Stale;
         if (firstPart && e.count > 2 && (type == kRiders || type == kStory)) // several kinds each, by the body's first byte
         {
@@ -410,7 +415,7 @@ namespace gtasa::net::coop
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_damage[p] = {}, g_matching[p] = {}, marks::forget(p), modnames::g_theirs[p] = {};
-            carlook::forget(-1), tow::forget(-1), moves::forget(-1), riders::forget(-1);
+            carlook::forget(-1), tow::forget(-1), moves::forget(-1), riders::forget(-1), radio::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0, acts::forget(p);
@@ -418,7 +423,7 @@ namespace gtasa::net::coop
             g_myPhone = false, g_phoneSentAt = -1e9;
             std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
             std::fill(std::begin(g_siren), std::end(g_siren), false), g_mySiren = false, g_lastOwn = {};
-            g_in = false, g_own = -1, g_storyHosting = false;
+            g_in = false, g_own = -1, g_storyHosting = false, g_sharedUntil = 0;
             g_partial.clear();
             return;
         }
@@ -427,7 +432,13 @@ namespace gtasa::net::coop
             useCoopCard(host); // once: nothing when already on it
         g_in = true, g_own = own;
         holdHospitalHints(false);
-        g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed) && !freeroam::noStory(); // free roam has no story to share
+        // Free roam has no story to share. Without Story together a host can still have opened the game in the middle of a mission: that one is shared, then
+        // the missions are locked.
+        const double nowMs = sa_clock::nowMsF();
+        g_storyHosting = host && !freeroam::noStory() && (g_storyOn.load(std::memory_order_relaxed) || (sa_guest::onMission() && !net::missionsHeld()));
+        if (g_storyHosting)
+            g_sharedUntil = nowMs + 5000.0;
+        const bool tellsStory = host && !freeroam::noStory() && nowMs < g_sharedUntil;
         for (const sa_net::ModEvent &e : arrived)
             take(e);
         const uint8_t toHost = 0, toAll = sa_net::kToAll;
@@ -457,7 +468,7 @@ namespace gtasa::net::coop
             if (own >= 0 && own < sa_net::kMaxPlayers && seats[own].here)
                 g_lastOwn = seats[own];
             const Seat &me = g_lastOwn; // in a train: where it was before, not the middle of the map
-            const bool share = !host || g_storyHosting;
+            const bool share = !host || tellsStory;
             std::vector<coopstory::Packet> st;
             coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st, !host && seats[0].still, me.down);
             for (const auto &b : st)
@@ -529,6 +540,7 @@ namespace gtasa::net::coop
             for (const auto &b : in)
                 put(kRiders, b, toAll, send);
         }
+        put(kSwing, flinch::tell(own >= 0 && seats[own].here && !seats[own].inVehicle && !seats[own].down ? sa_guest::rd32(a::kPlayersPed) : 0), toAll, send);
         put(kSwing, swing::tell(), toAll, send), put(kSwing, walk::tell(sa_clock::nowMsF()), toAll, send);
         {
             std::vector<sa_net::things::Fire> others;
@@ -543,6 +555,7 @@ namespace gtasa::net::coop
             densityFrame(true, host, him.here ? std::hypot(me.x - him.x, me.y - him.y) : 0.0f, sa_clock::nowMsF(), tell);
             put(kDensity, tell, toAll, send);
         }
+        put(kSong, radio::tellSong(sa_clock::nowMsF(), static_cast<uint32_t>(std::fmod(sa_clock::nowMsF(), 4294967296.0))), toAll, send); // the clock of the States (Session::poll)
         put(kMark, marks::tell(sa_clock::nowMsF()), toAll, send);
         { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -614,8 +627,7 @@ namespace gtasa::net::coop
             if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
             {
                 const uint32_t script = getRegU32(ctx, 4);
-                if (g_in)
-                    coopstory::observe(script);
+                coopstory::observe(script); // offline too: a game may be opened in the middle of a mission
                 puppet::observeScript(script); // CJ taking his phone out or putting it away (LocalState.phone)
             }
             o_processOneCommand(rdram, ctx, runtime);
@@ -628,6 +640,10 @@ namespace gtasa::net::coop
                     "When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, "
                     "and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.",
                     0, "SA_NET_STORY", [](int v) { g_storyOn = v != 0; }); // applyAll() calls it with the saved value
+        rows.toggle("coop.watch_cutscenes", "Watch the host's cutscenes",
+                    "When you play a friend's story missions. On: you see the mission's cutscenes with them, and have a vote on skipping. Off: you walk around "
+                    "meanwhile, and are put beside them when it is over. Counts from the next cutscene.",
+                    0, "SA_COOP_WATCH", [](int v) { coopstory::setWatch(v != 0); });
         // the look picker: the starting look (proportions, hair, body) the others see on this game's CJ; clothes stay the game's own
         std::vector<settings::Choice> looks;
         for (size_t k = 0; k < puppet::characters().size(); ++k)

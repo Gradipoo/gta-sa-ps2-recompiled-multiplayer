@@ -2,9 +2,13 @@
 // in the attacker's own game (sa_net.cpp hurtGhost); this is only what the others see. A body per swing, over sa_coop_bridge. Game thread.
 #pragma once
 
+#include "game/sa_net_acts.h"
 #include "game/sa_net_world.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <vector>
 
 namespace gtasa::net::swing
@@ -13,8 +17,8 @@ namespace gtasa::net::swing
     constexpr uint32_t kFightVtbl = 0x0065EEA0u, kFightAnim = 0x1Cu, kFightCombo = 0x24u, kFightMove = 0x25u;
     constexpr uint32_t kStealthVtbl = 0x0065EAB0u; // CTaskSimpleStealthKill: the knife from behind
     constexpr uint8_t kKnife = 9, kFromBehind = 5; // told as the knife's sixth move
-    constexpr double kLateMs = 500.0; // an older swing is not shown any more
-    enum : uint16_t { kAskAnims = 0x04ED, kHasAnims = 0x04EE, kAnimsDone = 0x04EF };
+    constexpr double kLateMs = 700.0; // an older swing is not shown any more
+    enum : uint16_t { kAskAnims = 0x04ED, kHasAnims = 0x04EE };
 
     struct Move
     {
@@ -44,11 +48,55 @@ namespace gtasa::net::swing
         return {kSets[combo - 4].moves[move], kSets[combo - 4].block};
     }
 
+    // [sa fork] The animations of what somebody holds, asked for when they take it and not at the first blow: reading them takes longer than a blow or
+    // a throw may be late, and they were given back after each one, so on many computers none was ever seen. They stay for as long as the world.
+    struct Block
+    {
+        std::string name;
+        bool ready = false;
+        double again = 0;
+    };
+    inline std::vector<Block> g_blocks;
+    inline bool ready(const char *name, double now)
+    {
+        if (!std::strcmp(name, "PED"))
+            return true;
+        auto b = std::find_if(g_blocks.begin(), g_blocks.end(), [name](const Block &x) { return x.name == name; });
+        if (b == g_blocks.end())
+            b = g_blocks.insert(b, Block{name, false, acts::blockOf(name) < 0 ? 1e18 : 0.0}); // asking for one that does not exist is not safe
+        if (now >= b->again)
+        {
+            b->again = now + (b->ready ? 1000.0 : 60.0); // also when it is there: a script of the game may give the same ones back
+            world::run(kAskAnims, {world::Arg::text(name)});
+            script::call(kHasAnims, {world::Arg::text(name)}, [is = b->name](const script::Result &r) {
+                for (Block &x : g_blocks)
+                    if (x.name == is)
+                        x.ready = r.ok && r.cond == 1;
+            });
+        }
+        return b->ready;
+    }
+    inline void worldGone() { g_blocks.clear(); }
+    // whose animations a weapon needs that the game does not have at hand anyway; nullptr: none
+    inline const char *blockFor(uint8_t weapon)
+    {
+        switch (weapon)
+        {
+        case 2: case 3: case 5: case 6: case 7: return "BASEBALL"; // golf club, nightstick, bat, shovel, cue
+        case 4: return "KNIFE";
+        case 8: return "SWORD";
+        case 9: return "CHAINSAW";
+        case 10: case 11: case 12: case 13: return "DILDO";
+        case 14: case 15: return "FLOWERS";
+        case 16: case 17: case 18: case 39: return "GRENADE"; // grenade, tear gas, Molotov, satchel
+        default: return nullptr;
+        }
+    }
+
     struct Heard
     {
         Move move;
-        double at = 0, askAgain = 0;
-        bool loaded = false;
+        double at = 0;
     };
     inline Heard g_heard[sa_net::kMaxPlayers];
 
@@ -83,30 +131,17 @@ namespace gtasa::net::swing
                 g_heard[from] = {m, now};
     }
     // the swing to show on a copy now; an empty one: none, or its animations are still on their way
-    template <class Find> // Find: the Heard again when the game has answered, nullptr: gone
-    Move take(Heard &h, double now, Find find)
+    inline Move take(Heard &h, double now)
     {
         if (!h.move.name)
             return {};
         if (now - h.at > kLateMs || now < h.at)
             return h = {}, Move{};
-        if (std::string(h.move.block) != "PED" && !h.loaded)
-        {
-            if (now >= h.askAgain)
-            {
-                h.askAgain = now + 60.0;
-                const double at = h.at;
-                world::run(kAskAnims, {world::Arg::text(h.move.block)});
-                script::call(kHasAnims, {world::Arg::text(h.move.block)}, [find, at](const script::Result &r) {
-                    if (Heard *s = find(); s && r.ok && r.cond == 1 && s->at == at)
-                        s->loaded = true;
-                });
-            }
+        if (!ready(h.move.block, now))
             return {};
-        }
         const Move m = h.move;
         h = {};
         return m;
     }
-    inline Move take(int p, double now) { return take(g_heard[p], now, [p] { return &g_heard[p]; }); }
+    inline Move take(int p, double now) { return take(g_heard[p], now); }
 }

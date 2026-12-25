@@ -1,6 +1,9 @@
 # Wingman
 
-An online co-op mod for two CJs: hype your buddy in front of someone on the street. Face another CJ (on foot, within 3 m)
+**People follow you.** Face somebody on the street (on foot, within 3 m) and press **Y**: they walk with you, get into your car and
+fight along, up to seven of them. Face them and press Y again to send them off. This works offline too.
+
+**Two CJs online:** hype your buddy in front of someone on the street. Face another CJ (on foot, within 3 m)
 and press **Y**; he gets "Player 1 wants to be your wingman: press Y". When he joins, the pair turns to the nearest person
 in front of him and plays three rounds on the beat: you (the wingman) call a hype move with the move stick, he (the star)
 answers with the same direction, and the person reacts after every round. A good score makes the person the star's fan for

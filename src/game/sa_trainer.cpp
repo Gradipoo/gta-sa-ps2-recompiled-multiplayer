@@ -23,8 +23,11 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
+#include "game/sa_net.h" // [sa fork] Teleport > Teleport to a player
 #include "game/sa_net_crowd.h" // [sa fork] a car of another player's streets
+#include "game/sa_net_calm.h" // [sa fork] copies do nothing of their own accord
 #include "game/sa_net_lying.h" // [sa fork] who lies there is not falling
+#include "game/sa_net_cinema.h" // [sa fork] a passenger sees the driver's cinematic camera
 #include "game/sa_net_watch.h"
 #include "game/sa_storyscene.h" // [sa] multiplayer: the camera of who watches
 #include "core/input/prompt_device.h"
@@ -257,7 +260,15 @@ namespace gtasa::trainer
         }
         std::mutex g_mutex;
         std::deque<Job> g_jobs;
-        constexpr size_t kMostJobs = 192; // a frame runs them all. Seven other players who appear at once ask for some ninety (sa_net.cpp); what does not fit is lost
+        constexpr size_t kMostJobs = 1024; // a frame runs them all, unless one of them rests or the scheduler takes over in the middle. What does not fit is lost: [sa fork] with a busy street around several players 192 were too few
+        size_t g_mostWaiting = 0, g_lostJobs = 0; // [sa fork] g_mutex
+        void noteLost() // [sa fork] g_mutex is held; said, as nothing else shows it
+        {
+            static double quiet = 0;
+            ++g_lostJobs;
+            if (const double now = sa_clock::nowMsF(); now >= quiet)
+                quiet = now + 5000.0, std::fprintf(stderr, "[trainer] the list of commands is full: %zu lost so far\n", g_lostJobs);
+        }
         std::atomic<bool> g_forbidden{false}; // setForbidden()
         std::atomic<bool> g_shield{false};    // setShield()
         const char *const kForbidden = "error the host has switched the trainer off";
@@ -278,8 +289,13 @@ namespace gtasa::trainer
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (g_jobs.size() < kMostJobs)
+            {
                 g_jobs.push_back({std::move(f), std::move(reply), false, changes});
-            else if (reply)
+                g_mostWaiting = std::max(g_mostWaiting, g_jobs.size());
+                return;
+            }
+            noteLost();
+            if (reply)
                 reply("error trainer queue full");
         }
         void post(std::function<std::string(Game &)> f, ps2control::Reply reply = nullptr, bool changes = true)
@@ -557,7 +573,8 @@ namespace gtasa::trainer
                         wrf(cam + kCamUp + 4u * i, up[i]);
                     }
                 if (float src[3], front[3], up[3], fov; !g_checkpointUnwind && cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u) &&
-                                                        gtasa::coopstory::scene::camera(src, front, up, fov)) // [sa fork] a scene of the host's mission
+                                                        (gtasa::coopstory::scene::camera(src, front, up, fov) || // [sa fork] a scene of the host's mission
+                                                         gtasa::net::cinema::camera(src, front, up, fov)))       // or the driver's cinematic camera
                 {
                     for (int i = 0; i < 3; ++i)
                     {
@@ -703,6 +720,8 @@ namespace gtasa::trainer
             }
             if (net::lying::is(rdu(getRegU32(ctx, 4) + 4u)) && net::lying::unwanted(rdu(getRegU32(ctx, 5))))
                 return skipCall(ctx); // [sa fork] the copy of a player who was thrown off their feet: it lies, it does not fall
+            if (net::calm::refuses(rdu(getRegU32(ctx, 4) + 4u), getRegU32(ctx, 5)))
+                return skipCall(ctx); // [sa fork]
             g_origEventAdd(rdram, ctx, runtime);
         }
 
@@ -2522,6 +2541,12 @@ namespace gtasa::trainer
     }
     bool playerReady() { return g_installed && playerPed() != 0; }
     bool missionReplay() { return quest::active(); }
+    bool canFailMission() // [sa fork]
+    {
+        uint32_t ms = 0;
+        return g_installed && quest::ownFailAt(ms) != 0;
+    }
+    bool failMission() { return g_installed && quest::failOwn(); }
     bool playFrontendSound(int event)
     {
         if (!g_installed || !g_origFrontend || playerPed() == 0)
@@ -2557,6 +2582,11 @@ namespace gtasa::trainer
     bool setMaxWanted(int level) { return plSetMaxWanted(level); } // [sa fork]
     bool ownMaxWanted(std::function<void(int)> then) { return plOwnMaxWanted(std::move(then)); }
     uint8_t *guestRam() { return t_ramView ? t_ramView : g_installed ? g_ram : nullptr; } // t_ramView: game/sa_ramview.h
+    std::string jobReport() // [sa fork]
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        return fmt<96>(" jobs=%zu,%zu,%zu", g_jobs.size(), std::exchange(g_mostWaiting, g_jobs.size()), g_lostJobs);
+    }
     bool postGuest(GuestStepFn step, bool changesGame)
     {
         if (!g_installed)
@@ -2564,7 +2594,7 @@ namespace gtasa::trainer
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (g_jobs.size() >= kMostJobs)
-                return false;
+                return noteLost(), false;
         }
         postSteps([step = std::move(step)](Game &g, uint32_t v0, int stage) {
             const GuestStep gs = step(g.scratch, v0, stage);

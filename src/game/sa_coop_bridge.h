@@ -22,7 +22,7 @@ namespace gtasa::net::coop
     constexpr uint32_t kEventBase = 0x53464300u; // "SFC" << 8: + our old message type (12 Trash Talk, 13 Emotes, 14 Wingman, 15 the mod list)
     // how an event waits while this game stands still (net/standing.h)
     sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart, uint16_t &sub);
-    inline bool isCoopEvent(uint32_t id) { return id >= kEventBase + 1 && id <= kEventBase + 31; }
+    inline bool isCoopEvent(uint32_t id) { return id >= kEventBase + 1 && id <= kEventBase + 40; }
 
     // a player as this frame knows them (index = player id; this game's own included)
     struct Seat
@@ -55,7 +55,7 @@ namespace gtasa::net::coop
     // always held (upstream's mission lock). RetroAchievements are already off in any multiplayer game (sa_net startSession).
     void registerSettings(); // main thread, with the other settings
     void install(PS2Runtime &runtime); // the script hook sa_coopstory watches missions and cutscenes through (game thread)
-    bool storyTogether();    // this game hosts with Story together on (any thread)
+    bool storyTogether();    // this game hosts with Story together on, or is still on the mission it opened the game in (any thread)
 
     // the parts of a body (exposed for tests): one ModEvent each
     std::vector<sa_net::ModEvent> split(uint8_t type, uint16_t seq, const std::vector<uint8_t> &body, uint8_t to);

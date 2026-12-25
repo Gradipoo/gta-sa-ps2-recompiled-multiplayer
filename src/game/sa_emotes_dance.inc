@@ -168,7 +168,7 @@ void onDance(Snapshot &s, int from, const DanceMsg &m, int64_t at)
 }
 
 // the move `src` dances now, on the beat, on `ped`; `st` remembers what was played there (a step again every two beats
-// while held; the groove loops)
+// while held; the groove loops). Not loaded yet: it begins on the first beat after that
 void playBeat(uint32_t ped, int who, const Dancer &src, int &playedMove, int64_t &playedBeat, int64_t now)
 {
     const int64_t b = beatAt(src.anchor, now);
@@ -177,10 +177,11 @@ void playBeat(uint32_t ped, int who, const Dancer &src, int &playedMove, int64_t
     const bool step = src.move != mGroove;
     if (src.move == playedMove && !(step && b - playedBeat >= 2))
         return;
-    static const Anim standIn = {"IDLE_chat", "ped"};
     const Anim a = moveAnim(src.move, who);
+    if (!blockReady(a.block))
+        return;
     dropJobsOf(ped);
-    playAnim(ped, a, !step, step ? 2 * kBeatMs : 60000, 0, &standIn);
+    playAnim(ped, a, !step, step ? 2 * kBeatMs : kUntilCleared);
     playedMove = src.move, playedBeat = b;
 }
 
@@ -244,6 +245,8 @@ void danceFrame(Snapshot &s, int64_t now)
         }
         if (playerInCar(s, i))
             continue;
+        wantBlock("DANCING", now); // also keeps it loaded through a long dance
+        keepLook(i, 300, 300);
         playBeat(playerPed(s, i), i, x, x.playedMove, x.playedBeat, now);
     }
     // dancing in a rival gang group's face: this game's people count it (once a second, for every dancer)

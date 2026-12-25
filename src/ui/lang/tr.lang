@@ -2047,7 +2047,8 @@ Address	Adres
 Another version	Farklı sürüm
 End the game	Oyunu bitir
 Ends it for everybody. Each player goes on alone.	Herkes için biter. Her oyuncu tek başına devam eder.
-Finish or leave your mission first.	Önce görevini bitir ya da bırak.
+Not at this moment of the mission. Try again when you can move, or after it.	Görevin bu anında olmaz. Hareket edebildiğinde ya da görevden sonra yeniden dene.
+Your own mission has ended, so that you can join. You can start it again later.	Katılabilmen için kendi görevin sonlandırıldı. Daha sonra yeniden başlatabilirsin.
 For a game that is not found by itself: type the address the host sees on this page.	Kendiliğinden bulunmayan oyun için: oyunu kuranın bu sayfada gördüğü adresi yaz.
 Full	Dolu
 Game of {0}	{0} adlı oyuncunun oyunu
@@ -2075,7 +2076,6 @@ Connection lost, looking for the host...	Bağlantı koptu, oyunu kuran aranıyor
 Copy invite	Daveti kopyala
 Paste invite	Daveti yapıştır
 Share invite	Daveti paylaş
-Copy the host's message first. This reads the address and the code out of it and joins.	Önce oyunu kuranın mesajını kopyala. Adres ve kod oradan okunur ve oyuna katılırsın.
 Finish your mission: multiplayer starts after it	Görevini bitir: çok oyunculu ondan sonra başlar
 Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	Serbest dolaşmanın kendi kayıtları var. Bir evde, örneğin CJ'in Grove Street'teki evinde kaydet ve bir dahaki sefere oradan devam et.
 Multiplayer starts by itself when you are in the game.	Oyuna girdiğinde çok oyunculu kendiliğinden başlar.
@@ -2091,7 +2091,6 @@ The share menu does not open. Copy the invite instead.	Paylaşma menüsü açıl
 Try again: Settings > Multiplayer	Tekrar dene: Ayarlar > Çok oyunculu
 From the moment you host or join, achievements are off until you close the game.	Oyun kurduğun ya da katıldığın andan oyunu kapatana kadar başarımlar kapalıdır.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Henüz bir davet kopyalamadın. Oyunu kuranın mesajının tamamını kopyala, sonra buna tekrar bas.
-Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Adreslerin ve katılma kodu tek mesajda. Arkadaşlarına gönder: onlar Daveti yapıştır'a basar.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Oyunun açık ama adresi değişti. Yeni bir davet gönder: Ayarlar > Çok oyunculu
 {0} has other mods: houses, roads, cars and scripts can differ	{0} başka modlar kullanıyor: evler, yollar, arabalar ve betikler farklı olabilir
 {0} has other script or car mods: things can differ	{0} başka betik ya da araba modları kullanıyor: bazı şeyler farklı olabilir
@@ -2113,7 +2112,6 @@ Play with up to seven friends in your network: start a game for others or join o
 Player {0}	Oyuncu {0}
 Press again	Tekrar bas
 Start the game for others	Oyunu diğerlerine aç
-Tell it to the people you play with.	Birlikte oynadığın kişilere söyle.
 That is no address. It looks like 192.168.1.20	Bu bir adres değil. Şuna benzer: 192.168.1.20
 The game is full.	Oyun dolu.
 The host has switched the trainer off	Oyunu kuran trainer'ı kapattı
@@ -2513,3 +2511,9 @@ You can't go to {0} right now	Şu anda {0} adlı oyuncuya gidemezsin
 {0} is in a building	{0} bir binada
 {0} is right here	{0} hemen burada
 There is no way to {0}: in the air, at sea or too far off	{0} için yol yok: havada, denizde ya da çok uzakta
+Teleport to a player	Bir oyuncunun yanına ışınlan
+offline	çevrimdışı
+The others in your online game. Pick one and Enter puts you beside them.	Çevrimiçi oyunundaki diğerleri. Birini seç, Enter seni onun yanına koyar.
+Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Seni o oyuncunun yanındaki en yakın yola koyar. Araçtayken, görev sırasında ya da o bir binada, havada veya denizdeyken olmaz.
+Nobody else is in your game yet.	Oyununda henüz başka kimse yok.
+You are not in an online game. Host or join one under Multiplayer.	Çevrimiçi bir oyunda değilsin. Çok oyunculu altından bir oyun kur ya da birine katıl.

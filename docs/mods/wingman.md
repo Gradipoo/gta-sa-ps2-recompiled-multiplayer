@@ -8,7 +8,24 @@ when both are on.
 The mod is the folder [`examples/mods/wingman`](../../examples/mods/wingman/README.md); the code is built into the game
 (`src/game/sa_wingman.cpp`, rules in `src/game/sa_wingman_core.h`) and does nothing until a host switches it on.
 
-## Playing
+## People follow you
+
+Face somebody on the street (you on foot, they within 3 m) and press **Y** (Settings > Wingman key): they join your group and follow
+you, as anybody recruited the game's own way: they keep up, get into your car and fight along. There is no minute on it: they stay until you
+face them and press Y again, they die, or you leave them far behind. Up to seven at once. No other player is needed, so it works offline too.
+
+- **Who comes:** civilians, bums and gang members, rivals included (they stop being hostile to you). A cop says "Move along"; medics,
+  firemen and dealers are not interested, and neither is somebody who slapped a pair in the last two minutes.
+- **Who is busy:** people a mission or script made, somebody in the middle of a combo, another CJ's fan, and another player's followers.
+- Not during a mission. The mod going off sends everybody home.
+- With a CJ and a person both in front of you, the key goes to the nearer one. A follower never stands in the way of a CJ or
+  of somebody new: to send one off, have nobody else in front of you.
+
+Online, a follower belongs to the game of the player they follow. Somebody of another player's streets becomes yours first, by the message
+a recruited gang member already used (`kEventTaken`): the owner's game lets go of them, or says no when that player was first, and
+then your copy goes again. Everybody sees them once, in your car too. No new message (`net::crowd::recruit` in `src/game/sa_net_crowd.cpp`).
+
+## Playing with another CJ
 
 1. The game puts the mod folder into the mods folder by itself at start (`<data folder>/mods/wingman`, written only when
    missing, Enabled off: `src/game/sa_coopmods_bundled.cpp`). The host turns it on: F5 >
@@ -136,7 +153,7 @@ reaction); help (backup or heckle); result (total, ending, the friend); leave; e
 
 ## Safety
 
-- Nothing is saved, nothing is spawned: the person and the friend are people already there.
+- Nothing is saved, nothing is spawned: the person, the friend and your followers are people already there.
 - Off (or the mod folder removed, or the host's game without it), the game sends nothing new and does nothing different.
 - Animation blocks (ON_LOOKERS, DANCING, GANGS, RIOT, RAPPING) are streamed when a combo starts and stay loaded: Emotes and
   CJ Trash Talk use the same blocks through the same script, so a release by Wingman would pull them from under their people. Nothing loads a code overlay or changes clothes; nothing starts during a mission or while a cutscene's
@@ -150,7 +167,7 @@ reaction); help (backup or heckle); result (total, ending, the friend); leave; e
   folder is written while one that is there is left alone (`--write` regenerates `src/game/sa_coopmods_bundled.inc` after a mod.ini edit).
 - `python3 tools/coopmods_check.py`: the host's switch list and version bytes, a joiner following the host and keeping its choice
   while the host is quiet, an older host, a mod of another version sitting out. No game.
-- `python3 -I tools/wingman_live.py -n 3`: hidden games on one computer: the host's switch reaching a player already in the
+- `python3 -I tools/wingman_live.py -n 3`: hidden games on one computer: a person following the host, a joiner (from the host's streets) and being sent off, the host's switch reaching a player already in the
   game, a perfect combo (a fan and a friend), a bad combo (both slapped, health on each game), the knockout at 100 % and 0 %,
   the Trash Talk feud, leaving mid-combo, the mod off.
 - Control channel: `wingman` (status), `wingman invite ID`, `wingman join`, `wingman press perfect|bad|auto` (this game's

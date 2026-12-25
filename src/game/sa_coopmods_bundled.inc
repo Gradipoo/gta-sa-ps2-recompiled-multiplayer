@@ -40,7 +40,7 @@ crowd.help = How many people around stop to watch, cheer, film or run. The host'
 version=0.1
 author=gta-sa-ps2-recompiled-multiplayer
 category=scripts
-description=Online co-op: hype your buddy in front of someone on the street. Face another CJ and press Y; when he joins, you call hype moves with the stick on the beat and he answers with the matching pose, three rounds. Win and the person becomes his fan for a minute (a perfect combo brings a friend); flop and they slap you both, which can start a Trash Talk feud between you. Off until you switch it on here; the host's switch counts for everyone in the game.
+description=Press Y facing somebody on the street and they follow you (offline too); press it at them again to send them off. Online, hype your buddy in front of someone: face another CJ and press Y; when he joins, you call hype moves with the stick on the beat and he answers with the matching pose, three rounds. Win and the person becomes his fan for a minute (a perfect combo brings a friend); flop and they slap you both, which can start a Trash Talk feud between you. Off until you switch it on here; the host's switch counts for everyone in the game.
 priority=50
 
 [settings]
@@ -51,7 +51,7 @@ enabled.help = Off: the game is exactly as before. When you host, your switch is
 key.label = Wingman key
 key.type = key
 key.default = Y
-key.help = Facing another CJ (on foot, within 3 m): offer to be his wingman. With an offer on screen: join as the star.
+key.help = Facing somebody on the street (on foot, within 3 m): they follow you; again: they go. Facing another CJ: offer to be his wingman. With an offer on screen: join as the star.
 slaps.label = Bad combos end in a slap
 slaps.type = toggle
 slaps.default = on
@@ -74,4 +74,17 @@ heat.label = A slap heats up Trash Talk
 heat.type = toggle
 heat.default = on
 heat.help = A slap starts a CJ Trash Talk feud between the star and the wingman, or turns an existing one up by one (needs Trash Talk on at the host). The host's value counts.
+)SAMODINI"},
+{"open-map", R"SAMODINI(name=Open map
+version=1.0
+author=gta-sa-ps2-recompiled-multiplayer
+category=scripts
+description=Every part of the map is open from the start: San Fierro, Las Venturas, the desert and the countryside. No roadblocks, and no four stars for being there. Works alone and online, where the host's choice counts for everyone. Your story and your saves stay as they are. Off until you switch it on here.
+priority=50
+
+[settings]
+enabled.label = Enabled
+enabled.type = toggle
+enabled.default = off
+enabled.help = On: go anywhere, in missions too. When you host, the map is open for everyone in the game. Shops and save houses the story has not opened yet stay closed. Turned off while you are in a closed part, you have 3 minutes to drive back before the police come.
 )SAMODINI"},

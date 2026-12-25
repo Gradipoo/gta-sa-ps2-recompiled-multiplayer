@@ -132,6 +132,28 @@ namespace gtasa::wingman
         return t;
     }
 
+    // ---- following: the Wingman key at somebody on the street (no other CJ needed) ---------------------------------------
+    constexpr float kRangeRecruit = 3.0f; // they stand this near in front
+    constexpr int kMaxFollowers = 7;      // the game's groups hold a leader and seven
+    enum Recruit : uint8_t { rcJoins = 0, rcCop, rcNo, rcBusy, rcFull };
+    // `free`: nobody else's (a script's, another player's fan, in a combo); `sore`: slapped a pair lately; `followers`: walking with the CJ now
+    inline Recruit recruitAnswer(Kind k, bool free, bool sore, int followers)
+    {
+        if (k == kCop)
+            return rcCop;
+        if (!listens(k) || sore)
+            return rcNo;
+        if (!free)
+            return rcBusy;
+        return followers >= kMaxFollowers ? rcFull : rcJoins;
+    }
+    // (dx, dy) from somebody who looks along `head` (radians) lies within 35 degrees of that; right on top of them counts
+    inline bool facing(float dx, float dy, float head)
+    {
+        const float d = std::sqrt(dx * dx + dy * dy);
+        return d < 0.5f || (dx * std::cos(head) + dy * std::sin(head)) / d >= std::cos(35.0f * 0.0174533f);
+    }
+
     // ---- scoring ----------------------------------------------------------------------------------------------------------
     struct Press
     {

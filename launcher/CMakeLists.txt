@@ -261,6 +261,7 @@ set(SA_LAUNCHER_COMMON
     "${SA_ROOT}/src/disc/iso_image.cpp"
     "${SA_ROOT}/src/disc/chd_reader.cpp"
     "${SA_ROOT}/src/net/udp.cpp"                # this computer's own addresses for the invite; the launcher opens no port
+    "${SA_ROOT}/src/game/sa_portmap.cpp"        # [sa fork] asks the router for the internet address in the join code; only the game opens a port
     "${SA_ROOT}/src/net/reach.cpp"              # "Check connection": asks a friend's game whether it can be reached (shared with the game)
     "${SA_ROOT}/src/net/finder.cpp"             # the games in the home network, as the game's own page finds them
     "${SA_ROOT}/src/net/firewall.cpp"           # Windows: whether its firewall lets friends in to the game; only reads

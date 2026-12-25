@@ -1,12 +1,14 @@
 // See netplay.h.
 #include "netplay.h"
 
+#include "game/sa_portmap.h"
 #include "net/protocol.h"
 #include "util/clock.h"
 #include "util/crc32.h"
 #include "util/env.h"
 #include "util/https.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
@@ -65,6 +67,44 @@ namespace launcher::netplay
             if (at.size() < sa_net::kInviteAddresses)
                 at.push_back({n.ip, sa_net::kDefaultPort});
         return at;
+    }
+
+    static sa_net::Address ownBest(const std::vector<sa_net::Network> &networks)
+    {
+        const auto vpn = std::find_if(networks.begin(), networks.end(), [](const sa_net::Network &n) { return n.vpn; });
+        return networks.empty() ? sa_net::Address{} : sa_net::Address{(vpn != networks.end() ? *vpn : networks.front()).ip, sa_net::kDefaultPort};
+    }
+
+    HostAt hostAddress()
+    {
+        constexpr double kEveryMs = 60000.0;
+        struct Shared
+        {
+            std::mutex mutex;
+            sa_net::Address internet;
+            double next = 0;
+            bool runs = false, answered = false;
+        };
+        static Shared &s = *new Shared; // the thread may outlive main() by a moment
+        HostAt h;
+        {
+            std::lock_guard<std::mutex> lock(s.mutex);
+            if (const double now = sa_clock::nowMsF(); !s.runs && (s.next == 0 || now >= s.next))
+            {
+                s.runs = true, s.next = now + kEveryMs;
+                std::thread([] {
+                    char ip[16] = {};
+                    sa_net::Address at;
+                    const bool ok = gtasa::portmap::askPublicIp(ip, sizeof ip) && sa_net::parseAddress(std::string(ip) + ":" + std::to_string(sa_net::kDefaultPort), false, at);
+                    std::lock_guard<std::mutex> l(s.mutex);
+                    s.internet = ok ? at : sa_net::Address{}, s.answered = true, s.runs = false;
+                }).detach();
+            }
+            h.at = s.internet, h.ready = s.answered, h.internet = s.internet.ip != 0;
+        }
+        if (h.ready && !h.internet)
+            h.at = ownBest(sa_net::ownNetworks());
+        return h;
     }
 
     uint32_t versionNumber(const std::string &version) { return sa_util::crc32(reinterpret_cast<const uint8_t *>(version.data()), version.size()); }

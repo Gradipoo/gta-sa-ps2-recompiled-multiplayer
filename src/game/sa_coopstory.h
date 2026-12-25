@@ -3,10 +3,12 @@
 // The host's game runs the mission as it always does; this module tells everyone about it (co-op message type 18, sa_net.cpp,
 // whole state twice a second, sa_coopstory_core.h):
 //   - the host starts a story mission (script command 0417): every joiner gets a toast and is put beside the host's CJ;
-//   - the host's game plays a cutscene (02E7 START_CUTSCENE .. 02EA CLEAR_CUTSCENE): joiners lose control of their CJ and see a
-//     caption until it ends (from the host's LOAD_CUTSCENE on when its script holds the host too: their games load it meanwhile), then are put beside the host again (missions move CJ across the map);
-//   - skipping a shared cutscene is a vote: Cross (the game's skip) on any game in the session casts that player's vote instead
-//     of skipping, everyone sees "votes / needed", and once more than half of the players voted the host's game skips (a Cross
+//   - [sa fork] the host's game plays a cutscene (02E7 START_CUTSCENE .. 02EA CLEAR_CUTSCENE): joiners go on walking around, and are put beside the
+//     host when it is over (missions move CJ across the map). Who has "Watch the host's cutscenes" on (setWatch) sees it instead: they lose control
+//     of their CJ until it ends (from the host's LOAD_CUTSCENE on when its script holds the host too: their games load it meanwhile). The same choice counts for the
+//     scenes a mission makes with the camera (sa_storyscene.h);
+//   - skipping a shared cutscene is a vote of those who see it: Cross (the game's skip) on their games casts that player's vote instead
+//     of skipping, they see "votes / needed", and once more than half of them voted the host's game skips (a Cross
 //     press on its pad) and the cutscene ends for everyone;
 //   - the host's mission ends (its mission thread is gone and ONMISSION is clear): a toast on every game; a pass (the mission's
 //     "MISSION PASSED!", 01E3 PRINT_WITH_NUMBER_BIG M_PASS..) shows the same text and plays the jingle on every game instead;
@@ -14,7 +16,9 @@
 //     barber or a restaurant (each player walks in through the entrance), and one inside somewhere is not pulled out to regroup.
 // While joined, a game's own story does not start missions from CJ's front door (sa_networld.cpp holds INT's marker checks); the
 // host saves the story to its co-op card (sa_coopprofile.h), a joiner's own story save is never touched.
-// Nothing changes offline, or on a host alone in its game. Control channel: `coopstory` (status), `coopstory vote` (this game's
+// A game that is opened in the middle of a mission shares it from there on, and who comes in the middle of one is put beside the host once no
+// cutscene runs and the host is outside. A joiner's own mission ends as failed first (sa_net.cpp).
+// Nothing changes offline (the own mission is only watched), or on a host alone in its game. Control channel: `coopstory` (status), `coopstory vote` (this game's
 // player votes, as pressing Cross would).
 #pragma once
 
@@ -40,6 +44,13 @@ namespace gtasa::coopstory
     bool shareSpecials();
     bool specialReady(int model);
     bool followsMission(); // [sa fork] a joiner in the host's mission. Any thread
+    // [sa fork] This game shows a shared cutscene now (the host's, or a joiner's who watches): its CJ stands there while others walk around, so they cannot
+    // hurt or push him, and it makes no traffic. Any thread
+    bool inScene();
+    void setWatch(bool on); // [sa fork] a joiner sees the host's cutscenes, instead of walking around meanwhile; from the next one on. Any thread
+    // [sa fork] This game's own mission is one that may go on while it begins to host (`host`; also in a scene), or be ended so that it can join, and it is no
+    // bad moment for that (sa_coopstory_core.h mayHostIn, mayInterrupt). It is watched offline too, so that a game opened in the middle of a mission can share it. Any thread.
+    bool ownMissionFree(bool host);
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     using Packet = std::vector<uint8_t>;

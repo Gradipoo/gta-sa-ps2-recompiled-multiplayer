@@ -265,11 +265,11 @@ namespace gtasa::coopstory::scene
     }
     bool arriving() { return g_arrives.load() > sa_clock::nowMsF(); }
     bool leaving() { return g_way == Way::Loading || sa_clock::nowMsF() - g_outAt < 2000.0; }
-    bool frame(Host host, const float at[3], uint8_t area)
+    bool frame(Host host, const float at[3], uint8_t area, bool watches)
     {
         const double now = sa_clock::nowMsF();
         const bool follows = host == Host::Mission;
-        if (host == Host::Cutscene)
+        if (host == Host::Cutscene && watches)
             g_held = false; // held by the cutscene from now on, which gives the controls back
         if (!follows || !g_have || now - g_heardAt > kSilentMs)
         {
@@ -281,6 +281,8 @@ namespace gtasa::coopstory::scene
         g_silentFrom = 0;
         if (g_first)
             g_first = false, g_fadesHere = g_is.fades;
+        if (!watches)
+            g_fadesHere = g_is.fades, lightAgain();
         if (g_is.fades != g_fadesHere)
         {
             g_fadesHere = g_is.fades;
@@ -291,7 +293,7 @@ namespace gtasa::coopstory::scene
             lightAgain(); // it may last there: a player is not left in the dark
         float mine[3];
         entityPosition(rd32(a::kPlayersPed), mine);
-        const bool shows = g_is.flags & Scene && static_cast<uint8_t>(rd32(a::kCurrArea)) == area && metresApart(mine, g_is.pos) < kSeenWithin;
+        const bool shows = watches && g_is.flags & Scene && static_cast<uint8_t>(rd32(a::kCurrArea)) == area && metresApart(mine, g_is.pos) < kSeenWithin;
         if (shows != g_showing)
         {
             g_showing = shows, g_scenes += shows;

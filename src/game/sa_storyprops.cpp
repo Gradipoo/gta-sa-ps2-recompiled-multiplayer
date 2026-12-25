@@ -65,9 +65,16 @@ namespace gtasa::coopstory::props
 
         bool makesObject(uint16_t op) { return op == kMakeObject || op == kMakeObjectExact; }
         bool makesPickup(uint16_t op) { return op == kMakePickup || op == kMakePickupAmmo || op == kMakeCash; }
+        void dropGone()
+        {
+            std::erase_if(g_mine, [](int32_t h) { return !objectOf(h); });
+            std::erase_if(g_minePickups, [](uint32_t w) { return !pickupThere(w & 0x3FFu) || pickupName(w & 0x3FFu) != w; });
+        }
         // the one the last command made
         void settle()
         {
+            if (g_mine.size() >= 100 || g_minePickups.size() >= 100) // nobody is told of them while this game is on its own
+                dropGone();
             if (makesObject(g_making))
                 eachOf(a::kObjPoolPtr, a::kObjectElementSize, [](uint32_t, int32_t h) {
                     if (g_mine.size() < 100 && !std::binary_search(g_before.begin(), g_before.end(), h))
@@ -171,8 +178,7 @@ namespace gtasa::coopstory::props
                 --g_emptyLeft, g_wholeAt = now, out.push_back(bodyOf({}, true));
             return;
         }
-        std::erase_if(g_mine, [](int32_t h) { return !objectOf(h); });
-        std::erase_if(g_minePickups, [](uint32_t w) { return !pickupThere(w & 0x3FFu) || pickupName(w & 0x3FFu) != w; });
+        dropGone();
         std::vector<Prop> all, news;
         Prop p;
         for (const uint32_t w : g_minePickups)

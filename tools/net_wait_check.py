@@ -4,7 +4,7 @@ host and the guest, a taken port, a list of addresses, the invite, other mods, a
 process killed and started again.
 
     python3 tools/net_wait_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--shots FOLDER]
-    ... --new-game       two new games instead, which have to wait for the end of their first mission
+    ... --new-game       two new games instead: the host opens in its first mission, the guest leaves its own once it is in
     ... --free-roam      the launcher's other ways: free roam with free roam, free roam with a story save (both ways round), a host in free
                          roam that crashes, "Whole map open" for who has the story; and a start without multiplayer, which nothing may change
 
@@ -46,7 +46,7 @@ def on_mission(g, value=None):
 
 
 def new_game(a, check):
-    """two people who have never played: both start a new game, and both die in the first mission"""
+    """two people who have never played: both start a new game; the host's first mission goes on, the guest's ends when it is let in"""
     wait = {"SA_NET_WAIT": "1", "SA_NET_CODE": CODE}
     games = {"host": gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, keep=a.keep, prefix="net_wait_new0_", env=dict(wait, SA_NET_HOST=str(TAKEN))),
              "guest": gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + 1, keep=a.keep, prefix="net_wait_new1_", env=dict(wait, SA_NET_JOIN="127.0.0.1:%d" % TAKEN))}
@@ -60,24 +60,24 @@ def new_game(a, check):
             started.append(not net(g).startswith("ok off"))
             if "Finish your mission" in log(g) or any(started):
                 break
-        check(not any(started), "%s, a new game: nothing starts during the intro" % name)
-        check("Finish your mission" in log(g), "%s: in the first mission the player reads what it waits for" % name)
+        check("Finish your mission" in log(g), "%s, a new game: during the opening the player reads what it waits for" % name)
+        if " mission=2 " in g.send("coopstory"):  # the opening ends when CJ has come home
+            g.send("trainer tp 2495.2 -1687 13.5")
+        check(waitFor(lambda: (g.send("press Shift 150"), not net(g).startswith("ok off"))[1], 240, 2), "%s: it starts in the first mission" % name)
 
     try:
         together(*[lambda name=name, g=g: begin(name, g) for name, g in games.items()])
         time.sleep(5)
-        check(all(net(g).startswith("ok off") and on_mission(g) for g in games.values()), "and nothing starts while it runs")
+        check(on_mission(games["host"]) and net(games["host"]).startswith("ok hosting"), "the host's game is open and its mission goes on")
         if a.shots:
             games["host"].send("screenshot %s" % os.path.join(a.shots, "new_game.png"))
-        for g in games.values():
-            g.send("native 0223 1 0")  # dead: the mission has failed
-        check(waitFor(lambda: not any(on_mission(g) for g in games.values()) or "joined" in net(games["guest"]), 60), "both have failed it")
-        check(waitFor(lambda: net(games["host"]).startswith("ok hosting"), 40), "the host's game opens by itself")
         check(waitFor(lambda: net(games["guest"]).startswith("ok joined"), 40), "and the guest is in")
+        check(waitFor(lambda: "the own mission ends" in log(games["guest"]), 20), "the guest's own mission ends then")
+        check("mission=11 " in games["host"].send("coopstory"), "the host's mission is still the one it was on")
         time.sleep(4)
         if a.shots:
             games["guest"].send("screenshot %s" % os.path.join(a.shots, "new_game_together.png"))
-        check(waitFor(lambda: " p1=foot" in net(games["host"]) and " p0=foot" in net(games["guest"]), 30), "both wake up at the hospital and see each other")
+        check(waitFor(lambda: " p1=foot" in net(games["host"]) and " p0=foot" in net(games["guest"]), 30), "they see each other")
     finally:
         for g in games.values():
             g.close()

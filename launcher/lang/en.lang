@@ -594,6 +594,11 @@ Faster, but the phone gets hotter. Android still slows it down by itself. Out of
 Fastest game	
 File found, not checked yet	
 File not found	
+First choose a game, or paste the code.	
+Friends in other homes can use it when your router lets the game open its port. The game says so if it does not.	
+Not complete yet. The code has 16 letters and digits, such as ABCD-EFGH-K7M2-PQRS.	
+Paste the code your friend sent you, or type it. A whole invite, or an address with the code after it, works too.	
+They press Multiplayer, then Join a game, and paste the code. It works while your game is running.	
 This is a folder. Choose the disc image itself (.iso or .chd).	
 Still using {0}.	
 File not found: {0}	
@@ -608,7 +613,6 @@ Finish
 Finish the setup first	
 Fire / attack	
 Fire when targeting (L1)	
-First choose a game, or paste the invite.	
 First choose a game, or type your friend's code.	
 First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.	
 Folder	
@@ -629,7 +633,6 @@ Free space
 Free tools that build the game from your disc.	
 Friend in the same place	
 Friend somewhere else	
-Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	
 Friends in the same place	
 Friends somewhere else	
 From the mod catalogue. The game has not run with it yet.	
@@ -1023,7 +1026,6 @@ No Vulkan driver was found on this PC. The game starts with Direct3D 11.
 No Xcode? Make a file	
 No account?	
 No achievements to show.	
-No address yet. It looks like 192.168.1.20, with the code after it.	
 No answer from your friend's game.	
 No backups yet	
 No blur, haze, glow or grain. Sharper textures and a longer view.	
@@ -1231,7 +1233,6 @@ Parts that are off
 Parts to look at	
 Password	
 Paste	
-Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	
 Path copied	
 Pause	
 Paused by you. Nothing is lost.	
@@ -1775,7 +1776,6 @@ There is already a profile with that name.
 There is no code or invite in what you copied. Copy your friend's whole message and try again.	
 There is no game pack yet	
 There is no game pack yet.	
-There is no invite in what you copied. Copy your friend's whole message and try again.	
 There is no release APK yet: build it first.	
 There is nothing to put here on this device.	
 There is only a readme or pictures in it.	
@@ -2069,6 +2069,7 @@ Your own app
 Your own graphics settings. Trying a look keeps them.	
 Your phone	
 Your report is ready	
+Your router gave no internet address, so this code works in your home network or VPN. The game asks the router again when you host.	
 Your saves on the phone stay.	
 Your sign-in has run out.	
 Your sign-in has run out. Enter your password to sign in again.	

@@ -2047,7 +2047,8 @@ Address	Endereço
 Another version	Outra versão
 End the game	Encerrar o jogo
 Ends it for everybody. Each player goes on alone.	Encerra para todos. Cada jogador continua sozinho.
-Finish or leave your mission first.	Termine ou saia da sua missão primeiro.
+Not at this moment of the mission. Try again when you can move, or after it.	Não neste momento da missão. Tente de novo quando puder se mover, ou depois dela.
+Your own mission has ended, so that you can join. You can start it again later.	Sua própria missão foi encerrada para você poder entrar. Você pode começá-la de novo mais tarde.
 For a game that is not found by itself: type the address the host sees on this page.	Para um jogo que não aparece sozinho: digite o endereço que o anfitrião vê nesta página.
 Full	Cheio
 Game of {0}	Jogo de {0}
@@ -2075,7 +2076,6 @@ Connection lost, looking for the host...	Conexão perdida, procurando o anfitri�
 Copy invite	Copiar convite
 Paste invite	Colar convite
 Share invite	Compartilhar convite
-Copy the host's message first. This reads the address and the code out of it and joins.	Copie primeiro a mensagem do anfitrião. O endereço e o código são lidos dela, e você entra.
 Finish your mission: multiplayer starts after it	Termine sua missão: o multijogador começa depois
 Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	O modo livre tem seus próprios jogos salvos. Salve em uma casa, como a do CJ na Grove Street, e continue de lá na próxima vez.
 Multiplayer starts by itself when you are in the game.	O multijogador começa sozinho quando você estiver no jogo.
@@ -2091,7 +2091,6 @@ The share menu does not open. Copy the invite instead.	O menu de compartilhar n�
 Try again: Settings > Multiplayer	Tente de novo: Configurações > Multijogador
 From the moment you host or join, achievements are off until you close the game.	Ao abrir ou entrar em um jogo, as conquistas ficam desligadas até você fechar o jogo.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Você ainda não copiou um convite. Copie a mensagem inteira do anfitrião e aperte aqui de novo.
-Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Seus endereços e o código de entrada em uma mensagem. Envie aos seus amigos: eles apertam Colar convite.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Seu jogo está aberto, mas o endereço agora é outro. Envie um novo convite: Configurações > Multijogador
 {0} has other mods: houses, roads, cars and scripts can differ	{0} tem outros mods: casas, ruas, carros e scripts podem ser diferentes
 {0} has other script or car mods: things can differ	{0} tem outros mods de scripts ou carros: algumas coisas podem ser diferentes
@@ -2113,7 +2112,6 @@ Play with up to seven friends in your network: start a game for others or join o
 Player {0}	Jogador {0}
 Press again	Aperte de novo
 Start the game for others	Abrir o jogo para os outros
-Tell it to the people you play with.	Passe para as pessoas com quem você joga.
 That is no address. It looks like 192.168.1.20	Isso não é um endereço. Ele é assim: 192.168.1.20
 The game is full.	O jogo está cheio.
 The host has switched the trainer off	O anfitrião desligou o trainer
@@ -2513,3 +2511,9 @@ You can't go to {0} right now	Você não pode ir até {0} agora
 {0} is in a building	{0} está em um prédio
 {0} is right here	{0} está bem aqui
 There is no way to {0}: in the air, at sea or too far off	Não há caminho até {0}: no ar, no mar ou longe demais
+Teleport to a player	Teleportar até um jogador
+offline	offline
+The others in your online game. Pick one and Enter puts you beside them.	Os outros do seu jogo online. Escolha um e Enter coloca você ao lado dele.
+Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Coloca você no caminho mais próximo desse jogador. Não de dentro de um veículo, nem durante uma missão, nem enquanto ele estiver em um prédio, no ar ou no mar.
+Nobody else is in your game yet.	Ainda não há mais ninguém no seu jogo.
+You are not in an online game. Host or join one under Multiplayer.	Você não está em um jogo online. Crie um ou entre em um em Multijogador.

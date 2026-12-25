@@ -10,15 +10,19 @@
 #include "game/sa_net.h"
 
 #include "game/sa_achievements.h"
+#include "game/sa_coop.h" // [sa fork] playerTwoActive
 #include "game/sa_controls.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_mods.h"
 #include "core/guest/hook.h"
+#include "game/sa_emotes.h" // [sa fork]
 #include "game/sa_net_acts.h"
+#include "game/sa_net_calm.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
+#include "game/sa_net_flinch.h"
 #include "game/sa_net_walk.h"
 #include "game/sa_coopstory.h"
 #include "game/sa_storyhud.h"
@@ -31,10 +35,12 @@
 #include "game/sa_net_upon.h"
 #include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
+#include "game/sa_openmap.h" // [sa fork] the Open map mod
 #include "game/sa_net_marks.h"
 #include "game/sa_net_modnames.h"
 #include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net_cinema.h"
 #include "game/sa_net_radio.h"
 #include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
@@ -137,6 +143,7 @@ namespace gtasa::net
             double turnAgain = 0;
             bool inAir = false, dead = false, crouched = false;
             bool lies = false, burns = false; // [sa fork] PlayerState::How
+            double fellAt = 0; // [sa fork] calm::standUp
             int32_t flames = 0; // the effect, 0: none
             double burnAgain = 0, layAgain = 0;
             pose::Shown posed; // [sa fork]
@@ -209,6 +216,9 @@ namespace gtasa::net
         sa_net::ReachCheck g_reach; // main thread, as the three below: the page's check, or the one for a guest who finds nobody
         sa_net::ReachResult g_noWay;
         double g_reachAt = 0;
+        // [sa fork] Joining from a mission: it ends once the host has let this player in, not before, so a host who does not answer costs nothing.
+        std::atomic<bool> g_leaveMission{false}; // this join may end it; not when the line was lost and a mission was begun meanwhile
+        std::atomic<bool> g_missionHolds{false}; // a mission runs and the host is not asked now
         std::atomic<int> g_joins{0}; // counts the sessions a guest has begun
         double g_lastLook = 0; // when the page last asked for the games
         std::string g_code;    // the host's
@@ -219,18 +229,18 @@ namespace gtasa::net
         sa_net::Address g_publicAt;
         std::string g_routerNote;
         unsigned g_mapGen = 0;
-        bool g_mapped = false;
+        bool g_mapped = false, g_routerAsked = false; // asked: its answer is still to come
         // [sa fork] asks the router for the port in the background (a few seconds at most); g_mutex held. SA_NET_NO_PORTMAP=1: tests on one computer
         void openRouterPort(uint16_t port)
         {
             const unsigned gen = ++g_mapGen;
-            g_publicAt = {}, g_routerNote.clear();
+            g_publicAt = {}, g_routerNote.clear(), g_routerAsked = false;
             if (sa_env::is1("SA_NET_NO_PORTMAP"))
             {
                 g_routerNote = "The router was not asked (SA_NET_NO_PORTMAP=1).";
                 return;
             }
-            g_mapped = true;
+            g_mapped = g_routerAsked = true;
             g_routerNote = "Asking your router to open the port...";
             std::thread([port, gen] {
                 gtasa::portmap::Mapping m;
@@ -241,6 +251,7 @@ namespace gtasa::net
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (gen != g_mapGen)
                     return;
+                g_routerAsked = false;
                 if (parsed)
                     g_publicAt = pub, g_routerNote = std::string("Your router opened the port (") + m.method + "): friends in other homes can join with your join code.";
                 else
@@ -252,7 +263,7 @@ namespace gtasa::net
         void closeRouterPort()
         {
             ++g_mapGen;
-            g_publicAt = {}, g_routerNote.clear();
+            g_publicAt = {}, g_routerNote.clear(), g_routerAsked = false;
             if (g_mapped)
                 std::thread([] { // the router's answer can take a moment
                     std::fprintf(stderr, "[sa-net] router: closing the port\n");
@@ -312,6 +323,8 @@ namespace gtasa::net
         double g_leanUntil = 0, g_leanAgain = 0; // it leans out of it with a gun
         bool g_leanAimed = false;                // with the aim button
         bool g_mapOpen = false;                  // the host's "Whole map open"
+        bool g_modInRules = false;               // [sa fork] hostRules() last had the Open map mod on (g_mutex)
+        uint8_t hostRules();
         uint8_t g_rules = 0;                     // what the host has chosen, as of this frame
         int g_hitBy = -1;                        // who hurt this player last
         double g_hitAt = 0;
@@ -392,6 +405,8 @@ namespace gtasa::net
             }
             if (freeroam::noStory() && sa_guest::onMission()) // [sa fork]
                 s.how |= PlayerState::Job;
+            if (coopstory::inScene()) // [sa fork] a cutscene makes no traffic: the friends who walk around meanwhile have their own
+                s.flags |= PlayerState::NoStreets;
             s.heading = facingOf(ped);
             {
                 // where it points a weapon: the way the camera looks
@@ -426,6 +441,7 @@ namespace gtasa::net
                     if (rdf(car + n::kVehBrake) > kBrakes)
                         s.flags |= PlayerState::Braking;
                 }
+                cinema::tell(rd32(car + n::kVehDriver) == ped && std::any_of(std::begin(g_ghosts), std::end(g_ghosts), [car](const Ghost &g) { return g.body == Body::Ride && carOf(g.car) == car; }) ? car : 0, s); // [sa fork]
                 float pos[3];
                 readPose(car, pos, s.quat);
                 if (g_rideCar && carOf(g_rideCar) == car)
@@ -440,6 +456,7 @@ namespace gtasa::net
             }
             else
             {
+                cinema::tell(0, s); // [sa fork]
                 bool way = beside, out;
                 if (!(flags & n::kPedOnGround) && (way || (acts::rideStep(ped, way, out), !way)))
                     s.flags |= PlayerState::InAir;
@@ -563,7 +580,7 @@ namespace gtasa::net
                     if (o.body == Body::Ride && o.car == g.car)
                         removeGhost(o);
             }
-            lying::g_peds[&g - g_ghosts] = 0;
+            lying::g_peds[&g - g_ghosts] = calm::g_players[&g - g_ghosts] = 0;
             pose::drop(g.posed), spray::stop(g.stream);
             if (g.flames)
                 run(kKillFx, {i(g.flames)});
@@ -580,6 +597,7 @@ namespace gtasa::net
             g.ped = ped;
             g.body = body;
             g.skin = skin;
+            calm::g_players[&g - g_ghosts] = pedOf(ped);
             // nothing here may hurt or move it: its health, its car and its ways are its own game's business
             run(kCharProofs, {i(ped), i(1), i(1), i(1), i(1), i(1)});
             run(pose::kDrowns, {i(ped), i(0)}); // [sa fork] a player swims
@@ -702,12 +720,15 @@ namespace gtasa::net
             if (const swing::Move m = g.aims ? swing::Move{} : swing::take(p, now); m.name) // [sa fork]
             {
                 run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
-                run(swing::kAnimsDone, {Arg::text(m.block)});
                 g.gait.now = -1, g.gait.until = now + (std::strcmp(m.name, "KILL_Knife_Player") ? 700.0 : 2500.0);
             }
             if (!g.aims && acts::show(g.act, acts::g_heard[p], ped, now, [p, ped, world]() -> acts::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].act : nullptr; })) // [sa fork]
                 return void((g.gait.now = -1, g.gait.until = now));
+            if (!g.aims && !(s.flags & PlayerState::InAir) && emotes::holdsCopy(p, gaitFor(std::hypot(s.vel[0], s.vel[1])) != 0)) // [sa fork] a walk or a stand given now would end it
+                return void((g.gait.now = -1, g.gait.until = now));
             const bool air = s.flags & PlayerState::InAir;
+            if (flinch::show(p, ped, air || g.aims || std::hypot(s.vel[0], s.vel[1]) >= kWalksFrom, now)) // [sa fork]
+                g.gait.now = -1, g.gait.until = now + 500.0;
             if (air && !g.inAir && s.vel[2] > 1.0f)
             {
                 run(kJump, {i(g.ped), i(1)});
@@ -769,7 +790,7 @@ namespace gtasa::net
             const float apart = std::fabs(s.pos[2] - at[2]) < 1.5f ? std::hypot(s.pos[0] - at[0], s.pos[1] - at[1]) : kBodiesApart;
             bool toCar, out; // [sa fork] on the way into a car: a friend who has just got out stands at that door, and nobody would come past
             acts::rideStep(me, toCar, out);
-            if (const bool thin = g.through || (toCar && !out) || coopstory::scene::arriving() || apart < (g.thin ? kBodiesApart : kBodiesMeet); thin != g.thin)
+            if (const bool thin = g.through || (toCar && !out) || coopstory::scene::arriving() || coopstory::inScene() || apart < (g.thin ? kBodiesApart : kBodiesMeet); thin != g.thin)
                 g.thin = thin, run(kCharCollision, {i(g.ped), i(!thin)});
             if (const uint32_t ped = g.thin ? pedOf(g.ped) : 0) // [sa fork] now: one frame inside each other throws somebody through a wall
                 sa_guest::wr8(ped + n::kEntFlags, static_cast<uint8_t>(sa_guest::rd8(ped + n::kEntFlags) & ~n::kEntCollides));
@@ -978,7 +999,7 @@ namespace gtasa::net
                 return;
             g_hitBy = e.from, g_hitAt = now;
             if (body && !fights)
-                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(body)), i(1)}); // 1: the armour first
+                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(body)), i(1)}), flinch::feel(ped, me, from, now); // 1: the armour first
             const uint32_t car = metal ? vehicleOf(ped) : 0;
             if (!car || me.rides()) // a passenger's car is the driver's business
                 return;
@@ -995,7 +1016,7 @@ namespace gtasa::net
                 std::hypot(from.pos[0] - me.pos[0], from.pos[1] - me.pos[1], from.pos[2] - me.pos[2]) > 300.0f || (sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll)
                 return;
             if (e.value[0])
-                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}); // 1: the armour first
+                run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(std::min(e.value[0], harm::kMostAtOnce))), i(1)}), flinch::feel(ped, me, from, now); // 1: the armour first
             const uint32_t car = e.count == 2 && e.value[1] && !me.rides() ? vehicleOf(ped) : 0; // a passenger's car is the driver's business
             if (const float had = car ? rdf(car + n::kVehHealth) : 0.0f; had > 0.0f && !(sa_guest::rd8(car + a::kPhysProofs) & 0x04)) // bulletproof
                 wrf(car + n::kVehHealth, std::fmax(1.0f, had - static_cast<float>(std::min(e.value[1], harm::kMostOfCar)))); // as in takeHit
@@ -1278,6 +1299,7 @@ namespace gtasa::net
                               : s->flags & PlayerState::InVehicle                                                                        ? Body::Car
                                                                                                                                          : Body::Foot;
             const uint32_t ped = pedOf(g.ped), car = carOf(g.car);
+            calm::g_players[p] = ped;
             const bool burnt = want == Body::Car && s->carHealth == 0;
             if (g.wreck && !burnt && g.body == Body::Car && want == Body::Car && car && g.model == s->model)
             {
@@ -1326,6 +1348,8 @@ namespace gtasa::net
             wrf(ped + n::kPedHealth, g.wrote[0]);
             wrf(ped + n::kPedArmour, g.open ? 0.0f : s->armour);
             holdWeapon(p, g, *s, now);
+            if (const char *moves = swing::blockFor(s->weapon)) // [sa fork]
+                swing::ready(moves, now);
             shootGhost(g, *s, want, now);
             if (want == Body::Ride)
                 return;
@@ -1359,6 +1383,10 @@ namespace gtasa::net
                 upon::place(under, *s, to.pos, to.vel);
             else if (touch::guide(g.soft, ped, to, now, 0.0, true, push, told)) // run over here: the game's own fall first
                 return;
+            const bool fell = !g.lies && taskOf(ped, a::kFallAndGetUpVtbl);
+            calm::free(g.ped, ped, g.lies || fell, now);
+            if (calm::standUp(g.ped, fell, g.fellAt, now))
+                g.gait.now = -1, g.gait.until = 0;
             turnPerson(ped, s->heading);
             placeEntity(ped, to.pos, to.vel), touch::wasPlaced(g.soft, ped);
             letOut(g, *s);
@@ -1827,10 +1855,11 @@ namespace gtasa::net
                 b = {};
             g_rideCar = g_myLast = 0, g_seatSoon = 0;
             std::fill(std::begin(lying::g_peds), std::end(lying::g_peds), 0u);
+            std::fill(std::begin(calm::g_players), std::end(calm::g_players), 0u);
             std::fill(std::begin(g_left), std::end(g_left), 0), g_claimed = 0, riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::build::worldGone(), coopstory::scene::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
-            crowd::worldGone(), boom::forgetThings();
+            crowd::worldGone(), boom::forgetThings(), swing::worldGone();
         }
 
         // what a person or car really does in this game: crouches 1, off the ground 2, leans out of a car with a gun 4, holds one up on foot 8; the weapon in the hand,
@@ -1884,6 +1913,17 @@ namespace gtasa::net
                 if (const shots::Shot &b = shots::last(p); b.count)
                     t += fmt<224>(" shot%d=%u,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u", p, b.count, b.at, b.from[0], b.from[1], b.from[2], b.to[0], b.to[1], b.to[2],
                                   b.victim ? sa_guest::rd8(b.victim + n::kEntType) & n::kEntTypeMask : 0u, b.victim);
+            if (static int turn = 0; g_trace && ped && g_session && !(++turn & 3)) // tests: the people of the streets, by the name every game has for them
+                eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t e, int32_t) {
+                    uint32_t which = 0;
+                    if (e == ped || !sa_guest::inRam(rd32(e + n::kEntMatrix), 0x40u) || std::any_of(std::begin(g_ghosts), std::end(g_ghosts), [e](const Ghost &g) { return pedOf(g.ped) == e; }) || !crowd::sharedName(e, g_session->id(), which))
+                        return;
+                    float at[3];
+                    entityPosition(e, at);
+                    const uint32_t slot = sa_guest::rd8(e + n::kPedWeaponSlot), intel = rd32(e + a::kPedIntelligence), reacts = intel ? rd32(intel + n::kIntelTasks + 8u) : 0;
+                    t += fmt<192>(" c%x=%d,%.2f,%.2f,%.2f,%.0f,%u,%x,%d,", which, crowd::isCopy(e) ? 1 : 0, at[0], at[1], at[2], rdf(e + n::kPedHealth), slot < n::kWeaponSlots ? rd32(e + n::kPedWeapons + slot * n::kWeaponStride) : 0u,
+                                  sa_guest::inRam(reacts, 4u) ? rd32(reacts) : 0u, vehicleOf(e) ? 1 : 0) + legs::animations(e);
+                });
             if (g_trace)
                 t += boom::report();
             if (g_trace && ped) // tests: the car and the person next to this player that are no player's, whoever looks after them
@@ -1921,7 +1961,7 @@ namespace gtasa::net
                 readVec(a::kCameraMatrix + n::kMatrixPos, eye);
                 t += fmt<96>(" eye=%.3f,%.3f,%.3f", eye[0], eye[1], eye[2]);
             }
-            t += fmt<64>(" rules=%d radio=%d", g_rules, ped && vehicleOf(ped) ? radio::station() : 0);
+            t += fmt<64>(" rules=%d radio=%d", g_rules, ped && vehicleOf(ped) ? radio::station() : 0) + radio::report() + trainer::jobReport();
             t += fmt<128>(" time=%02d:%02d weather=%d,%d locked=%d", sa_guest::rd8(a::kClockHours), sa_guest::rd8(a::kClockMinutes), sa_guest::rd16s(a::kOldWeather),
                           sa_guest::rd16s(a::kNewWeather), g_missionLock ? 1 : 0);
             {
@@ -1931,6 +1971,7 @@ namespace gtasa::net
                 t += fmt<64>(" enter=%d,%u,%d,%d", driver ? 1 : task ? 2 : 0, g_calledOff, to ? sa_guest::rd16(to + a::kEntModelIndex) : 0, theirs ? 1 : 0);
             }
             t += watch::report();
+            t += cinema::report(); // [sa fork]
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (seen[p])
                     t += fmt<32>(" w%d=%d,%d", p, (others[p].flags & PlayerState::Through ? 1 : 0) + (others[p].flags & PlayerState::Watching ? 2 : 0), g_ghosts[p].through ? 1 : 0);
@@ -2105,6 +2146,9 @@ namespace gtasa::net
             return std::isfinite(top) ? std::clamp(top, 1.15f, 6.0f) : 1.15f;
         }
 
+        // [sa fork] The player's own mission may end now
+        bool canLeaveMission() { return coopstory::ownMissionFree(false) && trainer::canFailMission(); }
+
         // game thread, once a frame
         void frame()
         {
@@ -2122,7 +2166,7 @@ namespace gtasa::net
                 }
                 if (here)
                     rodeOffline(sa_clock::nowMsF());
-                return radio::hearDriver(0, sa_clock::nowMsF()), wholemap::frame(false, here, sa_clock::nowMsF());
+                return radio::hearDriver(0, sa_clock::nowMsF()), cinema::follow(nullptr, 0, 0), wholemap::frame(openmap::mapOpen({.mod = openmap::on()}), here, sa_clock::nowMsF());
             }
             if (!here && g_hadPlayer)
                 forgetWorld();
@@ -2137,17 +2181,21 @@ namespace gtasa::net
             watch::markOwn(me);
             fight::markFallen(me);
             int own = -1;
-            bool in = false;
+            bool in = false, guest = false;
             uint8_t players = 0;
-            double stateAge[sa_net::kMaxPlayers] = {}; // [sa fork]
+            double stateAge[sa_net::kMaxPlayers] = {}, theirNow[sa_net::kMaxPlayers] = {}; // [sa fork]
             std::string names[sa_net::kMaxPlayers];
             std::vector<sa_net::CrowdPart> parts;
             std::vector<sa_net::ModEvent> events, hits, shown, thrown, coopIn, coopOut; // coop: [sa fork] sa_coop_bridge.h
+            const bool ownMission = here && sa_guest::onMission() && !g_missionLock && !freeroam::noStory(); // [sa fork]
+            g_missionHolds = ownMission && !(g_leaveMission && canLeaveMission());
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (!g_session)
                     return here ? rodeOffline(now) : void();
-                g_session->hold(here && sa_guest::onMission() && !g_missionLock && !freeroam::noStory()); // nobody gets in during a mission
+                g_session->hold(g_missionHolds); // nobody gets in during a mission of their own, except when this join ends it
+                if (g_session->lost())
+                    g_leaveMission = false;
                 for (shots::Fired b; shots::takeOwn(b);) // before poll(): it leaves at once
                 {
                     sa_net::ModEvent e;
@@ -2170,13 +2218,16 @@ namespace gtasa::net
                 own = g_session->id();
                 players = g_session->players();
                 in = g_session->phase() == sa_net::Phase::Hosting || g_session->phase() == sa_net::Phase::Joined;
+                guest = own > 0 && (in || g_session->lost());
+                if (g_session->phase() == sa_net::Phase::Hosting && openmap::on() != g_modInRules)
+                    g_session->setRules(hostRules()); // [sa fork] the Open map mod switched on or off while hosting
                 g_rules = in ? g_session->rules() : uint8_t{0};
                 if (!g_session->lost()) // a lost line changes nothing about the map while the game looks for the host
                     g_mapOpen = g_rules & sa_net::WholeMap;
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     seen[p] = g_session->remote(p, now, others[p]);
-                    stateAge[p] = g_session->stateAgeMs(p);
+                    stateAge[p] = g_session->stateAgeMs(p), theirNow[p] = g_session->clockOf(p, now);
                     g_answerMs[p] = g_session->answerMs(p), g_lateMs[p] = g_session->shownLateMs(p);
                     PlayerView &v = g_views[p];
                     v.here = in && (players >> p & 1), v.self = p == own;
@@ -2225,12 +2276,15 @@ namespace gtasa::net
                         addNews(News::Event, e.from, e);
             }
             trainer::setForbidden(g_rules & sa_net::NoTrainer || fight::fighting());
-            wholemap::frame(g_mapOpen && (g_missionLock || !sa_guest::onMission()), here, now); // looking for the host, a mission may run: it wants its own map
+            // looking for the host, a mission may run: it wants its own map
+            wholemap::frame(openmap::mapOpen({.guest = guest, .rule = g_mapOpen, .ownMission = sa_guest::onMission() && !g_missionLock, .mod = openmap::on()}), here, now);
             if (here)
             {
                 touch::lookAtPlayer(now);
                 for (const sa_net::ModEvent &e : hits)
-                    if (e.id == crowd::kEventPush)
+                    if (coopstory::inScene()) // [sa fork] this CJ stands in a cutscene while the others walk around
+                        continue;
+                    else if (e.id == crowd::kEventPush)
                         takePush(e, me, now);
                     else if (sendable && seen[e.from])
                         e.id == crowd::kEventHarm ? takeHarm(e, me, others[e.from], now) : takeHit(e, me, others[e.from], now);
@@ -2242,7 +2296,8 @@ namespace gtasa::net
                 if (in)
                     enter = rideButton(now), takeSeat(now), letBe(now), leaveOverfull(now), leanOut(now);
                 const int driver = g_rideCar && in && me.seat ? driverOf(g_rideCar) : -1;
-                radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now);
+                radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now, driver, driver >= 0 ? theirNow[driver] : -1.0);
+                cinema::follow(driver >= 0 && g_toldGood[driver] ? &g_told[driver] : nullptr, g_rideCar, now); // [sa fork]
                 watchBoarding(now); // [sa fork]
                 rideThrough(others, seen, me, now); // [sa fork]
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
@@ -2310,7 +2365,18 @@ namespace gtasa::net
                         visit(p, free, me, seen[p] ? &others[p] : nullptr);
                     noticeDeaths(seen, others, now), tellArrest();
                 }
-                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open // a fight: the save disks of free roam are away as well
+                if (in && g_leaveMission) // [sa fork] the host has let this player in
+                {
+                    if (!ownMission || own == 0)
+                        g_leaveMission = false;
+                    else if (canLeaveMission() && trainer::failMission())
+                    {
+                        g_leaveMission = false;
+                        netLog("the own mission ends: this player has joined");
+                        trainer::showToast(ui::gametext::trs("Your own mission has ended, so that you can join. You can start it again later."), 8.0f);
+                    }
+                }
+                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open; without it the one it was on when it opened the game goes on, and none after it // a fight: the save disks of free roam are away as well
                 if (in)
                     shareClock(own == 0, now);
             }
@@ -2423,6 +2489,12 @@ namespace gtasa::net
         {
             return static_cast<uint8_t>((hostChose("net.trainer", openForTests()) ? 0 : sa_net::NoTrainer) | (settings::state("net.hurt") == "1" ? sa_net::PlayersHurt : 0) |
                                         (settings::state("net.map") == "0" ? 0 : sa_net::WholeMap));
+        }
+        // [sa fork] what a host sends: the saved choices, with the map open when the Open map mod is on. g_mutex is held.
+        uint8_t hostRules()
+        {
+            g_modInRules = openmap::on();
+            return static_cast<uint8_t>(savedRules() | (g_modInRules ? sa_net::WholeMap : 0));
         }
         // A phone with another app in front: both loops of the game stand, but the system lets the program run on for a while. This
         // thread only answers the others meanwhile, so the host's game stays up as long as that lasts. It ends with the session.
@@ -2594,6 +2666,15 @@ namespace gtasa::net
                 g_meetEnd = g_meet.state() == sa_net::Meeting::NoWay ? sa_net::Meeting::NoWay : sa_net::Meeting::Off, g_meet.stop(), g_meetOn = false;
         }
 
+        // [sa fork] "" or why this game cannot host or join from the mission it is on
+        const char *missionInTheWay(bool host)
+        {
+            if (!trainer::playerReady() || !sa_guest::onMission() || g_missionLock || freeroam::noStory()) // in free roam side jobs go on while connected
+                return "";
+            const bool shares = !trainer::missionReplay() && !::gtasa::coop::playerTwoActive(); // neither is a mission of the story as it is
+            return (host ? shares && coopstory::ownMissionFree(true) : canLeaveMission()) ? "" : "Not at this moment of the mission. Try again when you can move, or after it.";
+        }
+
         // "" or why not; any thread. A guest's `where`: one address or several (an invite's), or "meet": the game lookUpCode() has found; `forMs`: how long it asks them, 0: for ever
         std::string startSession(bool host, const std::string &where, int players, const std::string &typedCode, double forMs = 0.0)
         {
@@ -2602,11 +2683,11 @@ namespace gtasa::net
             const bool meet = !host && where == "meet";
             if (host ? !sa_net::parseAddress(where, true, at) : !meet && !sa_net::parseInvite(where, in))
                 return "That is no address. It looks like 192.168.1.20";
-            const std::string &code = typedCode.empty() || in.fromJoinCode ? in.code : typedCode; // [sa fork] a join code brings its own
+            const std::string code = host ? typedCode : typedCode.empty() || in.fromJoinCode ? in.code : sa_net::secretOf(typedCode); // [sa fork] a join code brings its own
             if (!trainer::guestAvailable())
                 return "Multiplayer needs the trainer hook (SA_TRAINER=0 switches it off).";
-            if (trainer::playerReady() && sa_guest::onMission() && !g_missionLock)
-                return "Finish or leave your mission first.";
+            if (const char *no = missionInTheWay(host); *no) // [sa fork]
+                return no;
             const uint32_t mods = modSum();
             std::vector<modnames::Mod> named = namedMods(); // [sa fork]
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -2634,7 +2715,7 @@ namespace gtasa::net
             // a game others take part in is not the one the achievements were made for
             achievements::cheatUsed("multiplayer");
             if (host)
-                g_session->setRules(savedRules()), g_session->setGuard(false, askFirst()), applyBlocked(), openRoom();
+                g_session->setRules(hostRules()), g_session->setGuard(false, askFirst()), applyBlocked(), openRoom();
             g_lastPhase = g_session->phase();
             g_lastPlayers = 0;
             std::fill(std::begin(g_welcome), std::end(g_welcome), 0.0);
@@ -2649,6 +2730,7 @@ namespace gtasa::net
             }
             else
                 ++g_joins;
+            g_leaveMission = !host; // [sa fork]
             netLog(host ? fmt<256>("hosting on UDP port %u for up to %d players", g_session->port(), g_session->maxPlayers()) : std::string("joining"));
             return {};
         }
@@ -2690,7 +2772,7 @@ namespace gtasa::net
                     told = true, trainer::showToast(ui::gametext::trs("Multiplayer starts by itself when you are in the game."), 8.0f);
                 return;
             }
-            if (sa_guest::onMission())
+            if (*missionInTheWay(g_planned.host)) // [sa fork]
             {
                 since = 0;
                 if (!mission)
@@ -2746,7 +2828,7 @@ namespace gtasa::net
                 g_noWay = {}, g_reachAt = now + kFirstMs;
                 g_reach.stop();
             }
-            if (!of || (trainer::playerReady() && sa_guest::onMission() && !g_missionLock && !freeroam::noStory())) // in a mission nobody is asked
+            if (!of || (trainer::playerReady() && g_missionHolds)) // in a mission nobody is asked
                 return;
             if (g_reach.done())
             {
@@ -3089,13 +3171,16 @@ namespace gtasa::net
             ownAddresses(s);
             // [sa fork] the router's address: last of the home ones (a friend at home finds the game by itself), and our join code
             s.routerNote = g_routerNote;
+            const std::string nearest = !s.vpnAddresses.empty() ? s.vpnAddresses[0] : !s.addresses.empty() ? s.addresses[0] : std::string();
             if (g_publicAt.ip)
             {
                 if (s.addresses.size() >= 4)
                     s.addresses.pop_back();
                 s.addresses.push_back(sa_net::addressText(g_publicAt));
-                s.joinCode = sa_net::joinCodeText(g_publicAt, g_code);
+                s.joinCode = sa_net::joinCodeText(g_publicAt, g_code), s.codeForInternet = true;
             }
+            else if (sa_net::Address a; !g_routerAsked && sa_net::parseAddress(nearest, false, a)) // a friend in the VPN or at home can still use it
+                s.joinCode = sa_net::joinCodeText(a, g_code);
             static double next = 0;
             static bool refused = false;
             static sa_net::Online online = sa_net::Online::Yes;
@@ -3150,7 +3235,7 @@ namespace gtasa::net
         settings::setState({{"net.trainer", trainerAllowed ? "1" : "0"}, {"net.hurt", hurting ? "1" : "0"}, {"net.map", mapOpen ? "1" : "0"}});
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_session && g_session->phase() == sa_net::Phase::Hosting)
-            g_session->setRules(savedRules());
+            g_session->setRules(hostRules());
     }
     std::string joinGame(const std::string &address, const std::string &code)
     {

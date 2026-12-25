@@ -49,6 +49,7 @@ A backup is made before every update, migration and profile load (the last 10 ar
 A card when an achievement unlocks, progress moves, you sign in or cheats turn achievements off.	
 A key on the mod's Settings page.	
 A list of what the game says now: position, health, money, wanted level, vehicle, speed, clock.	
+A longer message with all your addresses, for when the code alone does not work. Your friends press Paste invite.	
 A mod shop for the car you sit in: parts, paint, wheels, with an orbit camera. Needs a car.	
 A mod with only PC plug-ins (.asi) has no keys here: that code does not run.	
 A new code is made each hour.	
@@ -351,7 +352,8 @@ Controls (keys, mouse, pad)
 Coordinates	
 Copies the mods in a folder you pick. The originals stay.	
 Copy invite	
-Copy the host's message first. This reads the address and the code out of it and joins.	
+Copy the host's code or whole message first. This reads the address and the code out of it and joins.	
+Copy the join code	
 Corners at the picture's edges	
 Corners you pick below are corners of the whole picture, not of the 4:3 area.	
 Coronas	
@@ -510,6 +512,7 @@ Every button back to its place and size on this screen shape, size and opacity t
 Every controller back to Auto: the first connected plays player 1, the next player 2.	
 Every controller back to Auto: the pad pressed last plays player 1, another one you pressed player 2.	
 Every key of this mod goes back to the one the mod asks for.	
+Every part of the map is open: no roadblocks, and no police for being there. When you host, it is open for everyone in the game. Your story and saves stay as they are.	
 Every place of every region in one list, sorted by name.	
 Every place of every region in one list.	
 Every saved place: go there, replace it with where you stand now, or delete it.	
@@ -559,7 +562,6 @@ Filters
 Find	
 Find a mod...	
 Find this game in the list there and tick it for private and public networks. The game changes nothing itself.	
-Finish or leave your mission first.	
 Finish your mission: multiplayer starts after it	
 Fire / attack	
 Fire when targeting (L1)	
@@ -765,6 +767,7 @@ Import profile files
 In a car: all turn signals on / off.	
 In a car: left turn signal on / off (cancels itself after the turn).	
 In a car: right turn signal on / off (cancels itself after the turn).	
+In a friend's story missions. On: you see the cutscenes too. Off: you walk around until they are over.	
 In another network	
 In hand	
 In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	
@@ -785,7 +788,6 @@ Insults
 Interface	
 Interior	
 Interiors	
-Internet join code	
 Invert gyro vertical	
 Invert up / down	
 Invert vertical look	
@@ -1122,6 +1124,7 @@ No, the game is not allowed
 No, {0} stays	
 No-clip	
 Nobody answers there. Is the host's game open?	
+Nobody else is in your game yet.	
 Nobody gets in over mobile data. Join a Wi-Fi, open a hotspot for your friends, or use the same VPN, such as Tailscale.	
 Nobody has asked yet	
 Nobody here to impress.	
@@ -1132,6 +1135,7 @@ None of its files fit this game. It is for a PC plug-in or another game.
 Normal	
 Normal weather cycle	
 Not allowed yet	
+Not at this moment of the mission. Try again when you can move, or after it.	
 Not changed: 	
 Not changed: the script's own key.	
 Not changed: {0}	
@@ -1146,7 +1150,6 @@ Not saved: the file could not be written.
 Not supported because	
 Not supported: this version of the game has no achievements.	
 Not used	
-Not yet	
 Not {0}	
 Note	
 Nothing	
@@ -1223,12 +1226,14 @@ Only the shown text changes. Clear a field to get it back.
 Only the weapon in hand	
 Only this network	
 Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	
+Only {0} has: {1}	
 Opacity	
 Open	
 Open Windows' firewall page	
 Open a key to choose another key (or pad buttons) for it, press it for the script (for a pad or a phone), or reset it. Changes are kept when the mod is updated or switched off and on, and are saved with your settings. The mod's files are not touched.	
 Open folder	
 Open it to switch to it, save the mods that are on into it, rename or delete it.	
+Open map	
 Open the list for what each one replaces and who wins it.	
 Open the menu	
 Open the menus with the pad	
@@ -1380,7 +1385,6 @@ Press again to load the quick save of {0}. What you did since is lost.
 Press again to replace it	
 Press again to sign out.	
 Press it twice: loads the newest quick save.	
-Press to copy it. A friend in another home types it under Join with a code: it holds your address and the code.	
 Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	
 Press to go there, or to ask the others whether this player should leave.	
@@ -1411,6 +1415,7 @@ Puts the garage camera back to its first view.
 Puts you in a passenger seat of the closest vehicle.	
 Puts you in the driver's seat of the closest vehicle.	
 Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	
+Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	
 Quality	
 Quick emotes (dance, wave, flip off, talk, crew emotes...) that people around react to, shared with your co-op friends. G opens the list, N talks.	
 Quick load	
@@ -1627,6 +1632,7 @@ Select (View)
 Select (View, Create, Minus)	
 Select: cancel	
 Select: cycles the camera view.	
+Send it to your friends. They press Join with a code, or paste it in the launcher under Multiplayer, Join a game.	
 Sends the same message with an app of your phone.	
 Separate memory for textures, with 256 MB of game memory. Applies after a restart.	
 Service	
@@ -1831,8 +1837,8 @@ Target
 Tattoos	
 Teleport	
 Teleport here	
+Teleport to a player	
 Teleport to the map marker	
-Tell it to the people you play with.	
 Test counter	
 Test failed	
 Text (GXT / FXT)	
@@ -1902,6 +1908,7 @@ The grass that grows on the ground. Simple is easier on a weak graphics chip.
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	
 The host chooses them.	
 The host chooses this.	
+The host decides whether the whole map is open in this game. Your own switch counts again when you leave.	
 The host did not come back.	
 The host ended the game.	
 The host has blocked you. You cannot join this game.	
@@ -1918,11 +1925,11 @@ The host switches the co-op mods for everyone in the game; a change reaches you 
 The host turned the trainer off	
 The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	
 The hour the clock is set to. Left / Right change it, Enter applies.	
-The internet join code your friend's game shows under Invite a friend.	
-The internet join code your friend's game shows, such as ABCDE-FGH23-K7M2-PQRS.	
 The intro movie and the other full-motion videos, relative to the master volume.	
 The invite is copied. Paste it into a message to your friends.	
 The join code is wrong.	
+The join code your friend's game shows under Invite a friend.	
+The join code your friend's game shows, such as ABCD-EFGH-K7M2-PQRS.	
 The key on the mod's Settings page.	
 The keys of the tools and menus and the keys mods claim, with the mod that owns each.	
 The keys the enabled mods' scripts ask for.	
@@ -1962,6 +1969,7 @@ The mouse wheel changes the radio station in a vehicle.
 The new peds mods add: Enter on one makes you that ped.	
 The old code opens nothing any more. Who is in stays. Send the new one to your friends.	
 The other players can see your internet address, and you see theirs.	
+The others in your online game. Pick one and Enter puts you beside them.	
 The others see it over your head.	
 The others see it over your head. Up to 15 letters.	
 The others vote whether to kick you	
@@ -2184,6 +2192,7 @@ Wardrobe (clothes)
 Warn below 30 real fps	
 Wars with guns	
 Watch	
+Watch the host's cutscenes	
 Watches. Left / Right try the next one, Enter opens the whole list.	
 Weapon	
 Weapon given: {0}	
@@ -2209,6 +2218,7 @@ Wheel changes radio in vehicles
 Wheels	
 When unfocused	
 When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.	
+When you play a friend's story missions. On: you see the mission's cutscenes with them, and have a vote on skipping. Off: you walk around meanwhile, and are put beside them when it is over. Counts from the next cutscene.	
 Where	
 Where the radar and HUD go. Auto uses Mobile while touch controls are shown.	
 Where: {0}	
@@ -2252,6 +2262,7 @@ You are at
 You are in. {0} ms. No missions while you play together.	
 You are not CJ	
 You are not CJ. The clothes show when you are CJ again.	
+You are not in an online game. Host or join one under Multiplayer.	
 You can start a vote every two minutes.	
 You can't go to {0} right now	
 You can't load right now.	
@@ -2270,11 +2281,11 @@ You keep playing as always. Others can join while your game runs.
 You seem to be in another network than your friend.	
 You took its script access away, so its script stopped: {1}.	
 Your CJ	
+Your Open map mod is on, so the map is open for everybody. Switch it in F5 > Mods.	
 Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again.	
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	
 Your address	
-Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	
 Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	
 Your friend's address is in a VPN such as Tailscale, and none is on here.	
 Your friend's device answers, but no game is open to others there.	
@@ -2282,8 +2293,10 @@ Your game is open, but its address is another one now. Send a new invite: Settin
 Your game is open. {0} of {1} players. No missions while you play together.	
 Your name	
 Your name, joining by address, and a test of the connection.	
+Your own mission has ended, so that you can join. You can start it again later.	
 Your password is sent once, over HTTPS, and never stored.	
 Your position on the map (x, y, height). Save this position keeps it.	
+Your router did not open the port, so this code only works in your home network or your VPN, such as Tailscale.	
 Your safehouses. Enter on one moves you to its door.	
 Your sign-in has run out. Sign in again.	
 Z / X and Shift + wheel switch drive-by weapons.	
@@ -2383,6 +2396,7 @@ nothing here
 now	
 off	
 off (host)	
+offline	
 ok	
 on	
 on (host)	
@@ -2481,15 +2495,14 @@ zip > mods folder > Install all
 {0} clashes	
 {0} died	
 {0} differ from the defaults.	
+{0} does not have: {1}	
 {0} got you	
 {0} got {1}	
-{0} has other map mods: houses and roads can differ	
-{0} has set a marker on the map	
-Only {0} has: {1}	
-{0} does not have: {1}	
 {0} has another version of: {1}	
+{0} has other map mods: houses and roads can differ	
 {0} has other mods: houses, roads, cars and scripts can differ	
 {0} has other script or car mods: things can differ	
+{0} has set a marker on the map	
 {0} in {1}	
 {0} is already "{1}" ({2}).	
 {0} is in a building	

@@ -45,6 +45,27 @@ int main()
     check(v.votes() == 1 && v.voted(1) && !v.voted(2), "a player who left takes the vote along");
     check(!v.passNow(3) && v.add(3, 8) && v.passNow(3), "2 of 3 after the leave: passes");
 
+    // who walks around during a cutscene is not one of those who are asked
+    SkipVote w;
+    w.begin(4);
+    const std::set<int> four{0, 1, 2, 3};
+    check(w.watching(four) == 4, "nobody said anything: all four are asked");
+    check(w.roams(1, 4) && !w.roams(1, 4), "one walks around: told again and again, news once");
+    check(w.watching(four) == 3 && votesNeeded(w.watching(four)) == 2, "three are left, two votes needed");
+    check(w.add(0, 4) && !w.passNow(w.watching(four)), "the host alone: not yet");
+    check(w.roams(2, 4) && w.roams(3, 4) && w.watching(four) == 1 && w.passNow(w.watching(four)), "everybody else walks around: the host's own press is enough");
+    check(w.roams(1, 5) && !w.roams(2, 3) && !w.roams(2, 9) && !w.roams(2, 0), "said while the next one loads; not for an old one, or one that is not coming");
+    w.begin(5);
+    check(w.watching(four) == 3, "the next cutscene: only who said so for it walks around");
+    w.keepOnly({0, 2, 3});
+    check(w.watching(four) == 4, "a player who left is forgotten, whoever has the number next is asked");
+    // and after it
+    check(backFromRoaming(21.0f, true, false, false) && !backFromRoaming(19.0f, true, false, false), "far off: beside the host; near: left alone");
+    check(!backFromRoaming(500.0f, false, false, false), "the mission ended with its cutscene: nobody is moved");
+    check(!backFromRoaming(500.0f, true, true, false) && !backFromRoaming(500.0f, true, false, true), "nor who is dead or arrested, nor who is in a building");
+    VoteMsg vm{};
+    check(sizeof vm == 8 && offsetof(VoteMsg, roams) == 1 && offsetof(VoteMsg, cutSeq) == 4, "the message: as long as before");
+
     // pad edges (active low)
     Edge e;
     const uint16_t X = 0x4000;
@@ -345,6 +366,11 @@ int main()
         noteSwap(back, model(NAN, 1, 2)), noteSwap(back, model(5, 0, 2));
         check(back.empty(), "a place or a model that is none is left out");
     }
+    // [sa fork] hosting or joining from a mission
+    check(mayInterrupt({11, false}) && mayInterrupt({112, false}) && mayInterrupt({130, false}), "in the story's missions and the side jobs: yes");
+    check(!mayInterrupt({2, false}) && !mayInterrupt({10, false}), "in the opening of a new game: no, it starts the story's scripts");
+    check(mayHostIn({11, true}) && !mayHostIn({2, false}) && !mayHostIn({}), "hosting goes in a scene too, not in the opening");
+    check(!mayInterrupt({11, true}) && !mayInterrupt({}), "in a scene, or in a mission nobody has seen start: no");
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 
     std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);
