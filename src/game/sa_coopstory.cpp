@@ -177,6 +177,7 @@ namespace gtasa::coopstory
             uint8_t ended = 0, votes = 0xFF, wantedSeq = 0; // wantedSeq: [sa fork]
             bool passedShown = false; // the host's current mission showed "mission passed" here (no "mission is over" toast after it)
             bool first = true;
+            bool catchUp = false; // [sa fork] and the host drove off then: brought again, once, when the host is on foot
             bool late = false; // [sa fork] came in the middle of the host's mission: still to be put beside the host
             char missionText[9] = {};
             char specials[10][9] = {};
@@ -915,13 +916,20 @@ namespace gtasa::coopstory
             }
             // [sa fork] who came in the middle of the mission: beside the host, as soon as that is a place to be put. Then as after the hospital: looked at
             // three times more, for a host who was in the air or at sea
-            if (A.late && !(H.flags & kOnMission))
-                A.late = false;
+            if (!(H.flags & kOnMission))
+                A.late = A.catchUp = false;
             else if (A.late && !scene && !A.frozenCut && H.area == 0 && trainer::playerReady())
             {
                 std::fprintf(stderr, "[coopstory] came late: beside the host\n");
+                A.catchUp = !hostStandsLocked();
                 besideHostLocked();
                 A.late = false, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = true, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
+            }
+            else if (A.catchUp && !scene && !A.frozenCut && H.area == 0 && trainer::playerReady() && hostStandsLocked())
+            {
+                A.catchUp = false;
+                if (!ridesHereLocked() && myArea() == 0 && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
+                    std::fprintf(stderr, "[coopstory] came late and was left behind: beside the host, who is on foot now\n"), besideHostLocked();
             }
             if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)
             {

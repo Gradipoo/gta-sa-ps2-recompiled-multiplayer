@@ -61,6 +61,8 @@ def new_game(a, check):
             if "Finish your mission" in log(g) or any(started):
                 break
         check("Finish your mission" in log(g), "%s, a new game: during the opening the player reads what it waits for" % name)
+        if " mission=2 " in g.send("coopstory"):  # the opening ends when CJ has come home
+            g.send("trainer tp 2495.2 -1687 13.5")
         check(waitFor(lambda: (g.send("press Shift 150"), not net(g).startswith("ok off"))[1], 240, 2), "%s: it starts in the first mission" % name)
 
     try:
