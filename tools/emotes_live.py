@@ -209,6 +209,18 @@ def main():
 
         fps("idle")
 
+        # one-shots: every screen shows the same animation, one time (flip off and cheer have several to pick from)
+        if on:
+            for name in ("surrender", "flip", "point", "punch", "cheer", "wave"):
+                before = [field(g.send("emotes"), "shown0") for g in games]
+                games[0].send("emotes do %s" % name)
+                time.sleep(3)
+                after = [field(g.send("emotes"), "shown0") for g in games]
+                counts = [int((x or "0:0:0").split(":")[2]) - int((y or "0:0:0").split(":")[2]) for x, y in zip(after, before)]
+                picks = {(x or "").rsplit(":", 1)[0] for x in after}
+                check(len(picks) == 1 and "" not in picks and all(c == 1 for c in counts), "%s: the same on every screen, once (%s)" % (name, after))
+                time.sleep(2.5)
+
         # spam: every player, an emote every 0.4 s for 20 s
         def spam(i, g):
             for k in range(0 if a.quick else 50):
