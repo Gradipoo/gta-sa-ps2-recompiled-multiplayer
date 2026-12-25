@@ -6,6 +6,7 @@
 #include "game/sa_net_boom.h"
 #include "game/sa_net_calm.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net_flinch.h"
 #include "game/sa_net_garage.h"
 #include "game/sa_net_harm.h"
 #include "game/sa_net_lying.h"
@@ -128,7 +129,8 @@ namespace gtasa::net::crowd
             double nextArm = 0, aimAgain = 0;
             swing::Heard hit; // [sa fork] as a player's ghost in sa_net.cpp: its swings, off its feet, burning
             uint8_t swings = 0;
-            bool lies = false, burns = false;
+            bool lies = false, burns = false, crouched = false, cowers = false;
+            double cowerAgain = 0;
             int32_t flames = 0; // the effect, 0: none
             double layAgain = 0, burnAgain = 0;
             uint8_t leans = 0; // [sa fork] a car's: which seats lean out here (CrowdOne::shooters)
@@ -490,19 +492,20 @@ namespace gtasa::net::crowd
             struct Hits
             {
                 swing::Watched w;
+                flinch::Watched f{};
                 uint8_t combo = 0, move = 0, count = 0;
             };
             static std::unordered_map<uint32_t, Hits> hits; // who has hit somebody or is about to
             if (e.flags & CrowdOne::Dead)
                 return;
-            e.acts = static_cast<uint8_t>((offFeet(ped) ? CrowdOne::Down : 0) | (rd32(ped + a::byfile::cleoext::kPedFire) ? CrowdOne::Burning : 0));
-            if (!taskOf(ped, swing::kFightVtbl) && !hits.count(ped))
-                return;
-            if (hits.size() > 200)
+            e.acts = static_cast<uint8_t>((offFeet(ped) ? CrowdOne::Down : 0) | (rd32(ped + a::byfile::cleoext::kPedFire) ? CrowdOne::Burning : 0) | (rd32(ped + n::kPedFlags) & n::kPedCrouched ? CrowdOne::Crouched : 0) | (flinch::runs(ped, flinch::kCower) ? CrowdOne::Cowers : 0));
+            if (hits.size() > 300)
                 hits.clear();
             Hits &h = hits[ped];
             if (swing::began(h.w, ped))
                 h.combo = static_cast<uint8_t>(h.w.combo), h.move = static_cast<uint8_t>(h.w.move), ++h.count;
+            else if (const int k = flinch::began(h.f, ped); k >= 0 && k < flinch::kOfPed)
+                h.combo = static_cast<uint8_t>(k / 8), h.move = static_cast<uint8_t>(k % 8), ++h.count;
             e.combo = h.combo, e.move = h.move, e.swings = h.count & 15;
         }
         void markForeign(const Around &at)
@@ -1094,7 +1097,7 @@ namespace gtasa::net::crowd
                     return;
                 if (!(e.flags & CrowdOne::Car))
                     return copyStep(key, kCreateChar, {i(typeFor(e.type)), i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
-                        c2.ped = r2.out[0].asInt(), c2.made = true, c2.written = 0, c2.gait = {};
+                        c2.ped = r2.out[0].asInt(), c2.made = true, c2.written = 0, c2.gait = {}, c2.crouched = c2.cowers = false;
                         calm::g_people.insert(pedOf(c2.ped));
                         c2.weapon = 0, c2.aims = c2.counted = false, c2.swings = e.swings;
                         doneWith(e.model);
@@ -1376,9 +1379,27 @@ namespace gtasa::net::crowd
                 c.layAgain = now + 250.0, play("KO_skid_front", true);
             return true;
         }
+        // [sa fork] ducks behind something or in fear. True: it cowers, nothing else moves it
+        bool duckCopy(Copy &c, uint32_t ped, double now)
+        {
+            const bool low = c.is.acts & CrowdOne::Crouched, cowers = c.is.acts & CrowdOne::Cowers && std::hypot(c.is.vel[0], c.is.vel[1]) < kWalksFrom;
+            if (low != c.crouched && tryRun(kCrouch, {i(c.ped), i(low)}))
+                c.crouched = low;
+            if (cowers != c.cowers)
+                c.cowers = cowers, c.cowerAgain = 0, c.gait.now = -1, c.gait.until = 0; // the next step or stand ends it
+            if (cowers && now >= c.cowerAgain && !flinch::runs(ped, flinch::kCower))
+                c.cowerAgain = now + 400.0, run(kPlayAnim, {i(c.ped), Arg::text("DUCK_cower"), Arg::text("PED"), f(8.0f), i(1), i(0), i(0), i(0), i(-1)});
+            return cowers;
+        }
         // [sa fork] a blow, for the looks: what it costs is worked out over there (sa_net_harm.h)
         void swingCopy(Copy &c, double now)
         {
+            if (const int k = c.is.swings != c.swings ? flinch::whichOf(c.is.combo, c.is.move) : -1; k >= 0)
+            {
+                c.swings = c.is.swings;
+                if (flinch::play(k, c.ped, c.aims || c.gait.now > 0))
+                    c.gait.now = -1, c.gait.until = now + 500.0;
+            }
             if (c.is.swings != c.swings)
                 c.swings = c.is.swings, c.hit = {swing::moveOf(c.is.combo, c.is.move), now};
             if (const char *moves = swing::blockFor(c.is.weapon)) // before the first blow
@@ -1499,7 +1520,7 @@ namespace gtasa::net::crowd
             const float heading = 2.0f * std::atan2(s.quat[2], s.quat[3]);
             turnPerson(entity, sa_net::Interpolator::wrapAngle(heading));
             placeEntity(entity, s.pos, s.vel), touch::wasPlaced(c.soft, entity);
-            if (c.busy || lieCopy(c, entity, at.now)) // [sa fork]
+            if (c.busy || lieCopy(c, entity, at.now) || duckCopy(c, entity, at.now)) // [sa fork]
                 return;
             swingCopy(c, at.now);
             if (c.gait.now >= 0 || at.now >= c.gait.until)

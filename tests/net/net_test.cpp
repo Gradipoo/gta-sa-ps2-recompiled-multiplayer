@@ -135,7 +135,7 @@ static void packets()
         m.type = Type::Crowd, m.crowd.from = 1;
         CrowdOne man, car;
         man.id = 3, man.model = 280, man.type = 6, man.weapon = 22, man.target = kMaxPlayers, man.shots = 15;
-        man.acts = CrowdOne::Down | CrowdOne::Burning, man.combo = 14, man.move = 4, man.swings = 9;
+        man.acts = CrowdOne::AllActs, man.combo = 14, man.move = 4, man.swings = 9;
         car.id = 4, car.model = 596, car.flags = CrowdOne::Car | CrowdOne::DriverDead, car.type = 6, car.colour[0] = 250, car.colour[1] = 251;
         car.driver = 399, car.shooters = 10, car.target = CrowdOne::kAhead, car.shots = 3;
         m.crowd.all = {man, car};
@@ -152,7 +152,7 @@ static void packets()
             x[at + byte] = v;
             return decodeMessage(x.data(), x.size(), b) == Decoded::Ok;
         };
-        check(one.acts == CrowdOne::AllActs && one.combo == 14 && one.move == 4 && one.swings == 9 && one.driver == 0 && two.acts == 0 && two.swings == 0 && !with(7, 0x20 | 0x12), "a person who lies there, burns, hits: it arrives, in place of a driver");
+        check(one.acts == CrowdOne::AllActs && one.combo == 14 && one.move == 4 && one.swings == 9 && one.driver == 0 && two.acts == 0 && two.swings == 0 && !with(7, 0x80 | 0x12), "a person who lies there, burns, crouches, cowers, hits: it arrives, in place of a driver");
         check(two.driver == 399 && two.shooters == 10 && two.target == CrowdOne::kAhead && two.shots == 3 && one.shooters == 0 && !with(kCrowdOneBytes + 7, 0x95) && !with(kCrowdOneBytes + 6, 0xFF), "a car somebody shoots out of: who, at whom, how often; a target or a driver there is none of: refused");
         check(with(2, CrowdOne::OfScript) && b.crowd.all[0].flags == CrowdOne::OfScript, "a person whom the mission made: the flag arrives");
         check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20) && !with(2, 0x40) && !with(2, 0x80) && !with(kCrowdOneBytes + 2, 0xC1) && with(kCrowdOneBytes + 2, 0x61), "a target, weapon, type or flag there is none of: refused");

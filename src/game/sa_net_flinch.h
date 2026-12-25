@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 namespace gtasa::net::flinch
@@ -40,35 +41,51 @@ namespace gtasa::net::flinch
     };
     inline Heard g_heard[sa_net::kMaxPlayers];
 
-    // this player's: a body when one of them has just begun
-    inline std::vector<uint8_t> tell(uint32_t ped)
+    // the first link of the animations that run on somebody: a list whose links are the first thing in each one (sa_net_legs.cpp animations())
+    inline uint32_t firstOf(uint32_t ped)
     {
-        struct Runs
-        {
-            uint32_t anim = 0;
-            float at = 0;
-        };
-        static std::array<Runs, 12> was{};
+        const uint32_t clump = ped ? sa_guest::rd32(ped + world::a::kEntRwObject) : 0, data = clump ? sa_guest::rd32(clump + sa_guest::rd32(world::a::kGp + world::n::kClumpAnimsOfs)) : 0;
+        return sa_guest::inRam(data, 4) ? sa_guest::rd32(data) : 0;
+    }
+    inline uint32_t keyOf(uint32_t anim)
+    {
+        const uint32_t tree = sa_guest::rd32(anim + world::a::kAnimHierarchy);
+        return sa_guest::inRam(tree, 4u) && !(tree & 3u) ? sa_guest::rd32(tree) : 0;
+    }
+    inline const uint32_t kCower = keygen::uppercaseKey("DUCK_cower");
+    inline bool runs(uint32_t ped, uint32_t key)
+    {
+        uint32_t at = firstOf(ped);
+        for (int k = 0; k < 12 && sa_guest::inRam(at, 0x30u) && !(at & 3u); ++k, at = sa_guest::rd32(at))
+            if (keyOf(at) == key)
+                return true;
+        return false;
+    }
+
+    struct Runs
+    {
+        uint32_t anim = 0;
+        float at = 0;
+    };
+    using Watched = std::array<Runs, 12>;
+    // the one of them that has just begun on somebody, -1: none
+    inline int began(Watched &was, uint32_t ped)
+    {
         static const auto keys = [] {
             std::array<uint32_t, kCount> v{};
             for (uint32_t k = 0; k < kCount; ++k)
                 v[k] = keygen::uppercaseKey(kHits[k].name);
             return v;
         }();
-        static uint8_t count = 0;
-        namespace n = world::n;
-        std::array<Runs, 12> now{};
+        Watched now{};
         int found = -1;
-        // the animations that run on somebody: a list whose links are the first thing in each one (sa_net_legs.cpp animations())
-        const uint32_t clump = ped ? sa_guest::rd32(ped + world::a::kEntRwObject) : 0, data = clump ? sa_guest::rd32(clump + sa_guest::rd32(world::a::kGp + n::kClumpAnimsOfs)) : 0;
-        uint32_t link = sa_guest::inRam(data, 4) ? sa_guest::rd32(data) : 0;
+        uint32_t link = firstOf(ped);
         for (Runs &r : now)
         {
             if (!sa_guest::inRam(link, 0x30u) || link & 3u)
                 break;
-            const uint32_t anim = link, tree = sa_guest::rd32(anim + world::a::kAnimHierarchy);
+            const uint32_t anim = link, key = keyOf(anim);
             link = sa_guest::rd32(link);
-            const uint32_t key = sa_guest::inRam(tree, 4u) && !(tree & 3u) ? sa_guest::rd32(tree) : 0;
             for (uint32_t k = 0; key && k < kCount; ++k)
                 if (keys[k] == key)
                 {
@@ -81,6 +98,14 @@ namespace gtasa::net::flinch
                 }
         }
         was = now;
+        return found;
+    }
+    // this player's: a body when one of them has just begun
+    inline std::vector<uint8_t> tell(uint32_t ped)
+    {
+        static Watched was{};
+        static uint8_t count = 0;
+        const int found = began(was, ped);
         if (found < 0)
             return {};
         static const bool log = sa_env::is1("SA_NET_POSELOG");
@@ -93,19 +118,10 @@ namespace gtasa::net::flinch
         if (b.size() == 3 && b[0] == kMark && b[1] < kCount)
             g_heard[from] = {static_cast<uint8_t>(b[1] + 1), now};
     }
-    // on a copy on foot; true: it has begun one that takes the whole body. `busy`: it walks or aims, only the upper part flinches
-    inline bool show(int player, int32_t ped, bool busy, double now)
+    inline bool play(int which, int32_t ped, bool busy)
     {
         using world::Arg;
-        Heard &h = g_heard[player];
-        if (!h.which)
-            return false;
-        if (now - h.at > kLateMs || now < h.at)
-            return h.which = 0, false;
-        const Hit &a = kHits[h.which - 1];
-        if (!swing::ready(a.block, now))
-            return false;
-        h.which = 0;
+        const Hit &a = kHits[which];
         const int block = acts::blockOf(a.block);
         if (block < 0 || !acts::has(block, a.name))
             return false;
@@ -113,4 +129,21 @@ namespace gtasa::net::flinch
         world::run(part ? kPlaySecondary : world::kPlayAnim, {Arg::integer(ped), Arg::text(a.name), Arg::text(a.block), Arg::real(8.0f), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(-1)});
         return !part;
     }
+    // on a copy on foot; true: it has begun one that takes the whole body. `busy`: it walks or aims, only the upper part flinches
+    inline bool show(int player, int32_t ped, bool busy, double now)
+    {
+        Heard &h = g_heard[player];
+        if (!h.which)
+            return false;
+        if (now - h.at > kLateMs || now < h.at)
+            return h.which = 0, false;
+        if (!swing::ready(kHits[h.which - 1].block, now))
+            return false;
+        return play(std::exchange(h.which, uint8_t{0}) - 1, ped, busy);
+    }
+
+    // [sa fork] The people of the streets: their last swing's place (net/protocol.h CrowdOne) tells of a flinch as well, with the combos that no blow has
+    constexpr int kOfPed = 28; // the first ones of kHits, which every game has at hand
+    static_assert(kOfPed <= 4 * 8 && kCount >= kOfPed);
+    inline int whichOf(uint8_t combo, uint8_t move) { return combo < 4 && combo * 8 + move < kOfPed ? combo * 8 + move : -1; }
 }

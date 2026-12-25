@@ -59,7 +59,7 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 111; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots
+    constexpr uint16_t kProtocol = 112; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots; 112: CrowdOne::Crouched, Cowers, flinches
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
@@ -195,16 +195,16 @@ namespace sa_net
         // [sa fork] a car's: who leans out of it with a gun, a bit for each of the first four seats from the wheel on. `target` and `shots` (here modulo
         // 4) are theirs together. They travel in the bits that the type and the driver's model leave free
         uint8_t shooters = 0;
-        // [sa fork] a person's: knocked off the feet; burning; the last swing of a fist or a held weapon (game/sa_net_swing.h): its combo, which move
-        // of it, how many there were, modulo 16
-        enum : uint8_t { Down = 1, Burning = 2, AllActs = 3 };
+        // [sa fork] a person's: knocked off the feet; burning; crouched; cowering; the last swing of a fist or a held weapon (game/sa_net_swing.h): its combo, which move
+        // of it, how many there were, modulo 16. Combos 0 to 3, which no blow has: the last flinch (sa_net_flinch.h)
+        enum : uint8_t { Down = 1, Burning = 2, Crouched = 4, Cowers = 8, AllActs = 15 };
         uint8_t acts = 0, combo = 0, move = 0, swings = 0;
-        uint16_t packActs() const { return static_cast<uint16_t>(acts | (combo & 15) << 2 | (move & 7) << 6 | (swings & 15) << 9); }
+        uint16_t packActs() const { return static_cast<uint16_t>((acts & 3) | (combo & 15) << 2 | (move & 7) << 6 | (swings & 15) << 9 | (acts >> 2 & 3) << 13); }
         // false: a bit that means nothing
         bool unpackActs(uint16_t v)
         {
-            acts = v & AllActs, combo = v >> 2 & 15, move = v >> 6 & 7, swings = v >> 9 & 15;
-            return v >> 13 == 0;
+            acts = static_cast<uint8_t>((v & 3) | (v >> 13 & 3) << 2), combo = v >> 2 & 15, move = v >> 6 & 7, swings = v >> 9 & 15;
+            return v >> 15 == 0;
         }
         uint16_t health = 0;
         float pos[3] = {}, vel[3] = {}, quat[4] = {0, 0, 0, 1}; // a person's turn is a rotation too
