@@ -37,8 +37,11 @@ namespace gtasa::net::radio
         // before the radio looks at them. It ignores the station that plays already, so that one is wiped before the call.
         constexpr uint32_t kFnStartRadio = 0x00564FC0u, kRequested = 0x84u, kActive = 0xBCu, kSetBytes = 0x38u;
         constexpr uint32_t kSetCurrent = 0x14u, kSetPlayed = 0x1Cu, kSetLength = 0x20u, kSetStation = 0x25u, kSetBass = 0x26u;
-        constexpr int kSlackMs = 400, kTriesPerSong = 4; // closer than this is left alone: a new start is a gap in the music
-        constexpr double kSettlesMs = 3000.0, kToldAgainMs = 3000.0, kOldMs = 10000.0, kSongComesMs = 700.0;
+        // The game begins a song only at a multiple of this and rounds down what it is asked for (measured on all stations). So a start is held back
+        // until the driver's song comes past such a mark: then one start is right, where an exact second would be up to 4.8 s off.
+        constexpr int kMarkMs = 4779, kAtMarkMs = 250, kInMarkMs = 150, kLastMs = 9000;
+        constexpr int kSlackMs = 480, kTriesPerSong = 3; // closer than this is left alone: a new start is a gap in the music
+        constexpr double kSettlesMs = 2400.0, kToldAgainMs = 3000.0, kOldMs = 10000.0, kSongComesMs = 700.0;
         struct Song
         {
             bool known = false;
@@ -50,7 +53,8 @@ namespace gtasa::net::radio
         };
         Song g_theirs[sa_net::kMaxPlayers], g_told;
         double g_toldAt = -1e9, g_startedAt = -1e9, g_busyUntil = 0;
-        int g_leadMs = 250; // a song asked for begins about this late (the disc is read first): measured at every start
+        int g_leadMs = 180, g_expectMs = 0; // how late a start is heard, learned at every one of the song that plays
+        constexpr int kOtherMs = 310; // another song begins at its mark or 0.64 s past it, by no rule found: aimed at the middle, both are close enough
         bool g_measure = false;
         int g_tries = 0, g_starts = 0, g_offMs = 0;
         int64_t g_triesFor = -1;
@@ -73,10 +77,10 @@ namespace gtasa::net::radio
             return s.set[kSetStation] >= 1 && s.set[kSetStation] < sa_net::kRadioOff && s.whole(kSetCurrent) >= 0 && s.whole(kSetPlayed) >= 0 && s.whole(kSetPlayed) < kLongest &&
                    s.whole(kSetLength) >= -1 && s.whole(kSetLength) < kLongest;
         }
-        void start(const Song &song, int32_t from, double now)
+        void start(const Song &song, int32_t mark, double now)
         {
-            g_startedAt = now, g_busyUntil = now + 5000.0, g_measure = true, ++g_starts;
-            const bool queued = trainer::postGuest([song, from, now](uint32_t, uint32_t, int stage) {
+            g_startedAt = now, g_busyUntil = now + 5000.0, ++g_starts;
+            const bool queued = trainer::postGuest([song, mark](uint32_t, uint32_t, int stage) {
                 trainer::GuestStep s;
                 if (stage == 0)
                 {
@@ -86,7 +90,7 @@ namespace gtasa::net::radio
                     return s;
                 }
                 Song to = song;
-                const int32_t played = from + g_leadMs + static_cast<int32_t>(sa_clock::nowMsF() - now);
+                const int32_t played = mark + kInMarkMs;
                 std::memcpy(to.set + kSetPlayed, &played, 4);
                 to.set[kSetBass] = static_cast<uint8_t>(sa_guest::rd8(n::kRadio + kRequested + kSetBass)); // each player's own choice
                 for (uint32_t k = 0; k < kSetBytes; ++k)
@@ -113,20 +117,28 @@ namespace gtasa::net::radio
             if (same && have < 0) // it has not begun
                 return true;
             g_offMs = same ? have - want : 999999;
-            if (song.whole(kSetLength) > 0 && want + 1500 > song.whole(kSetLength)) // it ends now: the queue is the same, the next word says how the next one runs
+            const int32_t at = want + g_leadMs - (same ? 0 : kOtherMs), past = at % kMarkMs; // where the driver is when a start of now is heard
+            if (song.whole(kSetLength) > 0 && at + kLastMs > song.whole(kSetLength)) // it ends soon, and the game would begin the one after it: the next word says how that one runs
                 return true;
-            if (same && g_measure && std::abs(g_offMs) < 5000)
-                g_leadMs = std::clamp(g_leadMs - g_offMs * 3 / 4, 0, 5000);
+            if (same && g_measure && std::abs(g_offMs - g_expectMs) < 3000)
+                g_leadMs = std::clamp(g_leadMs - (g_offMs - g_expectMs) / 3, 0, 4000);
             g_measure = false;
-            if (same && std::abs(g_offMs) <= kSlackMs)
+            // the count of what was played jumps to and fro by half a second as the music passes a mark
+            static double nearAt = 0;
+            if (!same || std::abs(g_offMs) <= kSlackMs)
+                nearAt = now;
+            if (same && now - nearAt < 800.0)
                 return true;
             if (const int64_t id = static_cast<int64_t>(song.set[kSetStation]) << 32 | static_cast<uint32_t>(song.whole(kSetCurrent)); id != g_triesFor)
                 g_triesFor = id, g_tries = 0;
             // a little off is better than one more gap. Far off (the driver has paused) or another song: again, less and less often
             if (g_tries >= kTriesPerSong && ((same && std::abs(g_offMs) < 1500) || now - g_startedAt < 10000.0 * (g_tries - kTriesPerSong + 1)))
                 return true;
-            ++g_tries;
-            start(song, want, now);
+            // Another song and the next mark is far: the right song at once, a little behind, and once more at the mark. Else wait for the mark.
+            if (past > kAtMarkMs && (same || g_tries > 0 || kMarkMs - past <= kSettlesMs))
+                return true;
+            ++g_tries, g_expectMs = -past, g_measure = same;
+            start(song, at - past, now);
             return true;
         }
     }
@@ -157,6 +169,14 @@ namespace gtasa::net::radio
             return g_told = {}, std::vector<uint8_t>{};
         const Song s = playing();
         if (s.set[kSetStation] != now_ || !sensible(s)) // still being tuned, or it has not begun
+            return {};
+        // Only a song that runs: the next one stands ready for seconds before it begins, and in the pause menu it stands still.
+        static Song seen;
+        static double ranAt = -1e9;
+        const bool ran = s.sameSong(seen) && s.whole(kSetPlayed) > seen.whole(kSetPlayed);
+        ranAt = ran ? now : s.sameSong(seen) ? ranAt : -1e9;
+        seen = s;
+        if (now - ranAt > 150.0)
             return {};
         const double passed = now - g_toldAt;
         // the same song goes on as it was told: said again now and then. Another one, or another second of it (a pause, a save): at once
