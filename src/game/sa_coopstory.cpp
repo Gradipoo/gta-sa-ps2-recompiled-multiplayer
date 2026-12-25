@@ -927,7 +927,7 @@ namespace gtasa::coopstory
             }
             else if (A.catchUp && !scene && !A.frozenCut && H.area == 0 && trainer::playerReady() && hostStandsLocked())
             {
-                A.catchUp = false;
+                A.catchUp = A.fell = false, A.regroups = 3; // the last word: who walks away now is not fetched by the looks above
                 if (!ridesHereLocked() && myArea() == 0 && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
                     std::fprintf(stderr, "[coopstory] came late and was left behind: beside the host, who is on foot now\n"), besideHostLocked();
             }
