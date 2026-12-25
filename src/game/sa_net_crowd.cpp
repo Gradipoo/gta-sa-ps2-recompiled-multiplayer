@@ -1375,18 +1375,16 @@ namespace gtasa::net::crowd
             return true;
         }
         // [sa fork] a blow, for the looks: what it costs is worked out over there (sa_net_harm.h)
-        void swingCopy(uint32_t key, Copy &c, double now)
+        void swingCopy(Copy &c, double now)
         {
             if (c.is.swings != c.swings)
                 c.swings = c.is.swings, c.hit = {swing::moveOf(c.is.combo, c.is.move), now};
-            const swing::Move m = c.aims ? swing::Move{} : swing::take(c.hit, now, [key]() -> swing::Heard * {
-                const auto it = g_copies.find(key);
-                return it == g_copies.end() ? nullptr : &it->second.hit;
-            });
+            if (const char *moves = swing::blockFor(c.is.weapon)) // before the first blow
+                swing::ready(moves, now);
+            const swing::Move m = c.aims ? swing::Move{} : swing::take(c.hit, now);
             if (!m.name)
                 return;
             run(kPlayAnim, {i(c.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
-            run(swing::kAnimsDone, {Arg::text(m.block)});
             c.gait.now = -1, c.gait.until = now + 700.0;
         }
         void showCopy(uint32_t key, Copy &c, const Around &at, std::vector<ModEvent> &out)
@@ -1500,7 +1498,7 @@ namespace gtasa::net::crowd
             placeEntity(entity, s.pos, s.vel), touch::wasPlaced(c.soft, entity);
             if (c.busy || lieCopy(c, entity, at.now)) // [sa fork]
                 return;
-            swingCopy(key, c, at.now);
+            swingCopy(c, at.now);
             if (c.gait.now >= 0 || at.now >= c.gait.until)
                 c.gait.fit(c.ped, s.pos, s.vel, at.now);
             armCopy(key, c, s, heading, at);

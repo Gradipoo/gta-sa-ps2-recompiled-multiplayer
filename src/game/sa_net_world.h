@@ -240,6 +240,19 @@ namespace gtasa::net::world
         int now = 0; // gaitFor(); -1: something else, the next one is new
         float angle = 0;
         double until = 0;
+        double wrongSince = 0; // [sa fork] its legs do something else than they were told, 0: they do not
+        // [sa fork] An order can get lost (the command list is full) or be undone by the game's own ideas. "Stand still" was given once only: whoever
+        // missed it ran on the spot for good
+        bool obeys(int32_t ped, double ms)
+        {
+            const uint32_t who = now >= 0 ? pedOf(ped) : 0;
+            const uint32_t does = who ? rd32(who + n::kPedMoveState) : 0;
+            if (!who || (now == 0) == (does < 4u))
+                return wrongSince = 0, true;
+            if (!(wrongSince > 0) || ms < wrongSince)
+                wrongSince = ms;
+            return ms - wrongSince < 400.0; // it takes a moment to begin
+        }
         void fit(int32_t ped, const float pos[3], const float vel[3], double ms)
         {
             const float speed = std::hypot(vel[0], vel[1]);
@@ -247,13 +260,16 @@ namespace gtasa::net::world
             const float to = std::atan2(vel[1], vel[0]);
             float turn = std::fabs(to - angle);
             turn = std::fmin(turn, 2 * sa_net::kPi - turn);
-            if (gait == now && (gait == 0 || (ms < until && turn < 0.35f)))
+            if (gait == now && obeys(ped, ms) && (gait == 0 || (ms < until && turn < 0.35f)))
                 return;
-            now = gait, angle = to, until = ms + 2000.0;
-            if (gait == 0)
-                return run(kStandStill, {i(ped), i(-1)});
-            const float ahead = 40.0f / speed; // a goal it does not reach before the next task
-            run(kGoTo, {i(ped), f(pos[0] + vel[0] * ahead), f(pos[1] + vel[1] * ahead), f(pos[2]), i(gait), i(-1)});
+            wrongSince = 0;
+            const float ahead = gait ? 40.0f / speed : 0.0f; // a goal it does not reach before the next task
+            const bool told = gait == 0 ? tryRun(kStandStill, {i(ped), i(-1)})
+                                        : tryRun(kGoTo, {i(ped), f(pos[0] + vel[0] * ahead), f(pos[1] + vel[1] * ahead), f(pos[2]), i(gait), i(-1)});
+            if (told)
+                now = gait, angle = to, until = ms + 2000.0;
+            else
+                now = -1, until = 0; // the next frame tries again
         }
     };
 }

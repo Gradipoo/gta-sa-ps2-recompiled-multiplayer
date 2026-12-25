@@ -22,7 +22,7 @@ namespace gtasa::net::coop
     constexpr uint32_t kEventBase = 0x53464300u; // "SFC" << 8: + our old message type (12 Trash Talk, 13 Emotes, 14 Wingman, 15 the mod list)
     // how an event waits while this game stands still (net/standing.h)
     sa_net::Standing::Kind waits(const sa_net::ModEvent &e, bool &firstPart, uint16_t &sub);
-    inline bool isCoopEvent(uint32_t id) { return id >= kEventBase + 1 && id <= kEventBase + 31; }
+    inline bool isCoopEvent(uint32_t id) { return id >= kEventBase + 1 && id <= kEventBase + 40; }
 
     // a player as this frame knows them (index = player id; this game's own included)
     struct Seat

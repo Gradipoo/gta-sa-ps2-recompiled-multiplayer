@@ -1,0 +1,116 @@
+// [sa fork] How a player flinches when something hits them: their own game plays one of a few animations on them, the others' copies show the same.
+// What it costs is their own game's business. A body of three bytes beside the swings (sa_net_swing.h). Game thread.
+#pragma once
+
+#include "game/sa_keygen.h"
+#include "game/sa_net_swing.h"
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <iterator>
+#include <vector>
+
+namespace gtasa::net::flinch
+{
+    constexpr uint16_t kPlaySecondary = 0x0A1A; // over whatever the legs do
+    constexpr double kLateMs = 400.0;
+    struct Hit
+    {
+        const char *name, *block;
+    };
+    // Names of the PC version, looked up in this game's tables before they are played (acts::has); the place is the number on the line
+    inline constexpr Hit kHits[] = {
+        {"DAM_armL_frmBK", "PED"}, {"DAM_armL_frmFT", "PED"}, {"DAM_armL_frmLT", "PED"}, {"DAM_armR_frmBK", "PED"}, {"DAM_armR_frmFT", "PED"}, {"DAM_armR_frmRT", "PED"},
+        {"DAM_LegL_frmBK", "PED"}, {"DAM_LegL_frmFT", "PED"}, {"DAM_LegL_frmLT", "PED"}, {"DAM_LegR_frmBK", "PED"}, {"DAM_LegR_frmFT", "PED"}, {"DAM_LegR_frmRT", "PED"},
+        {"DAM_stomach_frmBK", "PED"}, {"DAM_stomach_frmFT", "PED"}, {"DAM_stomach_frmLT", "PED"}, {"DAM_stomach_frmRT", "PED"},
+        {"HIT_back", "PED"}, {"HIT_behind", "PED"}, {"HIT_front", "PED"}, {"HIT_GUN_BUTT", "PED"}, {"HIT_L", "PED"}, {"HIT_R", "PED"}, {"HIT_walk", "PED"}, {"HIT_wall", "PED"},
+        {"SHOT_leftP", "PED"}, {"SHOT_partial", "PED"}, {"SHOT_partial_B", "PED"}, {"SHOT_rightP", "PED"},
+        {"HitA_1", "PED"}, {"HitA_2", "PED"}, {"HitA_3", "PED"}, {"HitB_1", "FIGHT_B"}, {"HitB_2", "FIGHT_B"}, {"HitB_3", "FIGHT_B"}, {"HitC_1", "FIGHT_C"}, {"HitC_2", "FIGHT_C"}, {"HitC_3", "FIGHT_C"},
+        {"HitD_1", "FIGHT_D"}, {"HitD_2", "FIGHT_D"}, {"HitD_3", "FIGHT_D"}, {"Bat_Hit_1", "BASEBALL"}, {"Bat_Hit_2", "BASEBALL"}, {"Bat_Hit_3", "BASEBALL"},
+        {"knife_hit_1", "KNIFE"}, {"knife_hit_2", "KNIFE"}, {"knife_hit_3", "KNIFE"}, {"Sword_Hit_1", "SWORD"}, {"Sword_Hit_2", "SWORD"}, {"Sword_Hit_3", "SWORD"},
+        {"csaw_Hit_1", "CHAINSAW"}, {"csaw_Hit_2", "CHAINSAW"}, {"csaw_Hit_3", "CHAINSAW"}, {"Dildo_Hit_1", "DILDO"}, {"Dildo_Hit_2", "DILDO"}, {"Dildo_Hit_3", "DILDO"}, {"Flower_Hit", "FLOWERS"}};
+    constexpr uint8_t kCount = static_cast<uint8_t>(std::size(kHits));
+    constexpr uint8_t kMark = 0xF1; // the body's first byte
+
+    struct Heard
+    {
+        uint8_t which = 0; // + 1, 0: none
+        double at = 0;
+    };
+    inline Heard g_heard[sa_net::kMaxPlayers];
+
+    // this player's: a body when one of them has just begun
+    inline std::vector<uint8_t> tell(uint32_t ped)
+    {
+        struct Runs
+        {
+            uint32_t anim = 0;
+            float at = 0;
+        };
+        static std::array<Runs, 12> was{};
+        static const auto keys = [] {
+            std::array<uint32_t, kCount> v{};
+            for (uint32_t k = 0; k < kCount; ++k)
+                v[k] = keygen::uppercaseKey(kHits[k].name);
+            return v;
+        }();
+        static uint8_t count = 0;
+        namespace n = world::n;
+        std::array<Runs, 12> now{};
+        int found = -1;
+        // the animations that run on somebody: a list whose links are the first thing in each one (sa_net_legs.cpp animations())
+        const uint32_t clump = ped ? sa_guest::rd32(ped + world::a::kEntRwObject) : 0, data = clump ? sa_guest::rd32(clump + sa_guest::rd32(world::a::kGp + n::kClumpAnimsOfs)) : 0;
+        uint32_t link = sa_guest::inRam(data, 4) ? sa_guest::rd32(data) : 0;
+        for (Runs &r : now)
+        {
+            if (!sa_guest::inRam(link, 0x30u) || link & 3u)
+                break;
+            const uint32_t anim = link, tree = sa_guest::rd32(anim + world::a::kAnimHierarchy);
+            link = sa_guest::rd32(link);
+            const uint32_t key = sa_guest::inRam(tree, 4u) && !(tree & 3u) ? sa_guest::rd32(tree) : 0;
+            for (uint32_t k = 0; key && k < kCount; ++k)
+                if (keys[k] == key)
+                {
+                    r = {anim, world::rdf(anim + 0x1Cu)}; // how far it is
+                    bool goesOn = false;
+                    for (const Runs &w : was)
+                        goesOn = goesOn || (w.anim == anim && r.at >= w.at);
+                    if (!goesOn)
+                        found = static_cast<int>(k);
+                }
+        }
+        was = now;
+        if (found < 0)
+            return {};
+        static const bool log = sa_env::is1("SA_NET_POSELOG");
+        if (log)
+            std::fprintf(stderr, "[flinch] %s\n", kHits[found].name);
+        return {kMark, static_cast<uint8_t>(found), ++count};
+    }
+    inline void heard(int from, const std::vector<uint8_t> &b, double now)
+    {
+        if (b.size() == 3 && b[0] == kMark && b[1] < kCount)
+            g_heard[from] = {static_cast<uint8_t>(b[1] + 1), now};
+    }
+    // on a copy on foot; true: it has begun one that takes the whole body. `busy`: it walks or aims, only the upper part flinches
+    inline bool show(int player, int32_t ped, bool busy, double now)
+    {
+        using world::Arg;
+        Heard &h = g_heard[player];
+        if (!h.which)
+            return false;
+        if (now - h.at > kLateMs || now < h.at)
+            return h.which = 0, false;
+        const Hit &a = kHits[h.which - 1];
+        if (!swing::ready(a.block, now))
+            return false;
+        h.which = 0;
+        const int block = acts::blockOf(a.block);
+        if (block < 0 || !acts::has(block, a.name))
+            return false;
+        const bool part = busy || a.name[0] == 'D' || a.name[0] == 'S'; // DAM_, SHOT_: made for it
+        world::run(part ? kPlaySecondary : world::kPlayAnim, {Arg::integer(ped), Arg::text(a.name), Arg::text(a.block), Arg::real(8.0f), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(-1)});
+        return !part;
+    }
+}

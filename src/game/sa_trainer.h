@@ -77,6 +77,7 @@ namespace gtasa::trainer
     // false: not installed or the queue is full. changesGame: the trainer's own world actions pass true (they lock the achievements
     // session, docs/ACHIEVEMENTS.md); Lua, CLEO, the mod pages and the other host modules post with the default (not wired yet).
     bool postGuest(GuestStepFn step, bool changesGame = false);
+    std::string jobReport(); // [sa fork] how many jobs wait, the most since the last question, how many were lost
 
     // [sa] M3 (mod scripts, sa_lua.h): `fn` runs on the game thread once per game frame, before the job queue is drained (jobs it
     // posts run in the same frame). showToast: a toast at the right edge regardless of the trainer's toast setting.

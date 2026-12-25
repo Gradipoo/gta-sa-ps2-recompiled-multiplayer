@@ -80,7 +80,8 @@ namespace sa_net
         bool cannotAnswer() const { return m_cannotAnswer; }
         uint8_t players() const; // bit n: player n is here (this one too)
         double pingMs() const { return m_pingMs; } // a guest's way to the host and back, -1: not known
-        double stateAgeMs(int player) const; // [sa fork] since the last State of another player came; -1: none yet, or they are gone
+        double stateAgeMs(int player) const;
+        double clockOf(int player, double nowMs) const { return player < 0 || player >= kMaxPlayers ? -1.0 : m_remotes[player].motion.theirNow(nowMs); } // [sa fork] their game's clock (PlayerState::time) // [sa fork] since the last State of another player came; -1: none yet, or they are gone
         double quietMs(int player) const; // since this side heard of another player; -1: never yet
         double answerMs(int player) const; // how long an event to this player and its answer take, about
         const Counters &counters() const { return m_count; }

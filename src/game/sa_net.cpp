@@ -19,6 +19,7 @@
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_riders.h"
 #include "game/sa_net_swing.h"
+#include "game/sa_net_flinch.h"
 #include "game/sa_net_walk.h"
 #include "game/sa_coopstory.h"
 #include "game/sa_storyhud.h"
@@ -702,12 +703,13 @@ namespace gtasa::net
             if (const swing::Move m = g.aims ? swing::Move{} : swing::take(p, now); m.name) // [sa fork]
             {
                 run(kPlayAnim, {i(g.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
-                run(swing::kAnimsDone, {Arg::text(m.block)});
                 g.gait.now = -1, g.gait.until = now + (std::strcmp(m.name, "KILL_Knife_Player") ? 700.0 : 2500.0);
             }
             if (!g.aims && acts::show(g.act, acts::g_heard[p], ped, now, [p, ped, world]() -> acts::Shown * { return world == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].act : nullptr; })) // [sa fork]
                 return void((g.gait.now = -1, g.gait.until = now));
             const bool air = s.flags & PlayerState::InAir;
+            if (flinch::show(p, ped, air || g.aims || std::hypot(s.vel[0], s.vel[1]) >= kWalksFrom, now)) // [sa fork]
+                g.gait.now = -1, g.gait.until = now + 500.0;
             if (air && !g.inAir && s.vel[2] > 1.0f)
             {
                 run(kJump, {i(g.ped), i(1)});
@@ -1326,6 +1328,8 @@ namespace gtasa::net
             wrf(ped + n::kPedHealth, g.wrote[0]);
             wrf(ped + n::kPedArmour, g.open ? 0.0f : s->armour);
             holdWeapon(p, g, *s, now);
+            if (const char *moves = swing::blockFor(s->weapon)) // [sa fork]
+                swing::ready(moves, now);
             shootGhost(g, *s, want, now);
             if (want == Body::Ride)
                 return;
@@ -1830,7 +1834,7 @@ namespace gtasa::net
             std::fill(std::begin(g_left), std::end(g_left), 0), g_claimed = 0, riders::worldGone(), coopstory::hud::worldGone(), coopstory::props::worldGone(), coopstory::marks::worldGone(), coopstory::build::worldGone(), coopstory::scene::worldGone();
             std::fill(std::begin(g_seating), std::end(g_seating), Seating{}), g_boarded.clear();
             g_missionLock = false;
-            crowd::worldGone(), boom::forgetThings();
+            crowd::worldGone(), boom::forgetThings(), swing::worldGone();
         }
 
         // what a person or car really does in this game: crouches 1, off the ground 2, leans out of a car with a gun 4, holds one up on foot 8; the weapon in the hand,
@@ -1921,7 +1925,7 @@ namespace gtasa::net
                 readVec(a::kCameraMatrix + n::kMatrixPos, eye);
                 t += fmt<96>(" eye=%.3f,%.3f,%.3f", eye[0], eye[1], eye[2]);
             }
-            t += fmt<64>(" rules=%d radio=%d", g_rules, ped && vehicleOf(ped) ? radio::station() : 0);
+            t += fmt<64>(" rules=%d radio=%d", g_rules, ped && vehicleOf(ped) ? radio::station() : 0) + radio::report() + trainer::jobReport();
             t += fmt<128>(" time=%02d:%02d weather=%d,%d locked=%d", sa_guest::rd8(a::kClockHours), sa_guest::rd8(a::kClockMinutes), sa_guest::rd16s(a::kOldWeather),
                           sa_guest::rd16s(a::kNewWeather), g_missionLock ? 1 : 0);
             {
@@ -2139,7 +2143,7 @@ namespace gtasa::net
             int own = -1;
             bool in = false;
             uint8_t players = 0;
-            double stateAge[sa_net::kMaxPlayers] = {}; // [sa fork]
+            double stateAge[sa_net::kMaxPlayers] = {}, theirNow[sa_net::kMaxPlayers] = {}; // [sa fork]
             std::string names[sa_net::kMaxPlayers];
             std::vector<sa_net::CrowdPart> parts;
             std::vector<sa_net::ModEvent> events, hits, shown, thrown, coopIn, coopOut; // coop: [sa fork] sa_coop_bridge.h
@@ -2176,7 +2180,7 @@ namespace gtasa::net
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 {
                     seen[p] = g_session->remote(p, now, others[p]);
-                    stateAge[p] = g_session->stateAgeMs(p);
+                    stateAge[p] = g_session->stateAgeMs(p), theirNow[p] = g_session->clockOf(p, now);
                     g_answerMs[p] = g_session->answerMs(p), g_lateMs[p] = g_session->shownLateMs(p);
                     PlayerView &v = g_views[p];
                     v.here = in && (players >> p & 1), v.self = p == own;
@@ -2242,7 +2246,7 @@ namespace gtasa::net
                 if (in)
                     enter = rideButton(now), takeSeat(now), letBe(now), leaveOverfull(now), leanOut(now);
                 const int driver = g_rideCar && in && me.seat ? driverOf(g_rideCar) : -1;
-                radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now);
+                radio::hearDriver(driver >= 0 && g_toldGood[driver] ? g_told[driver].radio : uint8_t{0}, now, driver, driver >= 0 ? theirNow[driver] : -1.0);
                 watchBoarding(now); // [sa fork]
                 rideThrough(others, seen, me, now); // [sa fork]
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)

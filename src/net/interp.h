@@ -35,6 +35,8 @@ namespace sa_net
             m_step = 0;
         }
         double delay() const { return m_delay; }
+        // [sa fork] what the sender's clock says now, as far as the quickest State tells; below 0: nothing has come yet
+        double theirNow(double nowMs) const { return m_haveOffset ? nowMs - (m_offset + (nowMs - m_offsetAt) * 0.001) : -1.0; }
         bool empty() const { return m_buf.empty(); }
 
         // a State that arrived at `nowMs` (the receiver's clock); older ones than the newest are dropped
@@ -122,6 +124,8 @@ namespace sa_net
                 const double ahead = std::min(t - out.time, kExtrapolateMs) / 1000.0;
                 for (int i = 0; i < 3; ++i)
                     out.pos[i] += out.vel[i] * static_cast<float>(ahead);
+                if (t - out.time > kExtrapolateMs) // [sa fork] it stands now: with its last speed the legs ran on, on the spot
+                    out.vel[0] = out.vel[1] = out.vel[2] = 0;
                 return true;
             }
             size_t i = m_buf.size() - 1;
