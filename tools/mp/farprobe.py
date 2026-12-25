@@ -8,6 +8,7 @@ dies (puppet dead too) and respawns (puppet alive again, full health). Exit 0 pa
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402  (tools/mp/paths.py: repo, exe, iso, runs, ports)
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else paths.repo()
 paths.gamectl(REPO)
@@ -33,7 +34,7 @@ def own(g):
     hp = g.send("native 0226 %s $" % h, 10) or ""
     return r.strip()[:80], hp.strip()[:20]
 def pup(g):
-    r = g.send("puppet list", 20) or ""
+    r = netview.puppets(g) or ""
     m = re.search(r"pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) hp=(-?[\d.]+)", r)
     s = re.search(r"sinks=(\d+)", r)
     st = re.search(r" state=(\d+)", r)
@@ -66,7 +67,7 @@ def check(tag, host, j, want_z=None, tol=2.5, dead=False):
     if dead and (hp is None or hp <= 0) and last_state is not None and last_state not in (54, 55):
         fails.append("%s: owner dead but puppet ped state %d (revived or standing?)" % (tag, last_state))
     if dead:
-        print("%s: full list: %s" % (tag, host.send("puppet list", 20)), flush=True)
+        print("%s: full list: %s" % (tag, netview.puppets(host)), flush=True)
         # keep watching while the owner is still dead (it respawns about 6-7 s after the kill)
         for k in range(3):
             time.sleep(1)
@@ -100,8 +101,8 @@ try:
         g.skip_cutscenes(240)
     time.sleep(3)
     tp(host, 2495.0, -1682.0, 13.4); tp(j, 2497.0, -1682.0, 13.4); time.sleep(4)
-    print("host:", host.send("net host %d buff" % NET, 20), flush=True); time.sleep(3)
-    print("join:", j.send("net join 127.0.0.1:%d stubby" % NET, 20), flush=True)
+    print("host:", host.send("net host %d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(3)
+    print("join:", j.send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20), flush=True)
     time.sleep(12)
     check("together", host, j)
     tp(j, 1480.0, -1740.0, 13.5)  # city hall, ~1 km away

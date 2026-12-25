@@ -5,6 +5,16 @@ Everything is relative to the repository: the repo root is two folders up, the g
 SA_ISO, or iso= in REPO/build/sa.ini (or REPO/sa.ini). No disc path is stored here. Run output goes to tools/mp/runs/
 (git-ignored). Build first with python3 tools/build.py.
 
+## Keep the games open: stage.py
+    python3 tools/mp/stage.py up -n 3      # once per build: games from the test save, connected, Story together on
+    python3 tools/mp/stage.py mission 17   # a mission at its marker, for everybody; `abort`, and again
+    python3 tools/mp/stage.py wait 60      # a minute of game time without a frame limit (for waiting only)
+    python3 tools/mp/stage.py check | times | down
+
+It needs the test save "outside" once (`tools/make_test_save.py`). If your shell ends its programs with itself, run `up --stay` in the
+background. How to spend the time: "How to test fast" in [the build and test loop](../../.claude/skills/build-test-loop/SKILL.md).
+The tools themselves are tested without a game: `python3 -m unittest tests/tools/test_mp_tools.py`.
+
 ## Run
     python3 tools/mp/mp.py -n 3                  # 1 host + 2 joiners, staged at Grove St
     tools/mp/loop.sh 16                          # mp.py alternating -n 3 / -n 4 until a run fails or 16 pass
@@ -32,8 +42,8 @@ MP_PORT_OFFSET (added to every port below). Exit codes: 0 pass, 1 assertion fail
 - ovlcheck.py: each clothes rebuild the probe triggers logs a clothes.nm load and leaves no overlay loaded.
 
 ## Ports
-Control ports (one per client): mp.py 47800+, lookdrain 47960+, hp0probe 47970+, farprobe 47990+, deadstate 48400+,
-cardead 48410+, ovlcheck 47900. Net ports: mp.py 7780, lookdrain/hp0probe 7780, farprobe 7790, deadstate 7796, cardead 7797.
+Control ports (one per client): stage.py 48900+, mp.py 47800+, lookdrain 47960+, hp0probe 47970+, farprobe 47990+, deadstate 48400+,
+cardead 48410+, ovlcheck 47900. Net ports: stage.py 7860, mp.py 7780, lookdrain/hp0probe 7780, farprobe 7790, deadstate 7796, cardead 7797.
 Harness hosts set SA_NET_NO_PORTMAP=1, so they never ask the router to open a port (UPnP, NAT-PMP, PCP). Players' hosting is
 unchanged: the switch is off unless set.
 

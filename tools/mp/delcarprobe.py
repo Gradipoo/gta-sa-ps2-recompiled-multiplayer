@@ -9,6 +9,7 @@ Patched: puppet is cleanly unseated, keeps by=2 and valid position, and stays li
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else paths.repo()
 paths.gamectl(REPO)
@@ -54,9 +55,9 @@ try:
     tp(j, 2495.0, -1680.0, 13.4)
     time.sleep(2)
 
-    print("host:", host.send("net host %d buff" % paths.port(7815), 20), flush=True)
+    print("host:", host.send("net host %d %s" % (paths.port(7815), netview.CODE), 20), flush=True)
     time.sleep(2)
-    print("join:", j.send("net join 127.0.0.1:%d stubby" % paths.port(7815), 20), flush=True)
+    print("join:", j.send("net join 127.0.0.1:%d %s" % (paths.port(7815), netview.CODE), 20), flush=True)
     time.sleep(6)
 
     # Host spawns a Landstalker (400) via CREATE_CAR (00A5) and warps into it as driver
@@ -69,7 +70,7 @@ try:
     # Wait for joiner's puppet of host to board its copy of the car
     jp_in = None
     for _ in range(25):
-        p = parse_puppet(j.send("puppet list", 10), 0)
+        p = parse_puppet(netview.puppets(j, 10), 0)
         if p and p.get("veh", "00000000") != "00000000":
             jp_in = p
             break
@@ -83,7 +84,7 @@ try:
     j.send("padhold 1000", 5); time.sleep(0.4); j.send("padhold 0", 5)
     hp_in = None
     for _ in range(25):
-        p = parse_puppet(host.send("puppet list", 10), 0)
+        p = parse_puppet(netview.puppets(host, 10), 0)
         if p and p.get("veh", "00000000") != "00000000":
             hp_in = p
             break
@@ -98,12 +99,12 @@ try:
     time.sleep(3.5)
 
     try:
-        L1 = host.send("puppet list", 10)
+        L1 = netview.puppets(host, 10)
         p1 = parse_puppet(L1, 0)
         print("host puppet +3.5s after DELETE_CAR:", p1, flush=True)
         proc1 = int(p1["processed"])
         time.sleep(1.5)
-        L2 = host.send("puppet list", 10)
+        L2 = netview.puppets(host, 10)
         p2 = parse_puppet(L2, 0)
         proc2 = int(p2["processed"])
         print("host puppet +5.0s after DELETE_CAR:", p2, flush=True)

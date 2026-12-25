@@ -30,10 +30,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
+import netview  # noqa: E402
 import sa_paths  # noqa: E402
 
 SPOT = (1479.0, -1672.0, 14.1)  # Pershing Square: away from Grove Street (the opening mission waits for its arrival there)
-LOOKS = ["buff", "stubby", "giraffe", "bighead", "weak", "pinhead", "gorilla", "elongated", "shortneck", "normal"]
 ANIMS = [("dance_loop", "DANCING"), ("dnce_M_a", "DANCING"), ("dnce_M_b", "DANCING"), ("dnce_M_c", "DANCING"), ("dnce_M_d", "DANCING"),
          ("dnce_M_e", "DANCING"), ("DAN_Up_A", "DANCING"), ("DAN_Down_A", "DANCING"), ("DAN_Left_A", "DANCING"), ("DAN_Right_A", "DANCING"),
          ("bd_clap", "DANCING"), ("RAP_B_Loop", "LOWRIDER"), ("hndshkca", "GANGS"), ("hndshkcb", "GANGS"), ("prtial_gngtlkA", "GANGS"),
@@ -175,17 +175,17 @@ def main():
         time.sleep(4)
         st = games[0].send("emotes")
         check(field(st, "on") == ("1" if on else "0"), "the mod is %s: %s" % (a.mod, st[:60]))
-        check(games[0].send("net host %d %s" % (a.net_port, LOOKS[0]), 30).startswith("ok"), "host")
+        check(games[0].send("net host %d %s" % (a.net_port, netview.CODE), 30).startswith("ok"), "host")
         time.sleep(3)
         for i, g in enumerate(games[1:], 1):
-            check(g.send("net join 127.0.0.1:%d %s" % (a.net_port, LOOKS[i]), 30).startswith("ok"), "game %d joins" % i)
+            check(g.send("net join 127.0.0.1:%d %s" % (a.net_port, netview.CODE), 30).startswith("ok"), "game %d joins" % i)
             time.sleep(3)
         t = time.time()
         while time.time() - t < 90:
-            if all(len(re.findall(r"\| player \d+ active=1", g.send("net status", 20))) == a.n - 1 for g in games):
+            if all(len(re.findall(r"\| player \d+ active=1", netview.status(g))) == a.n - 1 for g in games):
                 break
             time.sleep(2)
-        check(all(len(re.findall(r"\| player \d+ active=1", g.send("net status", 20))) == a.n - 1 for g in games), "everyone sees everyone")
+        check(all(len(re.findall(r"\| player \d+ active=1", netview.status(g))) == a.n - 1 for g in games), "everyone sees everyone")
         time.sleep(12)
         shots("01_connected")
 

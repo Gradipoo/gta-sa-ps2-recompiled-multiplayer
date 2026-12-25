@@ -53,12 +53,13 @@ what the person named and nothing more. "Keep going" is not permission to merge.
 
 1. **Pick** the one thing most likely to move the finish line, from evidence: a log line, a failed check, a screenshot.
 2. **Change** as little as that evidence justifies.
-3. **Test**, cheapest first, and stop at the first failure:
+3. **Test**, cheapest first, and stop at the first failure (the rules behind it: [How to test fast](#how-to-test-fast)):
    1. the feature's own `tools/<name>_check.py`, or a compile check of the changed file (seconds, no disc);
-   2. `sh tools/hooks/pre-merge-gates.sh` (under a minute), compared with the baseline;
+   2. `python3 -m unittest tests/tools/test_mp_tools.py` when a test tool or the control commands changed (seconds), then
+      `sh tools/hooks/pre-merge-gates.sh`, compared with the baseline;
    3. a build;
-   4. the targeted live test for this feature, 2 or 3 hidden games;
-   5. before the feature counts as done: the multiplayer sweep with 3 games. Never report a 2-game run as the sweep.
+   4. the one thing that changed, in the open games (`tools/mp/stage.py`), in real time;
+   5. once, on the build that is to be merged: the multiplayer sweep with 3 games. Never report a 2-game run as the sweep.
 4. **Keep or throw away.** It helped: commit. It did not: take your own change back out. "Might help" does not stay in.
 5. **Log one row**, then go to 1.
 
@@ -68,6 +69,32 @@ Do not repeat a run when nothing has changed since it passed.
 
 New behaviour needs a check that stays: `tests/<name>/` with `tools/<name>_check.py` when it can be tested without the game,
 otherwise a live script. Never skip, loosen or delete a test to get a pass.
+
+### How to test fast
+
+Most of the time went into starting games, driving to the place, waiting, and tools that failed for their own reasons. So:
+
+1. **One set of games, kept open.** `tools/mp/stage.py up -n 3` once per build; every check and mission after that uses those games.
+   Start again only for a new build, a crash, or a check whose subject is the start or the join itself.
+2. **Jump, don't drive.** `stage.py mission 17` starts a mission at its marker and fails unless every friend has it; `stage.py abort` puts
+   the story back for the next try. Do not jump *inside* a mission's script: that makes faults no player can meet. A fault that was only
+   seen after a jump is checked once from the real marker before anybody works on it.
+3. **Wait in fast-forward, judge in real time.** `stage.py wait 60` runs a minute of game time as fast as the computer can. The network
+   keeps to the real clock, so movement, shooting, sync, scenes and frame rate are never judged in it.
+4. **Wait for a state, not for a time.** Ask the game until it is so, with a limit (`gamectl.until`). A fixed sleep is too long on a fast
+   computer and too short on a slow one, and the second kind costs a rerun.
+5. **Suspect the tool first, for a minute.** Before a run on `main` to compare, look at the raw answer of the command that failed. A tool
+   that was wrong gets its case in `tests/tools/test_mp_tools.py`, where no game is needed to see it again.
+6. **Test what the change can reach.** A changed text or menu needs no mission; a changed sync message needs its own check and one mission
+   that uses it. What passed and cannot be reached by the change is not run again: name the commit it passed on.
+7. **One branch for the features that go out together.** Each is tried there once, after its own cheap checks, not alone and then again
+   in the combined build.
+8. **Whole missions are played once per release**, by the build that goes out: two or three that differ (on foot with a gun, a shoot-out from
+   a car, a drive with a partner). In between, only the stretch that a fix concerns.
+9. **Know where the minutes go.** `stage.py times` says it per kind of step. Put it into the report, and speed up what is at the top.
+
+A second set of games beside the first (`MP_PORT_OFFSET`, `MP_RUNS`) is worth it only for checks that measure no frame rate and no timing,
+and only after one try has shown that both keep their frame rate.
 
 ### When the games run on another computer
 

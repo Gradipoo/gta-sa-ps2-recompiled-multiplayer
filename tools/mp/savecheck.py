@@ -37,6 +37,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths  # noqa: E402
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 ARGS = sys.argv[1:]
 
@@ -53,7 +54,6 @@ REAL = os.path.realpath(os.path.expanduser("~/Library/Application Support/GTASAR
 N = 3
 BASE_PORT = paths.port(int(opt("--base-port", "47960")))
 NET_PORT = paths.port(int(opt("--net-port", "7796")))
-LOOKS = ["buff", "stubby", "giraffe"]
 MUTATE = "--mutate-demo" in ARGS
 SEED = opt("--seed")
 EXE = os.path.abspath(opt("--exe")) if opt("--exe") else paths.exe(REPO)
@@ -279,16 +279,16 @@ def boot_all(tag):
 
 def go_online():
     host = CLIENTS[0]
-    log("host:", host.send("net host %d %s" % (NET_PORT, LOOKS[0]), 30))
+    log("host:", host.send("net host %d %s" % (NET_PORT, netview.CODE), 30))
     time.sleep(3)
     for c in CLIENTS[1:]:
-        log("client", c.i, "join:", c.send("net join 127.0.0.1:%d %s" % (NET_PORT, LOOKS[c.i]), 30))
+        log("client", c.i, "join:", c.send("net join 127.0.0.1:%d %s" % (NET_PORT, netview.CODE), 30))
         time.sleep(3)
     t = time.time()
     while time.time() - t < 90:
         counts = []
         for c in CLIENTS:
-            st = c.send("net status", 20)
+            st = netview.status(c)
             counts.append(st.count("active"))
         if all(n >= N - 1 for n in counts):
             break

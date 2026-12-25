@@ -12,6 +12,7 @@ Exit 0 pass / 1 fail / 2 harness error."""
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = paths.repo()
 paths.gamectl(REPO)
@@ -33,7 +34,6 @@ if FRONTDOOR == "block":
 run = os.path.join(paths.runs(), time.strftime("%Y%m%d-%H%M%S") + "-chaos")
 os.makedirs(run)
 GX, GY, GZ = 2495.0, -1682.0, 13.4
-NAMES = ["buff", "stubby", "giraffe", "weak"]
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
@@ -74,7 +74,7 @@ def own_pos(g):
     return None
 
 def seats(g):
-    st = g.send("net status", 20) or ""
+    st = netview.status(g) or ""
     out = []
     for m in re.finditer(r"\| player (\d+) active=(\d) puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) veh=(-?\d+) states=(\d+)", st):
         out.append({"id": int(m.group(1)), "active": int(m.group(2)), "puppet": int(m.group(3)),
@@ -82,7 +82,7 @@ def seats(g):
     return out
 
 def puppets(g):
-    r = g.send("puppet list", 20) or ""
+    r = netview.puppets(g) or ""
     out = {}
     for m in re.finditer(r"\| (\d+) ped=(\S+) pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) hp=(-?\d+) veh=(\S+)", r):
         out[int(m.group(1))] = {"ped": m.group(2), "pos": tuple(float(m.group(k)) for k in (3, 4, 5)), "hp": int(m.group(6)), "veh": m.group(7)}
@@ -379,7 +379,7 @@ def scen(name, fn):
     bad = extra + ["new crash report: " + c for c in new_crashes()] + check(name, skip=getattr(fn, "skip", ()))
     for o in joined:  # GSC-14d: a puppet the game thinks is a random ped gets swept and freed (puppet list: by=2)
         if o < len(games) and getattr(games[o], "proc", None) is not None and alive(games[o]):
-            bys = re.findall(r"\bby=(\d+)", games[o].send("puppet list", 20) or "")
+            bys = re.findall(r"\bby=(\d+)", netview.puppets(games[o]) or "")
             bad += ["c%d has a puppet created-by %s (want 2)" % (o, b) for b in bys if b != "2"]
     results[name] = bad
     log("scenario", name, "PASS" if not bad else "ISSUES: " + " | ".join(bad))
@@ -448,7 +448,7 @@ def s_vehicles():
             log("model", model, "after hold, crashes:", nc or "none")
             bad += ["model %d (in car, before exit): %s" % (model, x) for x in nc]
         if os.environ.get("CHAOS_PUPLOG") == "1":
-            log("model", model, "driver puppet list before exit:", (d.send("puppet list", 20) or "").replace(chr(10), " ")[:900])
+            log("model", model, "driver puppet list before exit:", (netview.puppets(d) or "").replace(chr(10), " ")[:900])
         log("model", model, "exit")
         nat(d, "0362 %s %.2ff %.2ff %.2ff" % (handle(d), GX, GY - 4, GZ))  # out of the car
         if hold:
@@ -458,12 +458,12 @@ def s_vehicles():
             bad += ["model %d (after exit): %s" % (model, x) for x in nc]
         time.sleep(2)
         if os.environ.get("CHAOS_PUPLOG") == "1":
-            log("model", model, "driver puppet list after exit:", (d.send("puppet list", 20) or "").replace(chr(10), " ")[:900])
+            log("model", model, "driver puppet list after exit:", (netview.puppets(d) or "").replace(chr(10), " ")[:900])
         if os.environ.get("CHAOS_NODELETE") != "1":
             nat(d, "00A6 %d" % car)  # delete car
         time.sleep(2)
         if os.environ.get("CHAOS_PUPLOG") == "1":
-            log("model", model, "driver puppet list after delete:", (d.send("puppet list", 20) or "").replace(chr(10), " ")[:900])
+            log("model", model, "driver puppet list after delete:", (netview.puppets(d) or "").replace(chr(10), " ")[:900])
     return bad
 
 def s_door():
@@ -510,7 +510,7 @@ def s_chase():
         nat(d, "036A %s %d" % (handle(d), car))
     time.sleep(10)
     if N >= 4 and 3 not in joined:
-        log("c3 joins mid-chase:", games[3].send("net join 127.0.0.1:%d %s" % (NET, "ABCD2345"), 20))
+        log("c3 joins mid-chase:", games[3].send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20))
         joined.append(3)
     for k in range(80):
         if car:
@@ -725,13 +725,13 @@ try:
     if OFFLINE:
         joined.extend(range(N)); check = lambda tag, skip=(), slack=FOLLOW: [("c%d died" % k) for k, g in enumerate(games) if not alive(g)]  # noqa: E731
     else:
-        log("host:", games[0].send("net host %d %s" % (NET, "ABCD2345"), 20)); joined.append(0); time.sleep(3)
+        log("host:", games[0].send("net host %d %s" % (NET, netview.CODE), 20)); joined.append(0); time.sleep(3)
         JOINED_AT[0] = log_size(0)
     late = 3 if (N >= 4 and "chase" in SCEN) else None
     for i in range(1, N) if not OFFLINE else []:
         if i == late:
             continue
-        log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, "ABCD2345"), 20)); joined.append(i); time.sleep(3)
+        log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20)); joined.append(i); time.sleep(3)
         JOINED_AT[i] = log_size(i)
     time.sleep(10)
     base = check("baseline")
