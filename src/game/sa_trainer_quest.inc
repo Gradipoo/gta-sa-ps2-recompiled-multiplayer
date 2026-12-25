@@ -566,6 +566,26 @@ namespace quest
                 return base + o + 16;
         return 0;
     }
+    // [sa fork] A mission of the player's own (not one of the trainer's): sent to its GOSUB <failed>, the command before the cleanup, as the game does
+    // when he dies. The mission then says so, cleans up and ends by itself, and can be started again at its marker. Game thread.
+    uint32_t ownFailAt(uint32_t &ms)
+    {
+        ms = active() ? 0u : missionScript();
+        const uint32_t cleanup = ms ? cleanupOf(ms) : 0u;
+        return cleanup ? cleanup - 7u : 0u;
+    }
+    bool failOwn()
+    {
+        uint32_t ms = 0;
+        const uint32_t at = ownFailAt(ms);
+        if (!at)
+            return false;
+        wr32(ms + kScriptIp, at);
+        wr8(ms + kScriptSp, 0);
+        wr8(ms + kScriptSp + 1, 0);
+        wr32(ms + kScriptWake, 0);
+        return true;
+    }
     uint32_t g_cleanUntil = 0; // the mission's cleanup runs; tick() goes on when its thread is gone, or then
     std::string g_endWhy;
     void endMission(const std::string &why)

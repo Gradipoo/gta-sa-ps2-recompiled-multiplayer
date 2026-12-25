@@ -10,6 +10,7 @@
 #include "game/sa_net.h"
 
 #include "game/sa_achievements.h"
+#include "game/sa_coop.h" // [sa fork] playerTwoActive
 #include "game/sa_controls.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_mods.h"
@@ -213,6 +214,9 @@ namespace gtasa::net
         sa_net::ReachCheck g_reach; // main thread, as the three below: the page's check, or the one for a guest who finds nobody
         sa_net::ReachResult g_noWay;
         double g_reachAt = 0;
+        // [sa fork] Joining from a mission: it ends once the host has let this player in, not before, so a host who does not answer costs nothing.
+        std::atomic<bool> g_leaveMission{false}; // this join may end it; not when the line was lost and a mission was begun meanwhile
+        std::atomic<bool> g_missionHolds{false}; // a mission runs and the host is not asked now
         std::atomic<int> g_joins{0}; // counts the sessions a guest has begun
         double g_lastLook = 0; // when the page last asked for the games
         std::string g_code;    // the host's
@@ -2134,6 +2138,9 @@ namespace gtasa::net
             return std::isfinite(top) ? std::clamp(top, 1.15f, 6.0f) : 1.15f;
         }
 
+        // [sa fork] The player's own mission may end now
+        bool canLeaveMission() { return coopstory::ownMissionFree(false) && trainer::canFailMission(); }
+
         // game thread, once a frame
         void frame()
         {
@@ -2172,11 +2179,15 @@ namespace gtasa::net
             std::string names[sa_net::kMaxPlayers];
             std::vector<sa_net::CrowdPart> parts;
             std::vector<sa_net::ModEvent> events, hits, shown, thrown, coopIn, coopOut; // coop: [sa fork] sa_coop_bridge.h
+            const bool ownMission = here && sa_guest::onMission() && !g_missionLock && !freeroam::noStory(); // [sa fork]
+            g_missionHolds = ownMission && !(g_leaveMission && canLeaveMission());
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (!g_session)
                     return here ? rodeOffline(now) : void();
-                g_session->hold(here && sa_guest::onMission() && !g_missionLock && !freeroam::noStory()); // nobody gets in during a mission
+                g_session->hold(g_missionHolds); // nobody gets in during a mission of their own, except when this join ends it
+                if (g_session->lost())
+                    g_leaveMission = false;
                 for (shots::Fired b; shots::takeOwn(b);) // before poll(): it leaves at once
                 {
                     sa_net::ModEvent e;
@@ -2341,7 +2352,18 @@ namespace gtasa::net
                         visit(p, free, me, seen[p] ? &others[p] : nullptr);
                     noticeDeaths(seen, others, now), tellArrest();
                 }
-                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open // a fight: the save disks of free roam are away as well
+                if (in && g_leaveMission) // [sa fork] the host has let this player in
+                {
+                    if (!ownMission || own == 0)
+                        g_leaveMission = false;
+                    else if (canLeaveMission() && trainer::failMission())
+                    {
+                        g_leaveMission = false;
+                        netLog("the own mission ends: this player has joined");
+                        trainer::showToast(ui::gametext::trs("Your own mission has ended, so that you can join. You can start it again later."), 8.0f);
+                    }
+                }
+                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open; without it the one it was on when it opened the game goes on, and none after it // a fight: the save disks of free roam are away as well
                 if (in)
                     shareClock(own == 0, now);
             }
@@ -2625,6 +2647,15 @@ namespace gtasa::net
                 g_meetEnd = g_meet.state() == sa_net::Meeting::NoWay ? sa_net::Meeting::NoWay : sa_net::Meeting::Off, g_meet.stop(), g_meetOn = false;
         }
 
+        // [sa fork] "" or why this game cannot host or join from the mission it is on
+        const char *missionInTheWay(bool host)
+        {
+            if (!trainer::playerReady() || !sa_guest::onMission() || g_missionLock || freeroam::noStory()) // in free roam side jobs go on while connected
+                return "";
+            const bool shares = !trainer::missionReplay() && !::gtasa::coop::playerTwoActive(); // neither is a mission of the story as it is
+            return (host ? shares && coopstory::ownMissionFree(true) : canLeaveMission()) ? "" : "Not at this moment of the mission. Try again when you can move, or after it.";
+        }
+
         // "" or why not; any thread. A guest's `where`: one address or several (an invite's), or "meet": the game lookUpCode() has found; `forMs`: how long it asks them, 0: for ever
         std::string startSession(bool host, const std::string &where, int players, const std::string &typedCode, double forMs = 0.0)
         {
@@ -2636,8 +2667,8 @@ namespace gtasa::net
             const std::string &code = typedCode.empty() || in.fromJoinCode ? in.code : typedCode; // [sa fork] a join code brings its own
             if (!trainer::guestAvailable())
                 return "Multiplayer needs the trainer hook (SA_TRAINER=0 switches it off).";
-            if (trainer::playerReady() && sa_guest::onMission() && !g_missionLock)
-                return "Finish or leave your mission first.";
+            if (const char *no = missionInTheWay(host); *no) // [sa fork]
+                return no;
             const uint32_t mods = modSum();
             std::vector<modnames::Mod> named = namedMods(); // [sa fork]
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -2680,6 +2711,7 @@ namespace gtasa::net
             }
             else
                 ++g_joins;
+            g_leaveMission = !host; // [sa fork]
             netLog(host ? fmt<256>("hosting on UDP port %u for up to %d players", g_session->port(), g_session->maxPlayers()) : std::string("joining"));
             return {};
         }
@@ -2721,7 +2753,7 @@ namespace gtasa::net
                     told = true, trainer::showToast(ui::gametext::trs("Multiplayer starts by itself when you are in the game."), 8.0f);
                 return;
             }
-            if (sa_guest::onMission())
+            if (*missionInTheWay(g_planned.host)) // [sa fork]
             {
                 since = 0;
                 if (!mission)
@@ -2777,7 +2809,7 @@ namespace gtasa::net
                 g_noWay = {}, g_reachAt = now + kFirstMs;
                 g_reach.stop();
             }
-            if (!of || (trainer::playerReady() && sa_guest::onMission() && !g_missionLock && !freeroam::noStory())) // in a mission nobody is asked
+            if (!of || (trainer::playerReady() && g_missionHolds)) // in a mission nobody is asked
                 return;
             if (g_reach.done())
             {

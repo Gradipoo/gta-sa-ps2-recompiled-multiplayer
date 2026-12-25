@@ -2538,6 +2538,12 @@ namespace gtasa::trainer
     }
     bool playerReady() { return g_installed && playerPed() != 0; }
     bool missionReplay() { return quest::active(); }
+    bool canFailMission() // [sa fork]
+    {
+        uint32_t ms = 0;
+        return g_installed && quest::ownFailAt(ms) != 0;
+    }
+    bool failMission() { return g_installed && quest::failOwn(); }
     bool playFrontendSound(int event)
     {
         if (!g_installed || !g_origFrontend || playerPed() == 0)

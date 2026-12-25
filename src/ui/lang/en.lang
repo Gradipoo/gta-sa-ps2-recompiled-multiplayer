@@ -559,7 +559,6 @@ Filters
 Find	
 Find a mod...	
 Find this game in the list there and tick it for private and public networks. The game changes nothing itself.	
-Finish or leave your mission first.	
 Finish your mission: multiplayer starts after it	
 Fire / attack	
 Fire when targeting (L1)	
@@ -1132,6 +1131,7 @@ None of its files fit this game. It is for a PC plug-in or another game.
 Normal	
 Normal weather cycle	
 Not allowed yet	
+Not at this moment of the mission. Try again when you can move, or after it.	
 Not changed: 	
 Not changed: the script's own key.	
 Not changed: {0}	
@@ -2486,6 +2486,7 @@ zip > mods folder > Install all
 {0} has other map mods: houses and roads can differ	
 {0} has set a marker on the map	
 Only {0} has: {1}	
+Your own mission has ended, so that you can join. You can start it again later.	
 {0} does not have: {1}	
 {0} has another version of: {1}	
 {0} has other mods: houses, roads, cars and scripts can differ	

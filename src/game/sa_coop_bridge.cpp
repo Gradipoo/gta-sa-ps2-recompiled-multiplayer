@@ -24,6 +24,7 @@
 #include "util/clock.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_freeroam.h"
+#include "game/sa_net.h" // [sa fork] missionsHeld
 #include "game/sa_net_world.h"
 #include "game/sa_overlays.h"
 #include "game/sa_networld.h"
@@ -180,7 +181,8 @@ namespace gtasa::net::coop
             std::memcpy(l.clothes, b.data(), puppet::kClothesDescSize);
             l.character = character, l.known = true, ++l.version;
         }
-        std::atomic<bool> g_storyHosting{false};
+        std::atomic<bool> g_storyHosting{false}; // the host's missions are open and shared
+        double g_sharedUntil = 0; // [sa fork] the host's last mission has ended: its end is still told
 
         // ---- the co-op memory card: online, saves go to a card of their own (first a copy of the normal one), so playing
         // the story together never writes over single player's saves; the normal card is back when the game ends.
@@ -421,7 +423,7 @@ namespace gtasa::net::coop
             g_myPhone = false, g_phoneSentAt = -1e9;
             std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
             std::fill(std::begin(g_siren), std::end(g_siren), false), g_mySiren = false, g_lastOwn = {};
-            g_in = false, g_own = -1, g_storyHosting = false;
+            g_in = false, g_own = -1, g_storyHosting = false, g_sharedUntil = 0;
             g_partial.clear();
             return;
         }
@@ -430,7 +432,13 @@ namespace gtasa::net::coop
             useCoopCard(host); // once: nothing when already on it
         g_in = true, g_own = own;
         holdHospitalHints(false);
-        g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed) && !freeroam::noStory(); // free roam has no story to share
+        // Free roam has no story to share. Without Story together a host can still have opened the game in the middle of a mission: that one is shared, then
+        // the missions are locked.
+        const double nowMs = sa_clock::nowMsF();
+        g_storyHosting = host && !freeroam::noStory() && (g_storyOn.load(std::memory_order_relaxed) || (sa_guest::onMission() && !net::missionsHeld()));
+        if (g_storyHosting)
+            g_sharedUntil = nowMs + 5000.0;
+        const bool tellsStory = host && !freeroam::noStory() && nowMs < g_sharedUntil;
         for (const sa_net::ModEvent &e : arrived)
             take(e);
         const uint8_t toHost = 0, toAll = sa_net::kToAll;
@@ -460,7 +468,7 @@ namespace gtasa::net::coop
             if (own >= 0 && own < sa_net::kMaxPlayers && seats[own].here)
                 g_lastOwn = seats[own];
             const Seat &me = g_lastOwn; // in a train: where it was before, not the middle of the map
-            const bool share = !host || g_storyHosting;
+            const bool share = !host || tellsStory;
             std::vector<coopstory::Packet> st;
             coopstory::netTick(share, host, share && me.here ? own : -1, players, me.x, me.y, me.z, me.area, st, !host && seats[0].still, me.down);
             for (const auto &b : st)
@@ -619,8 +627,7 @@ namespace gtasa::net::coop
             if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
             {
                 const uint32_t script = getRegU32(ctx, 4);
-                if (g_in)
-                    coopstory::observe(script);
+                coopstory::observe(script); // offline too: a game may be opened in the middle of a mission
                 puppet::observeScript(script); // CJ taking his phone out or putting it away (LocalState.phone)
             }
             o_processOneCommand(rdram, ctx, runtime);

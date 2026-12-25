@@ -538,6 +538,15 @@ namespace gtasa::coopstory
 
     // The mission table's story part; the rest are side jobs (schools, pool, races ...): the host's own business, nobody is brought along
     inline bool storyMission(int32_t index) { return index >= 11 && index <= 112; }
+    // [sa fork] Hosting or joining while this game is on a mission. The ones before the story's first are the opening of a new game: they start the story's
+    // scripts and have to run to their end. -1: none is known of.
+    struct OwnMission
+    {
+        int32_t index = -1;
+        bool scene = false; // a cutscene, a dark screen, or its script holds the controls
+    };
+    inline bool mayHostIn(const OwnMission &m) { return m.index >= 11; }
+    inline bool mayInterrupt(const OwnMission &m) { return mayHostIn(m) && !m.scene; }
 
     // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
     // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.

@@ -55,7 +55,7 @@ namespace gtasa::net::coop
     // always held (upstream's mission lock). RetroAchievements are already off in any multiplayer game (sa_net startSession).
     void registerSettings(); // main thread, with the other settings
     void install(PS2Runtime &runtime); // the script hook sa_coopstory watches missions and cutscenes through (game thread)
-    bool storyTogether();    // this game hosts with Story together on (any thread)
+    bool storyTogether();    // this game hosts with Story together on, or is still on the mission it opened the game in (any thread)
 
     // the parts of a body (exposed for tests): one ModEvent each
     std::vector<sa_net::ModEvent> split(uint8_t type, uint16_t seq, const std::vector<uint8_t> &body, uint8_t to);

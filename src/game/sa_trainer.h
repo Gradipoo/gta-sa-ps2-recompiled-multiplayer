@@ -89,6 +89,10 @@ namespace gtasa::trainer
     bool playerReady(); // the player ped exists (in game, not loading)
     // [sa] the CWeaponInfo model of a weapon type, to load before CPed::GiveWeapon (0: none to load: fists, the parachute ...)
     int weaponModel(int type);
+    // [sa fork] The mission the player is on ends as failed, by its own script (game thread). False: none runs, it is one of the trainer's, or it begins in
+    // a way this does not know. canFailMission: whether it could.
+    bool failMission();
+    bool canFailMission();
     bool missionReplay(); // a story mission is replayed (Experimental > Missions): the script's state is put back after it
     // [sa] Achievement pop-ups (core/achievements/card.h): a frontend sound of the game's own menu bank through the trainer beep's path
     // (a game-thread job; not without a player ped); true when it was sent. And: the game's picture is hidden by a full-screen menu,
