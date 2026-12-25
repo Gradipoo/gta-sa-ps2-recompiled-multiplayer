@@ -285,7 +285,7 @@ meanwhile. Only the station is the same, not the song or its second: every game 
 - *Whole map open*: on at the start. Everybody can go to every city: no roadblocks, and no police because a part of the map is still closed in their own
   story. It is lent, not given: your save and your story stay as they are. If the game ends, or the host turns this off, while you are in a part that is
   closed for you, you read it and have three minutes to drive back before the police come. The roadblocks return once you are home. Three things follow your own
-  story all the time: where trains stop, which flights are sold, and who drives on the Gant Bridge.
+  story all the time: where trains stop, which flights are sold, and who drives on the Gant Bridge. The [Open map mod](mods/open-map.md) does the same when you play alone.
 
 **Skins.** Everybody sees you as the person you play in your own game: CJ, or the pedestrian you picked under F5 > Player > Skin. A person who
 comes from a mod is shown as CJ, as the others may not have that mod.

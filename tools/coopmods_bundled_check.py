@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Co-op mod folders the game ships (src/game/sa_coopmods_bundled.cpp): the copies of examples/mods/trash-talk/mod.ini and
-examples/mods/wingman/mod.ini built into the game (src/game/sa_coopmods_bundled.inc) match the examples, and the game puts a
+"""Co-op mod folders the game ships (src/game/sa_coopmods_bundled.cpp): the copies of the mod.ini files of
+examples/mods/trash-talk, wingman and open-map built into the game (src/game/sa_coopmods_bundled.inc) match the examples, and the game puts a
 missing folder into the mods folder by itself without touching one that is there. No game, no disc.
 
     python3 tools/coopmods_bundled_check.py           # check
@@ -17,7 +17,7 @@ import headless  # noqa: E402
 
 ROOT = headless.ROOT
 INC = os.path.join(ROOT, "src", "game", "sa_coopmods_bundled.inc")
-MODS = ("trash-talk", "wingman")
+MODS = ("trash-talk", "wingman", "open-map")
 DELIM = "SAMODINI"
 
 

@@ -105,6 +105,7 @@
 #include "game/sa_emotes.h"     // [sa] online co-op mod: emotes NPCs react to (coop.emotes, off by default)
 #include "game/sa_trashtalk.h"  // [sa] online co-op: CJ Trash Talk
 #include "game/sa_wingman.h"    // [sa] online co-op: Wingman
+#include "game/sa_openmap.h"   // [sa fork] the Open map mod
 #include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
 #include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
 #include "game/sa_coop_bridge.h" // [sa fork] our co-op mods over upstream's multiplayer, Story together
@@ -1083,7 +1084,7 @@ int main(int argc, char *argv[])
             sa::texmod::registerFormats(); // [sa] loose .png / .dds / .tga replace named textures (SA_TEXMOD=0: off)
             sa::sfxmod::registerFormats(); // [sa] loose .wav / .ogg / .mp3 in the PC bank layout replace sounds (SA_SFXMOD=0: off)
             sa::textmod::registerFormats(); // [sa] .fxt / PC .gxt text tables merged by key into the game's text (SA_TEXTMOD=0: off)
-            gtasa::coopmods::seedModFolders(modsRoot); // [sa] the shipped co-op mod folders (trash-talk, wingman) when missing
+            gtasa::coopmods::seedModFolders(modsRoot); // [sa] the shipped co-op mod folders (trash-talk, wingman, open-map) when missing
             gtasa::modmgr::bootInstall(modsRoot); // [sa] mods dropped while the game was closed are installed before the scan
             mods = std::make_unique<gtasa::mods::ModDisc>(iso, modsRoot, gtasa::mods::languagesDirectory(data));
             gtasa::mods::install(mods.get());
@@ -1201,6 +1202,7 @@ int main(int argc, char *argv[])
         ui::mppage::install();  // [sa] the `mppage` control command (the Multiplayer page)
         ui::achpage::install(); // [sa] the `achpage` control command (the Achievements page)
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
+        gtasa::openmap::install(); // [sa fork] the Open map mod (examples/mods/open-map; off until switched on); `openmap`
         gtasa::net::install(runtime, SA_BUILD_VERSION); // [sa] multiplayer (docs/MULTIPLAYER.md): off unless SA_NET_HOST / SA_NET_JOIN; `net`
         gtasa::net::freeroam::install(runtime); // [sa] SA_NET_FREEROAM=1: a new game without the opening mission; `freeroam`
         // [sa fork] our co-op mods, over upstream's multiplayer (sa_coop_bridge.h)

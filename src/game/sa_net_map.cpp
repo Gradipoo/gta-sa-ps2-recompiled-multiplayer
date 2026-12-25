@@ -168,6 +168,8 @@ namespace gtasa::net::wholemap
         g_graceUntil = g_homeSince = 0;
     }
 
+    bool storyKeepsClosed() { return opened() < 2; }
+
     std::string report()
     {
         std::string t = sa_str::fmt<128>("ok open=%d police=%d stat=%d closed=%d", g_open, !g_noPolice.load(), opened(), inClosedPart());
