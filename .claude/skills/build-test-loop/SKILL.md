@@ -84,6 +84,8 @@ for their own reasons cost reruns as well. So:
 3. **Jump, don't drive.** `stage.py mission 17` starts a mission at its marker and fails unless every friend has it; `stage.py abort` puts
    the story back for the next try. Do not jump *inside* a mission's script: that makes faults no player can meet. A fault that was only
    seen after a jump is checked once from the real marker before anybody works on it.
+   The same goes for every other command: do by command only what a player could do at that moment, and only once the script waits for it.
+   Targets destroyed by command during a scene once made a mission skip the step that gives the camera back, and that held up a release.
 4. **Wait in fast-forward, judge in real time.** `stage.py wait 60` runs a minute of game time as fast as the computer can. The network
    keeps to the real clock, so movement, shooting, sync, scenes and frame rate are never judged in it.
 5. **Wait for a state, not for a time.** Ask the game until it is so, with a limit (`gamectl.until`). A fixed sleep is too long on a fast
