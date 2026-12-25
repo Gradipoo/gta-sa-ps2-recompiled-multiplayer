@@ -652,7 +652,7 @@ namespace gtasa::wingman
         };
         std::vector<Follower> g_followers;
         uint32_t g_recruits = 0;
-        bool follows(uint32_t h)
+        bool walksAlong(uint32_t h)
         {
             return h && std::any_of(g_followers.begin(), g_followers.end(), [h](const Follower &f) { return f.ped == h; });
         }
@@ -709,7 +709,7 @@ namespace gtasa::wingman
             const int64_t now = msNow();
             if (personTaken(c.owner, c.ped, c.id))
                 a.value = 2;
-            else if (!e || hpOf(e) <= 0.0f || inCar(e) || isFan(c.owner, c.ped) || follows(h) || (g_noListen.count(c.ped) && g_noListen[c.ped] > now))
+            else if (!e || hpOf(e) <= 0.0f || inCar(e) || isFan(c.owner, c.ped) || walksAlong(h) || (g_noListen.count(c.ped) && g_noListen[c.ped] > now))
                 a.value = 0;
             else
             {
@@ -754,7 +754,7 @@ namespace gtasa::wingman
                 uint16_t pid = (uint16_t)(slot << 8 | p.ram[p.flags + slot]);
                 if (networld::isCopy(ent) && !networld::copyKey(slot << 8 | p.ram[p.flags + slot], o, pid))
                     continue;
-                if (isFan(o, pid) || personTaken(o, pid, 0) || follows(handleOf(ent)))
+                if (isFan(o, pid) || personTaken(o, pid, 0) || walksAlong(handleOf(ent)))
                     continue;
                 const float ds = d2(q[0], q[1], sp[0], sp[1]);
                 const float dx = q[0] - sp[0], dy = q[1] - sp[1], dd = std::sqrt(std::max(ds, 1e-4f));
@@ -1257,7 +1257,7 @@ namespace gtasa::wingman
         void askAlong(uint32_t h, int64_t now)
         {
             const uint32_t e = entityOf(h);
-            if (follows(h))
+            if (walksAlong(h))
             {
                 g_recruitWhy = "sent_off";
                 std::erase_if(g_followers, [h](const Follower &f) { return f.ped == h; });
@@ -1332,7 +1332,7 @@ namespace gtasa::wingman
             float personDist = 0, op[3], mp[3];
             const uint32_t person = g_facedTest >= 0 ? 0 : facedPerson(personDist);
             // the nearer of the two; somebody who follows already does not stand in the way of a CJ
-            if (other >= 0 && person && !follows(person) && playerAt(other, op) && posOf(cjEntity(), mp) && d2(op[0], op[1], mp[0], mp[1]) > personDist * personDist)
+            if (other >= 0 && person && !walksAlong(person) && playerAt(other, op) && posOf(cjEntity(), mp) && d2(op[0], op[1], mp[0], mp[1]) > personDist * personDist)
                 other = -1;
             if (other < 0 && person)
             {
