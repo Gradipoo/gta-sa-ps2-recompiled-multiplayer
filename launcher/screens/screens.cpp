@@ -533,7 +533,8 @@ namespace screens
             if (platform::openFileDialog(picked, trf("Choose your {0} disc (PS2, USA, {1})", {core::openTitle().discName, core::openTitle().version}).c_str(),
                                          {{tr("PS2 disc image (*.iso, *.chd)").c_str(), "*.iso;*.chd"}, {tr("All files").c_str(), "*"}}))
             {
-                shell.app->chooseDisc(picked);
+                if (!shell.app->offerDisc(picked))
+                    return; // the disc from before stays, and a toast says why
                 if (!shell.app->disc.ok)
                     openSetup(kStepDisc);
                 else if (launcher::caps().hasPackImport && !shell.app->packStatus.ready())
@@ -1001,7 +1002,8 @@ namespace screens
                     installMods(in.dropped); // every file of the drop, one command
                 break;
             }
-            app.chooseDisc(file);
+            if (!app.offerDisc(file))
+                break; // not a disc: the one from before stays, and a toast says why
             if (app.partTab)
                 break; // the part has said what it did with it
             if (!app.disc.ok)

@@ -476,6 +476,8 @@ FRAME GENERATION (LOSSLESS SCALING)	ГЕНЕРАЦИЯ КАДРОВ (LOSSLESS SC
 Fastest	Самый быстрый
 File found, not checked yet	Файл найден, ещё не проверен
 File not found	Файл не найден
+This is a folder. Choose the disc image itself (.iso or .chd).	Это папка. Выберите сам образ диска (.iso или .chd).
+Still using {0}.	По-прежнему используется {0}.
 File not found: {0}	Файл не найден: {0}
 File: {0}	Файл: {0}
 Files	Файлы

@@ -476,6 +476,8 @@ FRAME GENERATION (LOSSLESS SCALING)	FRAME GENERATION (LOSSLESS SCALING)
 Fastest	Più veloce
 File found, not checked yet	File trovato, non ancora controllato
 File not found	File non trovato
+This is a folder. Choose the disc image itself (.iso or .chd).	Questa è una cartella. Scegli l'immagine del disco (.iso o .chd).
+Still using {0}.	Resta in uso {0}.
 File not found: {0}	File non trovato: {0}
 File: {0}	File: {0}
 Files	File
