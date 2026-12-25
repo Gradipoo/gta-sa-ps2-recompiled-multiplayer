@@ -116,7 +116,7 @@ namespace gtasa::coopstory
             uint32_t missionSeq = 0, cutSeq = 0;
             bool inCut = false, sawThread = false;
             bool cutLoads = false, cutHeld = false; // [sa fork] LOAD_CUTSCENE ran, its start is to come; the host cannot move meanwhile: it is told
-            bool shared = false; // the mission was started while this game hosted: its cutscenes are everyone's
+            bool shared = false; // one of the story's, not started as a joiner: everyone's while this game hosts (also when it was opened later)
             uint8_t ended = 0;
             char cutName[9] = {};
             int quiet = 0; // frames with no mission thread and ONMISSION clear
@@ -177,6 +177,7 @@ namespace gtasa::coopstory
             uint8_t ended = 0, votes = 0xFF, wantedSeq = 0; // wantedSeq: [sa fork]
             bool passedShown = false; // the host's current mission showed "mission passed" here (no "mission is over" toast after it)
             bool first = true;
+            bool late = false; // [sa fork] came in the middle of the host's mission: still to be put beside the host
             char missionText[9] = {};
             char specials[10][9] = {};
             // the host's cutscene played on this game: none, loading (02E4 .. 02E5), playing (02E7 .. 02EA)
@@ -658,7 +659,7 @@ namespace gtasa::coopstory
             {
                 const bool thread = missionThread();
                 L.sawThread |= thread;
-                L.quiet = (!thread && !onMissionVar() && L.sawThread) ? L.quiet + 1 : 0;
+                L.quiet = (!thread && (!onMissionVar() || net::missionsHeld()) && L.sawThread) ? L.quiet + 1 : 0; // [sa fork] held: ONMISSION is a joiner's lock by now
                 if (L.quiet >= kEndQuietFrames)
                 {
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
@@ -668,6 +669,8 @@ namespace gtasa::coopstory
                     L.inCut = L.cutLoads = L.cutHeld = false;
                 }
             }
+            if (!g_online && !A.frozenCut) // [sa fork] offline the own mission is only watched
+                return;
             if (g_online && g_host)
             {
                 if (L.inCut && L.shared && playersLocked() > 1)
@@ -713,11 +716,17 @@ namespace gtasa::coopstory
                 return;
             }
             hostStandsLocked(); // keeps its time
+            if (A.first && L.mission >= 0 && !A.frozenCut) // [sa fork] this player's own mission is still being ended: the host's comes after it
+                return;
             if (A.first || H.missionSeq < A.missionSeq) // what the host did before this game joined (its offline opening missions too) is not news
             {
                 A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq, A.passSeq = H.passSeq, A.jumpSeq = H.jumpSeq, A.wantedSeq = H.wantedSeq;
                 if (H.flags & kOnMission) // but the mission the group is on is: beside the host, with its latest text
-                    --A.missionSeq, A.textSeq -= H.textSeq ? 1u : 0u;
+                {
+                    A.late = true, A.textSeq -= H.textSeq ? 1u : 0u;
+                    std::fprintf(stderr, "[coopstory] joined in the middle of the host's mission %d\n", H.mission);
+                    trainer::showToast("Your friends are on a mission: you join them", 5.0f);
+                }
             }
             // the mission's text table, then its texts (PRINT_NOW / PRINT_BIG / PRINT_HELP by key, in this game's language)
             if ((H.flags & kOnMission) && H.missionText[0] && std::strncmp(H.missionText, A.missionText, 8) != 0)
@@ -904,6 +913,16 @@ namespace gtasa::coopstory
                     besideHostLocked(true);
                 A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
             }
+            // [sa fork] who came in the middle of the mission: beside the host, as soon as that is a place to be put. Then as after the hospital: looked at
+            // three times more, for a host who was in the air or at sea
+            if (A.late && !(H.flags & kOnMission))
+                A.late = false;
+            else if (A.late && !scene && !A.frozenCut && H.area == 0 && trainer::playerReady())
+            {
+                std::fprintf(stderr, "[coopstory] came late: beside the host\n");
+                besideHostLocked();
+                A.late = false, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = true, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
+            }
             if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)
             {
                 A.votes = H.votes;
@@ -1015,8 +1034,8 @@ namespace gtasa::coopstory
             size_t len = 0;
             if (!intOperand(p, 20, idx, len))
                 return;
-            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true, L.cutLoads = L.cutHeld = false;
-            L.shared = g_online && g_host && storyMission(idx);
+            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, g_dirty = true, L.inCut = L.cutLoads = L.cutHeld = false;
+            L.shared = (!g_online || g_host) && storyMission(idx); // [sa fork] offline too: the game may be opened in the middle of it
             L.missionSeq += L.shared ? 1u : 0u;
             L.limits = {}, L.doors = {}; // [sa fork]
             hud::forgetMine(), props::forgetMine(), marks::forgetMine(), scene::forgetMine(), build::forgetMine();
@@ -1219,6 +1238,16 @@ namespace gtasa::coopstory
         btns |= crossMask; // the game does not see it: a vote, not a skip
     }
 
+    bool ownMissionFree() // [sa fork]
+    {
+        OwnMission m;
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            m.index = L.mission, m.scene = L.inCut || L.cutLoads;
+        }
+        m.scene = m.scene || r16(addr::kPad0DisableControls) || (span(addr::kFadeValue, 1) && ram()[addr::kFadeValue]);
+        return mayInterrupt(m);
+    }
     bool holdOwnStory() { return g_joinedA.load(std::memory_order_relaxed); }
     bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
     bool followsMission() { return g_followsA.load(std::memory_order_relaxed) && g_joinedA.load(std::memory_order_relaxed); }
@@ -1282,7 +1311,7 @@ namespace gtasa::coopstory
                 return;
             StateMsg s{};
             s.sub = kSubState;
-            // only a mission started while hosting is the group's (not the host's own opening PROLOG1 still playing when a friend
+            // only one of the story's missions is the group's (not the host's own opening PROLOG1 still playing when a friend
             // joins: a joiner loading that copy on top of its own crashed in CWorld::Remove, seen live)
             const bool shared = L.mission >= 0 && L.shared;
             s.flags = (uint8_t)((shared ? kOnMission : 0) | (shared && L.inCut ? kInCutscene : 0) | (shared && L.cutHeld && !L.inCut ? kLoadsCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));

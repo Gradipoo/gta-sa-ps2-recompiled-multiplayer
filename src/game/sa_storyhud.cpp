@@ -100,6 +100,8 @@ namespace gtasa::coopstory::hud
             if (!g_making)
                 return;
             g_making = false;
+            if (g_mine.size() >= 200) // nobody is told of them while this game is on its own
+                std::erase_if(g_mine, [](uint32_t w) { return !traceOf(w); });
             for (uint32_t s = 0; s < n::kTraceCount; ++s)
                 if (inUse(s) && !g_before[s])
                 {

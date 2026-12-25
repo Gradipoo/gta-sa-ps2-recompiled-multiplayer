@@ -614,8 +614,7 @@ namespace gtasa::net::coop
             if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
             {
                 const uint32_t script = getRegU32(ctx, 4);
-                if (g_in)
-                    coopstory::observe(script);
+                coopstory::observe(script); // offline too: a game may be opened in the middle of a mission
                 puppet::observeScript(script); // CJ taking his phone out or putting it away (LocalState.phone)
             }
             o_processOneCommand(rdram, ctx, runtime);
@@ -650,6 +649,7 @@ namespace gtasa::net::coop
 #endif
     }
     bool storyTogether() { return g_storyHosting.load(std::memory_order_relaxed); }
+    bool storyWanted() { return g_storyOn.load(std::memory_order_relaxed); }
 }
 
 // ---- what our mods asked our old puppets and shared streets, answered from upstream's ghosts and streets ----

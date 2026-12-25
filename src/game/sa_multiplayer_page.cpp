@@ -51,7 +51,8 @@ namespace ui::mppage
         [[maybe_unused]] constexpr const char *kReasons[] = {
             TR_NOOP("It ended."), TR_NOOP("The game is full."), TR_NOOP("The two games are different versions. Both need the same one."),
             TR_NOOP("The host ended the game."), TR_NOOP("No connection to the other game."), TR_NOOP("The join code is wrong."),
-            TR_NOOP("That is no address. It looks like 192.168.1.20"), TR_NOOP("Finish or leave your mission first."),
+            TR_NOOP("That is no address. It looks like 192.168.1.20"), TR_NOOP("Finish your mission first, or switch on Story together: then your friends join you in it."),
+            TR_NOOP("Not at this moment of the mission. Try again when you can move, or after it."),
             TR_NOOP("Multiplayer: you are in"), TR_NOOP("Multiplayer ended"), TR_NOOP("Nobody answers there. Is the host's game open?"),
             TR_NOOP("The host has removed you from the game."), TR_NOOP("The host has blocked you. You cannot join this game."),
             TR_NOOP("The host has locked the game: nobody new gets in now."), TR_NOOP("The host said no."), TR_NOOP("The host is being asked..."),

@@ -14,7 +14,9 @@
 //     barber or a restaurant (each player walks in through the entrance), and one inside somewhere is not pulled out to regroup.
 // While joined, a game's own story does not start missions from CJ's front door (sa_networld.cpp holds INT's marker checks); the
 // host saves the story to its co-op card (sa_coopprofile.h), a joiner's own story save is never touched.
-// Nothing changes offline, or on a host alone in its game. Control channel: `coopstory` (status), `coopstory vote` (this game's
+// A game that is opened in the middle of a mission shares it from there on, and who comes in the middle of one is put beside the host once no
+// cutscene runs and the host is outside. A joiner's own mission ends as failed first (sa_net.cpp).
+// Nothing changes offline (the own mission is only watched), or on a host alone in its game. Control channel: `coopstory` (status), `coopstory vote` (this game's
 // player votes, as pressing Cross would).
 #pragma once
 
@@ -40,6 +42,9 @@ namespace gtasa::coopstory
     bool shareSpecials();
     bool specialReady(int model);
     bool followsMission(); // [sa fork] a joiner in the host's mission. Any thread
+    // [sa fork] This game's own mission is one that may go on while it begins to host, or be ended so that it can join, and it is no bad moment
+    // (sa_coopstory_core.h mayInterrupt). It is watched offline too, so that a game opened in the middle of a mission can share it. Any thread.
+    bool ownMissionFree();
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     using Packet = std::vector<uint8_t>;

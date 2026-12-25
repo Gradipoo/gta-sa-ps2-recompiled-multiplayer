@@ -56,6 +56,7 @@ namespace gtasa::net::coop
     void registerSettings(); // main thread, with the other settings
     void install(PS2Runtime &runtime); // the script hook sa_coopstory watches missions and cutscenes through (game thread)
     bool storyTogether();    // this game hosts with Story together on (any thread)
+    bool storyWanted();      // the switch, also before this game hosts (any thread)
 
     // the parts of a body (exposed for tests): one ModEvent each
     std::vector<sa_net::ModEvent> split(uint8_t type, uint16_t seq, const std::vector<uint8_t> &body, uint8_t to);

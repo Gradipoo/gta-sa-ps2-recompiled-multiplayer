@@ -134,6 +134,8 @@ namespace gtasa::coopstory::marks
         auto it = g_mine.find(which);
         if (it == g_mine.end())
         {
+            if (g_mine.size() >= 64) // nobody is told of them while this game is on its own: the old ones are still here
+                std::erase_if(g_mine, [now = sa_clock::nowMsF()](const auto &x) { return !(x.first & kCheckpointBit) && now - x.second.drawn > kDrawnMs; });
             if (g_mine.size() >= 64)
                 return;
             it = g_mine.emplace(which, Mine{}).first;
