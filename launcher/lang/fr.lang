@@ -207,6 +207,8 @@ Exported {0}	{0} exporté
 Extract the .iso from this archive first (7-Zip on Windows, the Archive Utility on a Mac, unzip or 7z on Linux).	Extrais d'abord l'.iso de cette archive (7-Zip sous Windows, l'Utilitaire d'archive sur Mac, unzip ou 7z sous Linux).
 Fastest	Le plus rapide
 File not found	Fichier introuvable
+This is a folder. Choose the disc image itself (.iso or .chd).	C'est un dossier. Choisis l'image disque elle-même (.iso ou .chd).
+Still using {0}.	{0} reste utilisé.
 File not found: {0}	Fichier introuvable : {0}
 Files	Fichiers
 Fingerprint {0}	Empreinte {0}

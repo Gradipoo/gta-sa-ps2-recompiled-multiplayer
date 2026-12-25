@@ -65,7 +65,7 @@ launcher then shows a tab per title. A game's own pages are files in its folder 
 2. **Disc**: drop your disc image on the window or choose it. The launcher reads `SYSTEM.CNF` and checks
    `SLUS_209.46`'s SHA-1 against the one supported build (GTA: San Andreas, PS2, USA, v1.03; the same check as
    `tools/sa_disc.py check` and the game's own). It names other discs (a PAL release, another GTA) and archives,
-   `.bin` images that need converting first. An `.iso` and the same disc as a `.chd` ([DISC.md](DISC.md)) are both right. A bare `SLUS_209.46` copied off the disc is recognised and
+   `.bin` images that need converting first. An `.iso` and the same disc as a `.chd` ([DISC.md](DISC.md)) are both right. A bare `SLUS_209.46` copied off the disc is recognised and A folder or another file dropped later never replaces a disc that works (`App::offerDisc`).
    verified, but the game also reads the disc's data while it runs, so the disc image itself is what is used. The chosen
    disc is remembered where it is, as `iso=` in the data home's `sa.ini` (where `build.py` and the game look), and
    checked again at every start; it is copied only when you ask (Settings > Your data, 4.5 GB, free space shown first). A disc in `SA_ISO`, or an `.iso`

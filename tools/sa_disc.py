@@ -123,6 +123,8 @@ def check(iso, games=("sa",)):
     Codes: ok, not_found, not_iso, not_ps2, other_release, unsupported_build. Reads SYSTEM.CNF and the ELF only (a
     second, not a hash of the whole image)."""
     _ = games
+    if os.path.isdir(iso):
+        return {"ok": False, "code": "not_iso", "message": "this is a folder: choose the disc image itself (.iso or .chd)"}
     if not os.path.isfile(iso):
         return {"ok": False, "code": "not_found", "message": "file not found: " + iso}
     ext = os.path.splitext(iso)[1].lower()

@@ -331,6 +331,8 @@ namespace launcher
 
     void App::startPrepare(bool android)
     {
+        if (!disc.ok) // "Try again" after the disc was lost: Setup's Disc step is what comes next
+            return say(tr("Choose your disc image first"));
         std::vector<std::string> args = {toolPath(root, "prepare.py"), pathText(iso), "--progress", "json"};
         if (!os::kWindows)
             args.push_back("--install-deps");

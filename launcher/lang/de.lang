@@ -207,6 +207,8 @@ Exported {0}	{0} exportiert
 Extract the .iso from this archive first (7-Zip on Windows, the Archive Utility on a Mac, unzip or 7z on Linux).	Entpacke zuerst die .iso aus dem Archiv (7-Zip unter Windows, das Archivdienstprogramm am Mac, unzip oder 7z unter Linux).
 Fastest	Am schnellsten
 File not found	Datei nicht gefunden
+This is a folder. Choose the disc image itself (.iso or .chd).	Das ist ein Ordner. Wähle das Disc-Image selbst (.iso oder .chd).
+Still using {0}.	{0} wird weiter verwendet.
 File not found: {0}	Datei nicht gefunden: {0}
 Files	Dateien
 Fingerprint {0}	Fingerabdruck {0}

@@ -163,6 +163,9 @@ namespace launcher
         DiscResult disc;
         bool discChecked = false, discFound = false; // found = picked by the scan, not the player
         void chooseDisc(const std::filesystem::path &path, bool byScan = false);
+        // a file the player dropped or picked: chosen as above, but one that isn't a disc never replaces a disc that works
+        // (it is said, and false comes back)
+        bool offerDisc(const std::filesystem::path &path);
         void scanForDisc();
         // a disc image the app owns (its data home; on a phone its Documents): a cut-off one can be deleted from the app
         std::vector<std::filesystem::path> appOwnedFolders() const;

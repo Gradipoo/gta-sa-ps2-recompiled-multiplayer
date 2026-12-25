@@ -476,6 +476,8 @@ FRAME GENERATION (LOSSLESS SCALING)	GENEROWANIE KLATEK (LOSSLESS SCALING)
 Fastest	Najszybszy
 File found, not checked yet	Plik znaleziony, jeszcze niesprawdzony
 File not found	Nie znaleziono pliku
+This is a folder. Choose the disc image itself (.iso or .chd).	To jest folder. Wybierz sam obraz płyty (.iso lub .chd).
+Still using {0}.	Nadal używany: {0}.
 File not found: {0}	Nie znaleziono pliku: {0}
 File: {0}	Plik: {0}
 Files	Pliki
