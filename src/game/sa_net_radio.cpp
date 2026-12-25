@@ -115,14 +115,15 @@ namespace gtasa::net::radio
             g_offMs = same ? have - want : 999999;
             if (song.whole(kSetLength) > 0 && want + 1500 > song.whole(kSetLength)) // it ends now: the queue is the same, the next word says how the next one runs
                 return true;
-            if (same && g_measure && std::abs(g_offMs) < 3000)
-                g_leadMs = std::clamp(g_leadMs - g_offMs / 2, 0, 4000);
+            if (same && g_measure && std::abs(g_offMs) < 5000)
+                g_leadMs = std::clamp(g_leadMs - g_offMs * 3 / 4, 0, 5000);
             g_measure = false;
             if (same && std::abs(g_offMs) <= kSlackMs)
                 return true;
             if (const int64_t id = static_cast<int64_t>(song.set[kSetStation]) << 32 | static_cast<uint32_t>(song.whole(kSetCurrent)); id != g_triesFor)
                 g_triesFor = id, g_tries = 0;
-            if (g_tries >= kTriesPerSong && (same || now - g_startedAt < 20000.0)) // a little off is better than one more gap
+            // a little off is better than one more gap. Far off (the driver has paused) or another song: again, less and less often
+            if (g_tries >= kTriesPerSong && ((same && std::abs(g_offMs) < 1500) || now - g_startedAt < 10000.0 * (g_tries - kTriesPerSong + 1)))
                 return true;
             ++g_tries;
             start(song, want, now);
