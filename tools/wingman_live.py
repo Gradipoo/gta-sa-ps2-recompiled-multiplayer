@@ -27,6 +27,7 @@ switch of their own. Steps (each prints ok / FAIL lines; summary.json in the run
   hostoff    the host turns Wingman off mid-combo: the combo ends everywhere, the joiners' switch follows"""
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -300,6 +301,12 @@ def main():
             p, q = where(g, h), where(g, cj(g))
             return bool(p and q) and ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 <= far
 
+        def look_at(g, q):  # `trainer tp` sets no direction
+            c = where(g, cj(g))
+            if c and q:
+                g.send("native 0173 %d %.1ff" % (cj(g), math.degrees(math.atan2(-(q[0] - c[0]), q[1] - c[1])) % 360.0))  # SET_CHAR_HEADING
+                time.sleep(0.3)
+
         for who in (0, 1):
             g, name = games[who], "host" if who == 0 else "joiner"
             x, y, z = SPOT
@@ -313,6 +320,7 @@ def main():
             host.send("native 01C2 %d" % p)  # MARK_CHAR_AS_NO_LONGER_NEEDED: of the streets, no script's
             host.send("native 05BA %d 6000" % p)  # TASK_STAND_STILL: does not wander off before the key
             time.sleep(2.0)
+            look_at(g, (x, y + 1.6))
             g.send("wingman join")
             ok = wait_for(lambda: any(f.get("in") == "1" for f in followers(g)), 6, 0.5)
             st = g.send("wingman")
@@ -329,12 +337,16 @@ def main():
             check(len(followers(g)) == 1, "follow: still a follower of the %s" % name)
             shots("02_follow_" + name)
             g.send("wingman health 100")
-            q, c = where(g, h), where(g, cj(g))
-            if q and c:  # face them: 1.5 m south of them, looking north
-                g.send("trainer tp %.1f %.1f %.1f 0" % (q[0], q[1] - 1.5, q[2]))
-                time.sleep(0.5)
+            tries = []  # they walk to their place beside the player meanwhile: look at where they are now, right before the key
+            while followers(g) and len(tries) < 5:
+                look_at(g, where(g, h))
+                p, c = where(g, h), where(g, cj(g))
                 g.send("wingman join")
-            check(wait_for(lambda: not followers(g), 4, 0.5), "follow: the key again sends them off (%s)" % field(g.send("wingman"), "recruit_why"))
+                time.sleep(1.0)
+                st = g.send("wingman")
+                tries.append("%s %s at %s from %s" % (field(st, "keys"), field(st, "recruit_why"), p, c))
+            summary["steps"]["send_off_" + name] = tries
+            check(not followers(g), "follow: the key again sends them off (%s)" % "; ".join(tries))
             g.send("native 009B %d" % h)  # DELETE_CHAR
             spawned.clear()
             time.sleep(1.0)
