@@ -2076,7 +2076,6 @@ Connection lost, looking for the host...	Verbindung verloren, der Gastgeber wird
 Copy invite	Einladung kopieren
 Paste invite	Einladung einfügen
 Share invite	Einladung teilen
-Copy the host's message first. This reads the address and the code out of it and joins.	Kopiere zuerst die Nachricht des Gastgebers. Adresse und Code werden daraus gelesen, dann trittst du bei.
 Finish your mission: multiplayer starts after it	Beende deine Mission: Danach startet der Mehrspieler
 Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	Freies Spiel hat eigene Spielstände. Speichere in einem Haus, etwa bei CJ in der Grove Street, und mach beim nächsten Mal dort weiter.
 Multiplayer starts by itself when you are in the game.	Der Mehrspieler startet von selbst, sobald du im Spiel bist.
@@ -2092,7 +2091,6 @@ The share menu does not open. Copy the invite instead.	Das Teilen-Menü öffnet 
 Try again: Settings > Multiplayer	Nochmal versuchen: Einstellungen > Mehrspieler
 From the moment you host or join, achievements are off until you close the game.	Sobald du ein Spiel öffnest oder beitrittst, sind Erfolge aus, bis du das Spiel schließt.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Du hast noch keine Einladung kopiert. Kopiere die ganze Nachricht des Gastgebers und drücke dann noch einmal.
-Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Deine Adressen und der Beitrittscode in einer Nachricht. Schick sie deinen Freunden: Sie drücken Einladung einfügen.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Dein Spiel ist offen, hat jetzt aber eine andere Adresse. Schick eine neue Einladung: Einstellungen > Mehrspieler
 {0} has other mods: houses, roads, cars and scripts can differ	{0} hat andere Mods: Häuser, Straßen, Autos und Skripte können anders sein
 {0} has other script or car mods: things can differ	{0} hat andere Skript- oder Auto-Mods: Manches kann anders sein
@@ -2114,7 +2112,6 @@ Play with up to seven friends in your network: start a game for others or join o
 Player {0}	Spieler {0}
 Press again	Noch einmal drücken
 Start the game for others	Das Spiel für andere öffnen
-Tell it to the people you play with.	Sag ihn den Leuten, mit denen du spielst.
 That is no address. It looks like 192.168.1.20	Das ist keine Adresse. Sie sieht so aus: 192.168.1.20
 The game is full.	Das Spiel ist voll.
 The host has switched the trainer off	Der Host hat den Trainer ausgeschaltet

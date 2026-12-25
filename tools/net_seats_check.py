@@ -339,18 +339,22 @@ def cinema(t):
         return (field(g, "cinema") or "0,0").split(",")[1] != "0"
 
     def seen(g):
-        """the camera from the middle of the driver's car, and the way it looks, all of one frame"""
+        """the camera from the middle of the driver's car, the way it looks, and when (ms, the computer's clock): all of one frame"""
         r = g.send("net")
         cam = [float(v) for v in re.search(r" cam=(\S+)", r).group(1).split(",")]
         here = parse_net(r)
         car = here["me"] if g is driver else here["others"].get(n)
-        return [cam[1 + k] - car[1 + k] for k in range(3)], cam[4:7]
+        return [cam[1 + k] - car[1 + k] for k in range(3)], cam[4:7], here["t"]
 
     def apart():
-        """how far each passenger's camera is from the driver's (m), and how much of the way they look is the same (1: all)"""
+        """how far each passenger's camera is from the driver's (m), and how much of the way they look is the same (1: all). None: a game
+        answered late, and the camera has moved on since; that says nothing about the picture"""
         got = {}
         together(*[lambda g=g: got.__setitem__(g, seen(g)) for g in t.games])
-        (at, way), out = got[driver], []
+        times = [got[g][2] for g in t.games]
+        if max(times) - min(times) > 100:
+            return None
+        (at, way, _), out = got[driver], []
         for g in (a, b):
             off = sum((x - y) ** 2 for x, y in zip(got[g][0], at)) ** 0.5
             out.append((off, sum(x * y for x, y in zip(got[g][1], way))))
@@ -358,18 +362,26 @@ def cinema(t):
 
     def same(seconds, metres, share):
         """share of the looks at which both passengers have the driver's picture; around a cut one is a moment behind"""
-        good = all_ = 0
-        end = time.time() + seconds
-        while time.time() < end:
-            all_ += 1
-            good += all(off < metres and turn > 0.9 for off, turn in apart())
+        good, looks, late, start = 0, 0, 0, time.time()
+        # on a slow computer one look takes seconds: it goes on until there are enough to judge by
+        while time.time() < start + seconds or (looks < 6 and time.time() < start + 60):
+            now = apart()
+            if now is None:
+                late += 1
+                continue
+            looks += 1
+            if all(off < metres and turn > 0.9 for off, turn in now):
+                good += 1
+            else:
+                print("     look %d, %.1f s: %s" % (looks, time.time() - start, ", ".join("%.2f m apart, way %.3f" % one for one in now)))
             time.sleep(0.15)
-        return check(all_ > 5 and good >= share * all_, "cinema: both see the driver's picture in %d of %d looks" % (good, all_))
+        return check(looks > 5 and good >= share * looks, "cinema: both see the driver's picture in %d of %d looks (%d more were not of one moment)" % (good, looks, late))
 
     zoom(driver, 2)
     t.drive(driver, SULTAN)
     zoom(a, 0), zoom(b, 3)
-    check(t.board(a, driver) and t.board(b, driver, -2.5), "cinema: two friends in the driver's car")
+    if not check(t.board(a, driver) and t.board(b, driver, -2.5), "cinema: two friends in the driver's car: %s" % " / ".join(t.all_how())):
+        return t.foot()  # nothing below means anything then
     time.sleep(2)
     check(not tells() and not follows(a) and not follows(b), "cinema: off, everybody has a view of their own")
     zoom(driver, 5)
@@ -390,8 +402,10 @@ def cinema(t):
     a.send("press F 200")
     check(waitFor(lambda: t.how(a) == "foot" and not follows(a), 8) and follows(b), "cinema: who gets out has their own camera, the other one goes on")
     zoom(a, 2)
+    t.foot(a)  # not in the way of the driver's door
     driver.send("press F 200")
-    check(waitFor(lambda: t.how(driver) == "foot" and not follows(b), 8), "cinema: the driver gets out: over for the one who stays in")
+    check(waitFor(lambda: t.how(driver) == "foot", 12), "cinema: the driver gets out: %s" % " / ".join(t.all_how()))
+    check(waitFor(lambda: not follows(b), 3), "cinema: and it is over for the one who stays in: %s, %s" % (field(driver, "cinema"), field(b, "cinema")))
     zoom(driver, 2)
     t.well("cinema")
 
