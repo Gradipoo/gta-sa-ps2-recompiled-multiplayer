@@ -23,9 +23,12 @@ import sa_disc  # noqa: E402
 import scm_convert as scm  # noqa: E402
 
 GOTO, IF_FALSE, GOSUB = 0x0002, 0x004D, 0x0050
+SWITCH = {0x0871: range(3, 18, 2), 0x0872: range(1, 18, 2)}  # which operands are places: the default, then one behind each case
+LAST_GAME = 0x0A49  # the ids above are CLEO's
 SCENES = {0x02E7: "START_CUTSCENE", 0x02E8: "GET_CUTSCENE_TIME", 0x02E9: "HAS_CUTSCENE_FINISHED"}  # not in the hand-written table
+GUESSED = "(length guessed)"
 STEP = re.compile(r"^(IS_|HAS_|LOCATE_|DOES_|WAIT$|PRINT|LOAD_CUTSCENE|START_CUTSCENE|CLEAR_CUTSCENE|ANDOR|RETURN|TERMINATE|ADD_BLIP|CREATE_|"
-                  r"LOAD_MISSION_AUDIO|PLAY_MISSION_AUDIO|FAIL|.*MISSION_PASSED|.*COORDINATES)")
+                  r"SWITCH_|LOAD_MISSION_AUDIO|PLAY_MISSION_AUDIO|FAIL|.*MISSION_PASSED|.*COORDINATES)")
 
 
 def values(d, p, count_end):
@@ -59,6 +62,30 @@ def values(d, p, count_end):
     return out, whole
 
 
+def commands(table):
+    """every command of the game with its operands: the hand-written tables first, the one read from the disc for the rest"""
+    ops = cleo_survey.load_table()
+    ops.update({i: o for i, o in cleo_survey.load_table(cleo_survey.PLUS_TABLE).items() if i <= LAST_GAME})  # the switch
+    return cleo_survey.add_arity(ops, table)
+
+
+def guess(d, p, known):
+    """length of the command at p whose operands are not known: the shortest one behind which three known commands follow (or the end)"""
+    q = p + 2
+    for _ in range(20):
+        at = q
+        try:
+            for _ in range(3):
+                if at == len(d):
+                    break
+                at += cleo_survey.decode(d, at, int.from_bytes(d[at:at + 2], "little") & 0x7FFF, known)[0]
+            return q - p
+        except (cleo_survey.Bad, KeyError):
+            pass
+        q = cleo_survey.operand(d, q, "a")[0]
+    return None
+
+
 def listing(d, number, ops, conditions=()):
     """[(offset, id, negated, name, operands, jump target or None, is a condition)] of a mission, and the offset where decoding stopped (or None)"""
     offs = scm.parse_header(d)["mission_offsets"]
@@ -66,26 +93,34 @@ def listing(d, number, ops, conditions=()):
         raise scm.Bad("no mission %d: the file has %d" % (number, len(offs)))
     base = offs[number]
     end = min([o for o in offs if o > base] + [len(d)])
+    known = {i: o for i, o in ops.items() if o["cls"] != "Special"}
     p, rows = base, []
     while p < end:
         op = struct.unpack_from("<H", d, p)[0] & 0x7FFF if p + 2 <= end else None
+        if op not in ops:
+            return rows, p - base
         # a special one without a hand-written entry: how much follows it is not known (0x02E7-0x02E9 only fail inside a running game)
-        if op not in ops or (ops[op]["cls"] == "Special" and op not in cleo_survey.NOT_IN_GAME):
-            return rows, p - base
+        guessed = ops[op]["cls"] == "Special" and op not in cleo_survey.NOT_IN_GAME
         try:
-            q = p + cleo_survey.decode(d, p, op, ops)[0]
+            n = guess(d[:end], p, known) if guessed else cleo_survey.decode(d, p, op, ops)[0]
         except cleo_survey.Bad:
+            n = None
+        if n is None:
             return rows, p - base
+        q = p + n
         words, whole = ([], {}) if "r" in ops[op]["sig"] else values(d, p + 2, q)
         to = -whole[0] if op in (GOTO, IF_FALSE, GOSUB) and whole.get(0, 0) < 0 else None  # negative: from the mission's own start
-        name = SCENES.get(op, ops[op]["name"])
+        for i in SWITCH.get(op, ()):
+            if whole.get(i, 0) < 0:
+                words[i] = "L_%d" % -whole[i]
+        name = SCENES.get(op, ops[op]["name"]) + (GUESSED if guessed else "")
         rows.append((p - base, op, bool(d[p + 1] & 0x80), name, words, to, op in conditions))
         p = q
     return rows, None
 
 
 def show(rows, everything=False):
-    marks, out = {r[5] for r in rows if r[5] is not None}, []
+    marks, out = {r[5] for r in rows if r[5] is not None} | {int(w[2:]) for r in rows for w in r[4] if w.startswith("L_")}, []
     for at, op, negated, name, words, to, cond in rows:
         if at in marks:
             out.append("L_%d:" % at)
@@ -136,13 +171,18 @@ def main(argv=None):
     table = operand_table(img)
     with open(table) as f:
         conditions = {int(line.split()[0], 16) for line in f if not line.startswith("#") and "cond" in line.split()[2:]}
+    data = img.read_file(script)
     try:
-        rows, stop = listing(img.read_file(script), a.number, cleo_survey.add_arity(cleo_survey.load_table(), table), conditions)
+        rows, stop = listing(data, a.number, commands(table), conditions)
     except scm.Bad as e:
         sys.exit("error: %s" % e)
     print("\n".join(show(rows, a.all)))
+    guessed = sorted({"%04X" % r[1] for r in rows if r[3].endswith(GUESSED)})
+    if guessed:
+        print("(the length of these commands was guessed from what follows them: %s)" % ", ".join(guessed))
     if stop is not None:
-        print("(not decoded from %d on: %d commands before it)" % (stop, len(rows)))
+        at = scm.parse_header(data)["mission_offsets"][a.number] + stop
+        print("(not decoded from %d on, command %04X: %d commands before it)" % (stop, int.from_bytes(data[at:at + 2], "little") & 0x7FFF, len(rows)))
         return 1
     return 0
 

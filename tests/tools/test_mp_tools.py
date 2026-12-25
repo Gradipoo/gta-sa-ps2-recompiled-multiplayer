@@ -93,18 +93,26 @@ class Steps(unittest.TestCase):
     def test_a_loop_that_waits(self):
         # 0: WAIT 0; 4: IF not 0256 $8; GOTO_IF_FALSE -> 0; PRINT_NOW 'HELLO' 3000 1; then a command nobody knows
         code = (b"\x01\x00\x04\x00" + b"\x56\x82\x02\x08\x00" + b"\x4d\x00\x01" + struct.pack("<i", 0) + b"\x02\x00\x01" + struct.pack("<i", -4)
-                + b"\xbc\x00\x09HELLO\0\0\0\x05\xb8\x0b\x04\x01" + b"\x48\x0a\x04\x07\x02\x10\x00" + b"\x47\x0a\x04\x01")
+                + b"\xbc\x00\x09HELLO\0\0\0\x05\xb8\x0b\x04\x01" + b"\x48\x0a\x04\x07\x02\x10\x00" + b"\x46\x0a\x04\x01")
         # the game's own operand table calls GOTO_IF_FALSE special and leaves its length open: the hand-written table has to win
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
-            f.write("# id kinds\n0001 n\n0256 n cond\n004D n special\n0002 n special\n00BC snn\n0A48 nN\n0A47 n special\n")
+            f.write("# id kinds\n0001 n\n0256 n cond\n004D n special\n0002 n special\n00BC snn\n0A48 nN\n0871 n special\n0A47 n special\n")
         self.addCleanup(os.remove, f.name)
-        ops = cleo_survey.add_arity(cleo_survey.load_table(), f.name)
+        ops = mission_steps.commands(f.name)
         d = self.script(code)
         rows, stop = mission_steps.listing(d, 0, ops, {0x0256})
         self.assertEqual(stop, len(code) - 4)
         self.assertEqual(mission_steps.show(rows), ["     0  WAIT 0", "L_4:", "     4  NOT IS_PLAYER_PLAYING $8", "    16  goto L_4   loop", "    23  PRINT_NOW 'HELLO' 3000 1"])
         with self.assertRaises(mission_steps.scm.Bad):
             mission_steps.listing(d, 1, ops)
+        # a switch: value $8, one case, a default at 0, case 5 at 8; then a special command of unknown length in front of known ones
+        word = lambda n: b"\x01" + struct.pack("<i", n)  # noqa: E731
+        switch = b"\x71\x08\x02\x08\x00\x04\x01\x04\x01" + word(-4) + b"\x04\x05" + word(-8) + (b"\x04\xff" + word(0)) * 6
+        rows, stop = mission_steps.listing(self.script(b"\x01\x00\x04\x00" * 3 + switch + b"\x47\x0a\x04\x01" + b"\x01\x00\x04\x00" * 3), 0, ops)
+        self.assertIsNone(stop)
+        self.assertEqual(rows[3][4][:6], ["$8", "1", "1", "L_4", "5", "L_8"])
+        self.assertEqual([r[3] for r in rows[4:]], ["CMD_0A47" + mission_steps.GUESSED] + ["WAIT"] * 3)
+        self.assertEqual(mission_steps.show(rows)[:5], ["     0  WAIT 0", "L_4:", "     4  WAIT 0", "L_8:", "     8  WAIT 0"])
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in game is a script, which Windows does not start as a program")
