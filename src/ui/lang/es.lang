@@ -2076,7 +2076,6 @@ Connection lost, looking for the host...	Conexión perdida, buscando al anfitri�
 Copy invite	Copiar invitación
 Paste invite	Pegar invitación
 Share invite	Compartir invitación
-Copy the host's message first. This reads the address and the code out of it and joins.	Copia primero el mensaje del anfitrión. De ahí se leen la dirección y el código, y entras.
 Finish your mission: multiplayer starts after it	Termina tu misión: el multijugador empieza después
 Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	El juego libre tiene sus propias partidas guardadas. Guarda en una casa, como la de CJ en Grove Street, y sigue desde ahí la próxima vez.
 Multiplayer starts by itself when you are in the game.	El multijugador empieza solo cuando estés en el juego.
@@ -2092,7 +2091,6 @@ The share menu does not open. Copy the invite instead.	El menú de compartir no 
 Try again: Settings > Multiplayer	Inténtalo de nuevo: Ajustes > Multijugador
 From the moment you host or join, achievements are off until you close the game.	Desde que abres una partida o te unes, los logros se apagan hasta que cierres el juego.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Aún no has copiado una invitación. Copia el mensaje entero del anfitrión y pulsa esto otra vez.
-Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Tus direcciones y el código de acceso en un mensaje. Envíalo a tus amigos: ellos pulsan Pegar invitación.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Tu partida está abierta, pero su dirección ahora es otra. Envía otra invitación: Ajustes > Multijugador
 {0} has other mods: houses, roads, cars and scripts can differ	{0} tiene otros mods: casas, calles, coches y scripts pueden ser distintos
 {0} has other script or car mods: things can differ	{0} tiene otros mods de scripts o coches: algunas cosas pueden ser distintas
@@ -2114,7 +2112,6 @@ Play with up to seven friends in your network: start a game for others or join o
 Player {0}	Jugador {0}
 Press again	Pulsa otra vez
 Start the game for others	Abrir la partida a los demás
-Tell it to the people you play with.	Díselo a las personas con las que juegas.
 That is no address. It looks like 192.168.1.20	Eso no es una dirección. Tiene esta forma: 192.168.1.20
 The game is full.	La partida está completa.
 The host has switched the trainer off	El anfitrión ha desactivado el trainer
