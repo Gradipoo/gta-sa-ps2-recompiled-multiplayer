@@ -12,7 +12,7 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 
 - **No meeting point.** The game never contacts a server. Hosting asks your router to open the port (UPnP, NAT-PMP or PCP; `SA_NET_NO_PORTMAP=1` stops it), and the page shows an **Internet join code** such as `ABCDE-FGH23-K7M2-PQRS`: the router's public address plus the game's secret code in one. Friends type it under **Join with a code**.
 - **Story together** (the host's rules, `coop.story_together`, `SA_NET_STORY=1`, off by default): the host's story missions stay open and the group plays them. Joiners are put beside the host when a mission starts, cutscenes hold everyone, and skipping one is a vote (`coopstory`, `coopstory vote`). A joiner's own story stays locked, but everybody gets the cash of a mission passed. Without it, upstream's rule stands: no missions while connected.
-- **Joining during a mission.** Friends can come at any time while the host is on a mission: they are put beside the host as soon as no cutscene runs and the host is outside, with the mission's markers, clock, texts and things. With Story together on, a host can also open the game in the middle of a mission, and it is shared from there on. Who joins from a mission of their own leaves it: once the host has let them in, and not before, it ends as failed, by its own script, and can be started again later. Neither goes in a scene (wait until you can move) nor in the opening of a new game, which has to run to its end. Who has lost the line and begun a mission meanwhile keeps it and comes back after it.
+- **Joining during a mission.** Friends can come at any time while the host is on a mission: they are put beside the host as soon as no cutscene runs and the host is outside, with the mission's markers, clock, texts and things. A host can also open the game in the middle of a mission, in a scene too, and it is shared from there on. Without Story together it is the only one: once it is over, no mission starts while connected. Who joins from a mission of their own leaves it: once the host has let them in, and not before, it ends as failed, by its own script, and can be started again later. That does not go in a scene (wait until you can move). Neither hosting nor joining goes in the opening of a new game, which has to run to its end. Who has lost the line and begun a mission meanwhile keeps it and comes back after it.
 - **The co-op card.** With a story save online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card. Free roam keeps its own card (`mc0_freeroam`), online and off.
 - **Each player's own CJ.** Every game sends its CJ's clothes, haircut and body (and the **Your CJ** look picker under More, `coop.character`); a ghost of CJ's model wears them (`puppet::dressPed`).
 - **Co-op mods**: Emotes, CJ Trash Talk and Wingman (F5 > Add-ons > Mods; the host's switches count for everyone). Their messages ride in mod events `0x53464300 + type` (`src/game/sa_coop_bridge.h`): 12 Trash Talk, 13 Emotes, 14 Wingman, 15 the host's mod list, 18 the story, 19 the phone and what a script has a player do, 20 a look, 21 the horn and the siren, 24 car damage, 25 a car's look, 26 who else sits in a car (a player's or one of the streets), 27 a swing, 28 the marker on the map, 29 the names of the mods, 30 the host's traffic and pedestrian density, 31 the fires on the ground.
@@ -67,7 +67,7 @@ Everything else is under *More options*: how many can play, and the world you pl
 
 - **Free roam** (the usual choice) puts you into San Andreas at once. [More below](#free-roam).
 - **My story save** loads your own save, with your own progress. Missions wait until you leave the others, except with *Story together*. A new
-  game has to get through its opening first, and its first mission too when it hosts without *Story together*.
+  game has to get through its opening first.
 
 *Start without mods* leaves your mods out of that one start. Nothing is uninstalled, and Play has them again.
 
@@ -189,7 +189,7 @@ Good to know:
 - Your save stays yours. Money, weapons and progress are your own, and nothing of the others gets into your save.
 - **Saving.** In free roam: at any save disk. With a story save the disks are away while you are connected, as during a mission: leave the game
   first (F2 > Multiplayer), save, and join again. Quick save, quick load and autosave are off while you are connected, in both.
-- In a story save missions cannot be started while you are connected, and you have to finish yours before you host. With *Story together* both work. Who joins from a mission leaves it:
+- In a story save missions cannot be started while you are connected, except by a host with *Story together*. A host who is on a mission can open the game and finish it. Who joins from a mission leaves it:
   it ends as failed once you are in.
 - Achievements are off from the moment you host or join until you close the game. The page says so before you press anything.
 - A game that does not answer is asked again for five minutes, so a friend may join before the host is ready.
@@ -222,8 +222,8 @@ Nobody can tell from outside why a device stays silent. *Nobody has asked yet* o
 ### A new game, or friends who are not equally far
 
 Without a save, free roam is the easy way. A brand-new story game works too. Nothing starts during the opening. Who joins is in as soon as they can move in the first mission, which ends
-then and can be started again later. A host with *Story together* opens there as well; without it the game says *Finish your mission: multiplayer starts after it*, and it starts by
-itself two seconds after the mission has ended, also when you have failed it.
+then and can be started again later. A host's game opens there as well, and the first mission goes on.
+During the opening the game says *Finish your mission: multiplayer starts after it*.
 
 Somebody who has just begun can play with somebody who has finished the story. Everybody keeps their own story, and nobody's moves on
 while you are connected. The only thing the host opens for everybody is the map, with the rule *Whole map open*.
@@ -740,8 +740,8 @@ computer is too slow for the game.
 
 `net_meet_live_check.py` goes through "Join with the code alone" and "Who may join" on the page, with the server on the same computer.
 `net_wait_check.py` starts a host and a guest the way the launcher does (`SA_NET_WAIT`), copies and pastes the invite, kills the host's game, starts it
-again and waits for the guest to come back. `--new-game` checks that a host waits for the end of the first mission, and that a guest
-leaves theirs only once the host has let them in.
+again and waits for the guest to come back. `--new-game` checks that nothing starts during the opening, that a host's first mission
+goes on when the game opens, and that a guest's ends once the host has let them in.
 `--free-roam` mixes free roam and story saves, and makes sure that a start without multiplayer is as it always was.
 
 `mp_button_check.py` plays the page and the touch button to it with one game and a stand-in for the friend. `net_phone_check.py` goes through the page without a keyboard: the host is a window in a phone's shape that only fingers touch, the guest has only a

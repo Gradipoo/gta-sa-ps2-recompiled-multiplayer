@@ -2110,7 +2110,7 @@ namespace gtasa::net
         }
 
         // [sa fork] The player's own mission may end now
-        bool canLeaveMission() { return coopstory::ownMissionFree() && trainer::canFailMission(); }
+        bool canLeaveMission() { return coopstory::ownMissionFree(false) && trainer::canFailMission(); }
 
         // game thread, once a frame
         void frame()
@@ -2332,7 +2332,7 @@ namespace gtasa::net
                         trainer::showToast(ui::gametext::trs("Your own mission has ended, so that you can join. You can start it again later."), 8.0f);
                     }
                 }
-                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open // a fight: the save disks of free roam are away as well
+                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open; without it the one it was on when it opened the game goes on, and none after it // a fight: the save disks of free roam are away as well
                 if (in)
                     shareClock(own == 0, now);
             }
@@ -2621,10 +2621,8 @@ namespace gtasa::net
         {
             if (!trainer::playerReady() || !sa_guest::onMission() || g_missionLock || freeroam::noStory()) // in free roam side jobs go on while connected
                 return "";
-            if (host && !coop::storyWanted())
-                return "Finish your mission first, or switch on Story together: then your friends join you in it.";
             const bool shares = !trainer::missionReplay() && !::gtasa::coop::playerTwoActive(); // neither is a mission of the story as it is
-            return (host ? shares && coopstory::ownMissionFree() : canLeaveMission()) ? "" : "Not at this moment of the mission. Try again when you can move, or after it.";
+            return (host ? shares && coopstory::ownMissionFree(true) : canLeaveMission()) ? "" : "Not at this moment of the mission. Try again when you can move, or after it.";
         }
 
         // "" or why not; any thread. A guest's `where`: one address or several (an invite's), or "meet": the game lookUpCode() has found; `forMs`: how long it asks them, 0: for ever

@@ -520,7 +520,8 @@ namespace gtasa::coopstory
         int32_t index = -1;
         bool scene = false; // a cutscene, a dark screen, or its script holds the controls
     };
-    inline bool mayInterrupt(const OwnMission &m) { return m.index >= 11 && !m.scene; }
+    inline bool mayHostIn(const OwnMission &m) { return m.index >= 11; }
+    inline bool mayInterrupt(const OwnMission &m) { return mayHostIn(m) && !m.scene; }
 
     // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
     // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.

@@ -42,9 +42,9 @@ namespace gtasa::coopstory
     bool shareSpecials();
     bool specialReady(int model);
     bool followsMission(); // [sa fork] a joiner in the host's mission. Any thread
-    // [sa fork] This game's own mission is one that may go on while it begins to host, or be ended so that it can join, and it is no bad moment
-    // (sa_coopstory_core.h mayInterrupt). It is watched offline too, so that a game opened in the middle of a mission can share it. Any thread.
-    bool ownMissionFree();
+    // [sa fork] This game's own mission is one that may go on while it begins to host (`host`; also in a scene), or be ended so that it can join, and it is no
+    // bad moment for that (sa_coopstory_core.h mayHostIn, mayInterrupt). It is watched offline too, so that a game opened in the middle of a mission can share it. Any thread.
+    bool ownMissionFree(bool host);
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     using Packet = std::vector<uint8_t>;

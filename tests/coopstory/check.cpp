@@ -348,6 +348,7 @@ int main()
     // [sa fork] hosting or joining from a mission
     check(mayInterrupt({11, false}) && mayInterrupt({112, false}) && mayInterrupt({130, false}), "in the story's missions and the side jobs: yes");
     check(!mayInterrupt({2, false}) && !mayInterrupt({10, false}), "in the opening of a new game: no, it starts the story's scripts");
+    check(mayHostIn({11, true}) && !mayHostIn({2, false}) && !mayHostIn({}), "hosting goes in a scene too, not in the opening");
     check(!mayInterrupt({11, true}) && !mayInterrupt({}), "in a scene, or in a mission nobody has seen start: no");
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 

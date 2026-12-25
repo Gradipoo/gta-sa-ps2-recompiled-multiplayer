@@ -1238,7 +1238,7 @@ namespace gtasa::coopstory
         btns |= crossMask; // the game does not see it: a vote, not a skip
     }
 
-    bool ownMissionFree() // [sa fork]
+    bool ownMissionFree(bool host) // [sa fork]
     {
         OwnMission m;
         {
@@ -1246,7 +1246,7 @@ namespace gtasa::coopstory
             m.index = L.mission, m.scene = L.inCut || L.cutLoads;
         }
         m.scene = m.scene || r16(addr::kPad0DisableControls) || (span(addr::kFadeValue, 1) && ram()[addr::kFadeValue]);
-        return mayInterrupt(m);
+        return host ? mayHostIn(m) : mayInterrupt(m);
     }
     bool holdOwnStory() { return g_joinedA.load(std::memory_order_relaxed); }
     bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
