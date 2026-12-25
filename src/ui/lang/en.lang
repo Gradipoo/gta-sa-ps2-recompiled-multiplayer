@@ -1122,6 +1122,7 @@ No, the game is not allowed
 No, {0} stays	
 No-clip	
 Nobody answers there. Is the host's game open?	
+Nobody else is in your game yet.	
 Nobody gets in over mobile data. Join a Wi-Fi, open a hotspot for your friends, or use the same VPN, such as Tailscale.	
 Nobody has asked yet	
 Nobody here to impress.	
@@ -1223,6 +1224,7 @@ Only the shown text changes. Clear a field to get it back.
 Only the weapon in hand	
 Only this network	
 Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	
+Only {0} has: {1}	
 Opacity	
 Open	
 Open Windows' firewall page	
@@ -1411,6 +1413,7 @@ Puts the garage camera back to its first view.
 Puts you in a passenger seat of the closest vehicle.	
 Puts you in the driver's seat of the closest vehicle.	
 Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	
+Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	
 Quality	
 Quick emotes (dance, wave, flip off, talk, crew emotes...) that people around react to, shared with your co-op friends. G opens the list, N talks.	
 Quick load	
@@ -1831,6 +1834,7 @@ Target
 Tattoos	
 Teleport	
 Teleport here	
+Teleport to a player	
 Teleport to the map marker	
 Tell it to the people you play with.	
 Test counter	
@@ -1962,6 +1966,7 @@ The mouse wheel changes the radio station in a vehicle.
 The new peds mods add: Enter on one makes you that ped.	
 The old code opens nothing any more. Who is in stays. Send the new one to your friends.	
 The other players can see your internet address, and you see theirs.	
+The others in your online game. Pick one and Enter puts you beside them.	
 The others see it over your head.	
 The others see it over your head. Up to 15 letters.	
 The others vote whether to kick you	
@@ -2252,6 +2257,7 @@ You are at
 You are in. {0} ms. No missions while you play together.	
 You are not CJ	
 You are not CJ. The clothes show when you are CJ again.	
+You are not in an online game. Host or join one under Multiplayer.	
 You can start a vote every two minutes.	
 You can't go to {0} right now	
 You can't load right now.	
@@ -2383,6 +2389,7 @@ nothing here
 now	
 off	
 off (host)	
+offline	
 ok	
 on	
 on (host)	
@@ -2481,15 +2488,14 @@ zip > mods folder > Install all
 {0} clashes	
 {0} died	
 {0} differ from the defaults.	
+{0} does not have: {1}	
 {0} got you	
 {0} got {1}	
-{0} has other map mods: houses and roads can differ	
-{0} has set a marker on the map	
-Only {0} has: {1}	
-{0} does not have: {1}	
 {0} has another version of: {1}	
+{0} has other map mods: houses and roads can differ	
 {0} has other mods: houses, roads, cars and scripts can differ	
 {0} has other script or car mods: things can differ	
+{0} has set a marker on the map	
 {0} in {1}	
 {0} is already "{1}" ({2}).	
 {0} is in a building	

@@ -2513,3 +2513,9 @@ You can't go to {0} right now	Ahora no puedes ir a {0}
 {0} is in a building	{0} está en un edificio
 {0} is right here	{0} está aquí mismo
 There is no way to {0}: in the air, at sea or too far off	No hay camino hasta {0}: en el aire, en el mar o demasiado lejos
+Teleport to a player	Teletransportarse a un jugador
+offline	sin conexión
+The others in your online game. Pick one and Enter puts you beside them.	Los demás de tu partida en línea. Elige uno y Enter te pone a su lado.
+Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Te pone en el camino más cercano junto a ese jugador. No desde un vehículo, ni durante una misión, ni mientras esté en un edificio, en el aire o en el mar.
+Nobody else is in your game yet.	Todavía no hay nadie más en tu partida.
+You are not in an online game. Host or join one under Multiplayer.	No estás en una partida en línea. Crea una o únete a otra en Multijugador.
