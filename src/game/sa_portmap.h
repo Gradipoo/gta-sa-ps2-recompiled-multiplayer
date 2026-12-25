@@ -16,6 +16,8 @@ namespace gtasa::portmap
     // Blocking (a few seconds at most): map UDP localPort on the router. False with a sentence in error when the router did
     // not open it, or when the address it reports is not a public one (a shared "carrier" address: internet play cannot work).
     bool openUdp(uint16_t localPort, Mapping *out, char *error, int errorN);
+    // Blocking as well: only asks for the internet address and opens nothing (UPnP, NAT-PMP). False: no answer, or no public address.
+    bool askPublicIp(char *out, int n);
     void closeUdp(); // removes the mapping this process made; safe when there is none
 
     // helpers kept from the original (and its tests)

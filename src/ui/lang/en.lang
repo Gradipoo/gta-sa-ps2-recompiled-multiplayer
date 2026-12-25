@@ -49,6 +49,7 @@ A backup is made before every update, migration and profile load (the last 10 ar
 A card when an achievement unlocks, progress moves, you sign in or cheats turn achievements off.	
 A key on the mod's Settings page.	
 A list of what the game says now: position, health, money, wanted level, vehicle, speed, clock.	
+A longer message with all your addresses, for when the code alone does not work. Your friends press Paste invite.	
 A mod shop for the car you sit in: parts, paint, wheels, with an orbit camera. Needs a car.	
 A mod with only PC plug-ins (.asi) has no keys here: that code does not run.	
 A new code is made each hour.	
@@ -351,7 +352,8 @@ Controls (keys, mouse, pad)
 Coordinates	
 Copies the mods in a folder you pick. The originals stay.	
 Copy invite	
-Copy the host's message first. This reads the address and the code out of it and joins.	
+Copy the host's code or whole message first. This reads the address and the code out of it and joins.	
+Copy the join code	
 Corners at the picture's edges	
 Corners you pick below are corners of the whole picture, not of the 4:3 area.	
 Coronas	
@@ -785,7 +787,6 @@ Insults
 Interface	
 Interior	
 Interiors	
-Internet join code	
 Invert gyro vertical	
 Invert up / down	
 Invert vertical look	
@@ -1148,7 +1149,6 @@ Not saved: the file could not be written.
 Not supported because	
 Not supported: this version of the game has no achievements.	
 Not used	
-Not yet	
 Not {0}	
 Note	
 Nothing	
@@ -1384,7 +1384,6 @@ Press again to load the quick save of {0}. What you did since is lost.
 Press again to replace it	
 Press again to sign out.	
 Press it twice: loads the newest quick save.	
-Press to copy it. A friend in another home types it under Join with a code: it holds your address and the code.	
 Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	
 Press to go there, or to ask the others whether this player should leave.	
@@ -1632,6 +1631,7 @@ Select (View)
 Select (View, Create, Minus)	
 Select: cancel	
 Select: cycles the camera view.	
+Send it to your friends. They press Join with a code, or paste it in the launcher under Multiplayer, Join a game.	
 Sends the same message with an app of your phone.	
 Separate memory for textures, with 256 MB of game memory. Applies after a restart.	
 Service	
@@ -1838,7 +1838,6 @@ Teleport
 Teleport here	
 Teleport to a player	
 Teleport to the map marker	
-Tell it to the people you play with.	
 Test counter	
 Test failed	
 Text (GXT / FXT)	
@@ -1925,11 +1924,11 @@ The host switches the co-op mods for everyone in the game; a change reaches you 
 The host turned the trainer off	
 The host. The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	
 The hour the clock is set to. Left / Right change it, Enter applies.	
-The internet join code your friend's game shows under Invite a friend.	
-The internet join code your friend's game shows, such as ABCDE-FGH23-K7M2-PQRS.	
 The intro movie and the other full-motion videos, relative to the master volume.	
 The invite is copied. Paste it into a message to your friends.	
 The join code is wrong.	
+The join code your friend's game shows under Invite a friend.	
+The join code your friend's game shows, such as ABCD-EFGH-K7M2-PQRS.	
 The key on the mod's Settings page.	
 The keys of the tools and menus and the keys mods claim, with the mod that owns each.	
 The keys the enabled mods' scripts ask for.	
@@ -2285,7 +2284,6 @@ Your RetroAchievements: the list, your progress, sign in or out, and the pop-up 
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	
 Your address	
-Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	
 Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	
 Your friend's address is in a VPN such as Tailscale, and none is on here.	
 Your friend's device answers, but no game is open to others there.	
@@ -2295,6 +2293,7 @@ Your name
 Your name, joining by address, and a test of the connection.	
 Your password is sent once, over HTTPS, and never stored.	
 Your position on the map (x, y, height). Save this position keeps it.	
+Your router did not open the port, so this code only works in your home network or your VPN, such as Tailscale.	
 Your safehouses. Enter on one moves you to its door.	
 Your sign-in has run out. Sign in again.	
 Z / X and Shift + wheel switch drive-by weapons.	

@@ -625,6 +625,7 @@ bool Discover(char locations[][512], int* count, int cap) {
     return *count > 0;
 }
 
+// local_port 0: only the router's address is asked for, nothing is opened (here and in AddPmp)
 bool AddUpnp(MapState* st, uint16_t local_port) {
     char locations[4][512];
     int count = 0;
@@ -654,6 +655,10 @@ bool AddUpnp(MapState* st, uint16_t local_port) {
                 in_addr parsed{};
                 if (inet_pton(AF_INET, ip, &parsed) == 1) st->kind = -1;
                 continue;
+            }
+            if (!local_port) {
+                std::snprintf(st->public_ip, sizeof st->public_ip, "%s", ip);
+                return true;
             }
             char inner[400];
             std::snprintf(inner, sizeof inner,
@@ -880,6 +885,10 @@ bool AddPmp(MapState* st, uint16_t local_port, bool* saw_private, bool* answered
         std::snprintf(st->public_ip, sizeof st->public_ip, "%s", ip);
         return false;
     }
+    if (!local_port) {
+        std::snprintf(st->public_ip, sizeof st->public_ip, "%s", ip);
+        return true;
+    }
     uint8_t map[12] = {};
     map[0] = 0;
     map[1] = 1;
@@ -1087,6 +1096,24 @@ bool openUdp(uint16_t localPort, Mapping *out, char *error, int errorN)
         out->method = mapped.kind == 1 ? "UPnP" : mapped.kind == 2 ? "NAT-PMP" : "PCP";
     }
     return true;
+}
+
+bool askPublicIp(char *out, int n)
+{
+    try
+    {
+        MapState upnp, pmp;
+        bool sawPrivate = false;
+        const MapState *const said = AddUpnp(&upnp, 0) ? &upnp : AddPmp(&pmp, 0, &sawPrivate, nullptr) ? &pmp : nullptr;
+        if (!said || !PublicIPv4(said->public_ip))
+            return false;
+        std::snprintf(out, size_t(n), "%s", said->public_ip);
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
 }
 
 void closeUdp()

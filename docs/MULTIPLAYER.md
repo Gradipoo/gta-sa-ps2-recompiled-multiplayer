@@ -10,7 +10,7 @@ Couch co-op (two controllers, one screen) is a different thing: [Two players](CO
 
 This fork plays on upstream's multiplayer above and keeps its own co-op on top of it. What differs:
 
-- **No meeting point.** The game never contacts a server. Hosting asks your router to open the port (UPnP, NAT-PMP or PCP; `SA_NET_NO_PORTMAP=1` stops it), and the page shows an **Internet join code** such as `ABCDE-FGH23-K7M2-PQRS`: the router's public address plus the game's secret code in one. Friends type it under **Join with a code**.
+- **No meeting point.** The game never contacts a server. Hosting asks your router to open the port (UPnP, NAT-PMP or PCP; `SA_NET_NO_PORTMAP=1` stops it), and **Copy the join code** (under *Invite a friend*) copies 16 letters and digits such as `ABCD-EFGH-K7M2-PQRS`: the router's public address and port, then the game's secret code (`joinCodeText` in `src/net/invite.h`). When the router opens no port, the code holds the address in your VPN or home network and the page says so. Friends use it under **Join with a code** or **Paste invite**, or paste it in the launcher. The launcher's *Copy the code* gives the same code before the game runs: it asks the router for its address only and takes port 7777, so if the game had to take another port, the code on the game's page is the right one. A port more than 255 above 7777, or a secret that has not eight letters, makes the longer form of before (`ABCDE-FGH23-K7M2-PQRS`), which is still read; a game before this change cannot read the short one.
 - **Story together** (the host's rules, `coop.story_together`, `SA_NET_STORY=1`, off by default): the host's story missions stay open and the group plays them. Joiners are put beside the host when a mission starts. While the host is in a cutscene, or in a scene the mission makes with the camera, they go on walking around; when a cutscene is over, who is more than 20 m away is put beside the host, with the car they drive (not who is in a building, dead or arrested, or when the mission is over). Meanwhile they cannot hurt or push the host, and the streets around them are their own game's. Who would rather see the cutscenes turns on **Watch the host's cutscenes** (More, or F2 > Gameplay > Online co-op; `coop.watch_cutscenes`, `SA_COOP_WATCH=1`, off by default). Skipping a cutscene is a vote of those who see it, the host included (`coopstory`, `coopstory vote`). A joiner's own story stays locked, but everybody gets the cash of a mission passed. Without it, upstream's rule stands: no missions while connected.
 - **Joining during a mission.** Friends can come at any time while the host is on a mission: they are put beside the host as soon as no cutscene runs and the host is outside, with the mission's markers, clock, texts and things. A host can also open the game in the middle of a mission, in a scene too, and it is shared from there on. Without Story together it is the only one: once it is over, no mission starts while connected. Who joins from a mission of their own leaves it: once the host has let them in, and not before, it ends as failed, by its own script, and can be started again later. That does not go in a scene (wait until you can move). Neither hosting nor joining goes in the opening of a new game, which has to run to its end. Who has lost the line and begun a mission meanwhile keeps it and comes back after it.
 - **The co-op card.** With a story save online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card. Free roam keeps its own card (`mc0_freeroam`), online and off.
@@ -62,10 +62,10 @@ This fork plays on upstream's multiplayer above and keeps its own co-op on top o
 
 Everybody needs the same version of the game. The short way is the **Multiplayer** button in the launcher, beside Play:
 
-- **To host:** press *Host a game*, then *Copy invite* (on a Mac also *Share...*) and send it to your friends, then *Start and host*. The game
+- **To host:** press *Host a game*, then *Copy the code* (on a Mac also *Share...*) and send it to your friends, then *Start and host*. The game
   starts and waits for them. The round arrow beside the copy button makes a new code; the old one opens nothing any more.
-- **To join:** press *Join a game*. A game in your network is in the list by itself: choose it and type the code. Or copy your friend's whole
-  message and press *Paste*. Then *Start and join*. You join by yourself.
+- **To join:** press *Join a game*. A game in your network is in the list by itself: choose it and type the code. Or copy the code your
+  friend sent (a whole invite works too) and press *Paste*. Then *Start and join*. You join by yourself.
 
 Everything else is under *More options*: how many can play, and the world you play in, each player for himself:
 
@@ -77,9 +77,9 @@ Everything else is under *More options*: how many can play, and the world you pl
 
 In a running game, load a save or start a new game first, then open **Settings > Multiplayer** (F2, or the gear on a touch screen).
 
-- **To host:** *Host a game*, choose how many can play, press *Start the game for others*. Then press **Copy invite** and send the message to
-  your friends (*Share invite* on a phone). It holds your addresses, the eight-letter **join code** and the game's version.
-- **To join:** copy the host's whole message and press **Paste invite**. The game tries every address in it until one answers. Games on the
+- **To host:** *Host a game*, choose how many can play, press *Start the game for others*. Then press **Copy the join code** and send it to
+  your friends. **Copy invite** (*Share invite* on a phone) is the longer message: all your addresses, the secret code and the game's version.
+- **To join:** copy the host's code or whole message and press **Paste invite**. The game tries every address in it until one answers. Games on the
   same Wi-Fi or cable network are also listed by themselves under *Games nearby*: choose one and type the code.
 - **By hand:** the host's *Invite a friend* shows the addresses too: *Your address* for the same network, *In another network* for a hotspot your phone or
   computer has opened, *In your VPN* for Tailscale, ZeroTier and the like. The friend types one under *More > Join by address*, with the code.

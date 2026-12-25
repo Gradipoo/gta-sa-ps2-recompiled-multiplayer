@@ -42,6 +42,16 @@ namespace launcher::netplay
     // The addresses friends can reach this computer at, the home network first, VPNs last.
     std::vector<sa_net::Address> inviteAddresses();
 
+    // [sa fork] The address for our join code (net/invite.h joinCodeText): the router's internet address, which a thread of its own asks it for while
+    // this is called (UPnP, NAT-PMP; again after a minute; no port is opened, that is the game's). `ready` false: it has not answered yet.
+    // No public address: `at` is this computer's own in a VPN, else in the home network; ip 0: no network.
+    struct HostAt
+    {
+        sa_net::Address at;
+        bool ready = false, internet = false;
+    };
+    HostAt hostAddress();
+
     // The games in the home network, looked for in a thread of its own while this is called at least every two seconds.
     struct Search
     {

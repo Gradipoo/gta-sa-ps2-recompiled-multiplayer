@@ -234,7 +234,7 @@ def main():
         phone.send("net away 16")
         time.sleep(14)
         check(net(other).startswith("ok joined") and " p0=" in net(other), "another app in front for 16 s, the system lets the game run: the guest is still in")
-        check(waitFor(lambda: (now := mppageRows(phone)[1]).keys() >= {"Copy invite", "New code"} and before["Join code"] == now["Join code"], 20), "back: the page is as it was")
+        check(waitFor(lambda: (now := mppageRows(phone)[1]).keys() >= {"Copy invite", "New code"} and before["Copy the join code"] == now["Copy the join code"], 20), "back: the page is as it was")
         os.kill(phone.proc.pid, signal.SIGSTOP)
         try:
             check(waitFor(lambda: net(other).startswith("ok looking"), 20), "the phone stops the game: the guest looks for the host")

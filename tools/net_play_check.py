@@ -160,12 +160,14 @@ def main():
         together(lambda: host.send("mppage open"), lambda: guest.send("mppage open"))
         time.sleep(1)
         picture("1_page_start")
-        code = row(host, "Join code")
-        check(re.fullmatch(r"[2-9A-Z]{4}-[2-9A-Z]{4}", code), "the page offers a join code (%s)" % code)
+        check(row(host, "Join code") == "On", "a join code is asked for")
         page(host, "Start the game")
         if not check(waitFor(lambda: "Your game is open" in host.send("mppage state")), "the page starts a game"):
             print(host.send("mppage state"))
             return 1
+        waitFor(lambda: "Copy the join code" in host.send("mppage state"))
+        code = row(host, "Copy the join code")
+        check(re.fullmatch(r"[2-9A-Z]{4}(-[2-9A-Z]{4}){3}", code), "the page offers a join code of 16 letters and digits (%s)" % code)
         check(waitFor(lambda: "with a code" in guest.send("mppage state")), "the other game finds it in the network")
         picture("2_page_found")
         address = row(host, "Your address")

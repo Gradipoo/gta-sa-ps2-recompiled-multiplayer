@@ -181,7 +181,7 @@ namespace ui::mppage
             textform::Form f;
             f.title = TR_NOOP("Join with a code");
             f.note = net::meetKnown() ? TR_NOOP("The twelve letters your friend sent you. You see whose game it is before you join.")
-                                      : TR_NOOP("The internet join code your friend's game shows under Invite a friend."); // [sa fork]
+                                      : TR_NOOP("The join code your friend's game shows under Invite a friend."); // [sa fork]
             f.saveLabel = TR_NOOP("Continue");
             f.fields = {{TR_NOOP("Join code"), settings::state("net.joincode"), 32}}; // [sa fork] room for our join code (up to 26 with dashes)
             f.onSave = [](const std::vector<std::string> &v) { lookUp(v[0]); };
@@ -471,11 +471,11 @@ namespace ui::mppage
         // ---- not connected: the first page, and what is behind "Host a game" and "More" ----
         void startRows(std::vector<Row> &r)
         {
-            r.push_back({Row::Action, TR_NOOP("Paste invite"), "", TR_NOOP("Copy the host's message first. This reads the address and the code out of it and joins."), pasteInvite, {}});
+            r.push_back({Row::Action, TR_NOOP("Paste invite"), "", TR_NOOP("Copy the host's code or whole message first. This reads the address and the code out of it and joins."), pasteInvite, {}});
             if (net::meetKnown())
                 r.push_back({Row::Action, TR_NOOP("Join with a code"), "", TR_NOOP("For a friend in another home who plays with Friends with my code: the twelve letters are enough."), askCode, {}});
             else // [sa fork] no meeting point: our join code holds the host's address
-                r.push_back({Row::Action, TR_NOOP("Join with a code"), "", TR_NOOP("The internet join code your friend's game shows, such as ABCDE-FGH23-K7M2-PQRS."), askCode, {}});
+                r.push_back({Row::Action, TR_NOOP("Join with a code"), "", TR_NOOP("The join code your friend's game shows, such as ABCD-EFGH-K7M2-PQRS."), askCode, {}});
             r.push_back(door(TR_NOOP("Host a game"), View::Host, TR_NOOP("Who can join, how many, and the rules.")));
             r.push_back(door(TR_NOOP("More"), View::More, TR_NOOP("Your name, joining by address, and a test of the connection.")));
             r.push_back({Row::Heading, TR_NOOP("Games nearby"), "", "", {}, {}}); // last: the list grows, and nothing else moves for it
@@ -542,7 +542,7 @@ namespace ui::mppage
             r.push_back({Row::Heading, TR_NOOP("Who may join"), "", "", {}, {}});
             r.push_back({Row::Choice, TR_NOOP("Players"), std::to_string(n), TR_NOOP("How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device."), [players] { players(1); }, players});
             const auto flip = [code](int) { code.empty() || net::friendsOnline() ? void(net::makeOwnCode()) : settings::setState({{"net.code", "off"}}); };
-            r.push_back({Row::Choice, TR_NOOP("Join code"), code.empty() ? std::string(TR_NOOP("Off")) : net::shownCode(code),
+            r.push_back({Row::Choice, TR_NOOP("Join code"), code.empty() ? std::string(TR_NOOP("Off")) : net::meetKnown() ? net::shownCode(code) : std::string(TR_NOOP("On")), // [sa fork] On: this half alone is no use to a friend
                          TR_NOOP("Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code."), [flip] { flip(1); }, flip});
             if (net::friendsOnline())
                 r.back().note = gametext::trs(TR_NOOP("A new code is made each hour."));
@@ -650,7 +650,7 @@ namespace ui::mppage
                 if (friendsKeptOut(s, others > 0))
                     reachableRows(r, s, others > 0);
                 // (a code for the internet only stands where its warning does)
-                r.push_back(door(TR_NOOP("Invite a friend"), View::Invite, TR_NOOP("The code, and a message to send."), s.code.empty() || net::friendsOnline() ? std::string() : net::shownCode(s.code)));
+                r.push_back(door(TR_NOOP("Invite a friend"), View::Invite, TR_NOOP("The code, and a message to send."), net::friendsOnline() ? std::string() : s.joinCode));
             }
             if (s.phase != sa_net::Phase::Joining && anyGames())
                 r.push_back(door(TR_NOOP("Race, fight and more"), View::Games, TR_NOOP("Everybody gets an invitation and can say no.")));
@@ -677,14 +677,15 @@ namespace ui::mppage
                 shareRows(r);
             if (platform::shareIsSheet())
                 r.push_back({Row::Action, TR_NOOP("Share invite"), "", TR_NOOP("Sends the same message with an app of your phone."), shareInvite, {}});
-            r.push_back({Row::Action, TR_NOOP("Copy invite"), "", TR_NOOP("Your addresses and the join code in one message. Send it to your friends: they press Paste invite."), inviteToClipboard, {}});
-            // [sa fork] our join code: your internet address (what the router opened) and the code in one, nothing looked up anywhere
+            // [sa fork] our join code first: this host's address and the code in one, nothing looked up anywhere. It is what a friend needs
             if (!s.joinCode.empty())
-                r.push_back({Row::Action, TR_NOOP("Internet join code"), s.joinCode,
-                             TR_NOOP("Press to copy it. A friend in another home types it under Join with a code: it holds your address and the code."),
+                r.push_back({Row::Action, TR_NOOP("Copy the join code"), s.joinCode,
+                             s.codeForInternet ? TR_NOOP("Send it to your friends. They press Join with a code, or paste it in the launcher under Multiplayer, Join a game.")
+                                               : TR_NOOP("Your router did not open the port, so this code only works in your home network or your VPN, such as Tailscale."),
                              [code = s.joinCode] { toClipboard(code), sayBelow(TR_NOOP("The code is copied. Send it to your friends."), true); }, {}});
-            else if (!s.routerNote.empty())
-                r.push_back({Row::Info, TR_NOOP("Internet join code"), TR_NOOP("Not yet"), s.routerNote, {}, {}});
+            else
+                r.push_back({Row::Info, TR_NOOP("Join code"), s.addresses.empty() && s.vpnAddresses.empty() ? TR_NOOP("No network") : TR_NOOP("One moment..."), s.routerNote, {}, {}});
+            r.push_back({Row::Action, TR_NOOP("Copy invite"), "", TR_NOOP("A longer message with all your addresses, for when the code alone does not work. Your friends press Paste invite."), inviteToClipboard, {}});
             if (online)
             {
                 r.push_back({Row::Action, TR_NOOP("Join code"), net::shownCode(s.code), TR_NOOP("Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join."),
@@ -692,8 +693,6 @@ namespace ui::mppage
                 if (const int left = net::ownCodeLeft(); left >= 0)
                     r.back().note = gametext::trf("good for {0} min", {std::to_string(std::max(1, (left + 59) / 60))});
             }
-            else
-                r.push_back({Row::Info, TR_NOOP("Join code"), s.code.empty() ? std::string(TR_NOOP("Off")) : net::shownCode(s.code), TR_NOOP("Tell it to the people you play with."), {}, {}});
             if (!s.code.empty())
                 newCodeRow(r);
             r.push_back({Row::Heading, TR_NOOP("Connection"), "", "", {}, {}});

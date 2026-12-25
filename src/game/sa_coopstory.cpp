@@ -949,7 +949,7 @@ namespace gtasa::coopstory
             // three times more, for a host who was in the air or at sea
             if (A.late && !(H.flags & kOnMission))
                 A.late = false;
-            else if (A.late && !scene && !A.frozenCut && H.area == 0 && trainer::playerReady())
+            else if (A.late && !scene && !A.roamCut && !A.frozenCut && H.area == 0 && trainer::playerReady())
             {
                 std::fprintf(stderr, "[coopstory] came late: beside the host\n");
                 besideHostLocked();
