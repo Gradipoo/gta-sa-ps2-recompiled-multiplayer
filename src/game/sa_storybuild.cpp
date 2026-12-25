@@ -174,6 +174,8 @@ namespace gtasa::coopstory::build
         {
             const auto want = std::find_if(g_theirs.begin(), g_theirs.end(), [&](const Swap &s) { return samePlace(it->s, s); });
             const bool wanted = want != g_theirs.end();
+            if (wanted && (want->there == kOtherModel) == (it->s.there == kOtherModel)) // what the report says
+                it->s.now = want->now, it->s.there = want->there;
             bool done = !wanted && !it->known;
             if (!done && metresApart(at, it->s.pos) < kNear && (now >= it->next || it->next - now > 2 * kLookMs))
                 it->next = now + kLookMs, done = look(*it, wanted ? &*want : nullptr);
