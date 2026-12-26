@@ -2,12 +2,13 @@
 //
 // This file: the shared parts (the network inbox, the game-thread job queue, peds, animation blocks, reactions, the menu, the
 // frame) and the one-shot emotes. The freestyle dance and its beat (sa_emotes_dance.inc), the crew emotes
-// (sa_emotes_crew.inc), the dance challenges and fans (sa_emotes_challenge.inc) and the gang wars (sa_emotes_war.inc) are
+// (sa_emotes_crew.inc), the dance challenges and fans (sa_emotes_challenge.inc, their camera and arrows sa_emotes_stage.inc) and the gang wars (sa_emotes_war.inc) are
 // included below, inside the same anonymous namespace.
 #include "game/sa_emotes.h"
 #include "game/sa_emotes_core.h"
 
 #include "game/sa_addr.h"
+#include "game/sa_controls.h"
 #include "game/sa_coopmods.h"
 #include "game/sa_coopstory.h"
 #include "game/sa_guest.h"
@@ -55,7 +56,7 @@ namespace gtasa::emotes
         constexpr uint16_t kOpRequestAnim = 0x04ED, kOpHasAnimLoaded = 0x04EE, kOpRemoveAnim = 0x04EF, kOpRemoveWeapon = 0x0555;
         constexpr uint16_t kOpGoStraight = 0x05D3, kOpFleePoint = 0x05DC, kOpKillCharOnFoot = 0x05E2, kOpPlayAnim = 0x0605, kOpHandsUp = 0x05C4;
         constexpr uint16_t kOpAimAtChar = 0x0635, kOpClearTasks = 0x0687, kOpSetRelationship = 0x077A, kOpClearRelationship = 0x077B;
-        constexpr uint16_t kOpFollowFootsteps = 0x0850, kOpSay = 0x0947, kOpPlayAnimSecondary = 0x0A1A;
+        constexpr uint16_t kOpFollowFootsteps = 0x0850, kOpSay = 0x0947, kOpPlayAnimSecondary = 0x0A1A, kOpLineClear = 0x06BD;
         constexpr int kCameraWeapon = 43, kCameraModel = 367;
         constexpr uint32_t kPedSize = 0x810u, kPedFlags = 0x4A4u, kPedInVehicle = 0x100u, kPedHealth = 0x580u, kPedType = 0x5D8u, kPedPlayerData = 0x4B8u;
         // CPad::Pads[0] NewState words (CControllerState): the left stick and the buttons that end a dance or a crew emote
@@ -65,7 +66,7 @@ namespace gtasa::emotes
         constexpr int kBlockKeepMs = 30000; // a block nobody used this long goes
         constexpr int kEmoteRepeats = 3, kReactRepeats = 2, kTalkEveryMs = 2000, kConfigEveryMs = 2000;
         constexpr float kPedScanRange = 26.0f;
-        constexpr const char *kHudName = "emotes";
+        constexpr const char *kHudName = "emotes", *kStageName = "emotes stage";
 
         int64_t msNow() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
 
@@ -849,21 +850,17 @@ namespace gtasa::emotes
                 sayLine(h, say::kDismiss, say::kAnsNo, 200);
                 break;
             case rRing:
-                playAnim(h, v & 1 ? kClap : kWatch, true, 30000, 150 * (v % 5), &kWatch);
+                playAnim(h, v & 1 ? kClap : kWatch, true, kRingMs, 150 * (v % 5), &kWatch);
                 break;
             case rGloat:
                 playOnce(h, kChallengeAnim);
                 playOnce(h, kLaugh, 2400);
                 sayLine(h, say::kGloat, fem ? say::kInsultFemale : say::kInsultMale, 200);
-                if (d.player == ownerId(s))
-                    trainer::showToast("You lost the dance challenge. Everyone is laughing.", 4.0f);
                 break;
             case rFan:
                 playOnce(h, kAngry);
                 sayLine(h, say::kDanceHigh, say::kGangbangYes, 300);
                 m.nextAt = now + 2200; // then follows (managedFrame)
-                if (d.player == ownerId(s))
-                    trainer::showToast("You won! They're your fan now: they follow you for a minute.", 4.0f);
                 break;
             case rChant:
                 playAnim(h, def(kCheer).anims[0], true, 5000, 200 * (v % 4));
@@ -1620,6 +1617,24 @@ namespace gtasa::emotes
         if (moves)
             l = {};
         return now < l.until;
+    }
+    bool camera(float src[3], float front[3], float up[3], float &fov)
+    {
+        const Stage &g = g_stage;
+        if (!g.viewOn || !g_dance.on || msNow() - g.viewAt > kViewStaleMs)
+            return false;
+        float l = 0;
+        for (int k = 0; k < 3; ++k)
+            src[k] = g.view.pos[k], front[k] = g.view.at[k] - g.view.pos[k], l += front[k] * front[k];
+        l = std::sqrt(l);
+        const float flat = std::hypot(front[0], front[1]);
+        if (!(flat > 0.05f))
+            return false;
+        for (int k = 0; k < 3; ++k)
+            front[k] /= l;
+        up[0] = -front[0] * front[2] * l / flat, up[1] = -front[1] * front[2] * l / flat, up[2] = flat / l;
+        fov = g.view.fov;
+        return true;
     }
     void setListener(EmoteListener fn) { g_listener = std::move(fn); }
     bool provoke(int player, float x, float y, float z, float heading)

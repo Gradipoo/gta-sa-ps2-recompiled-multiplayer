@@ -30,6 +30,9 @@ namespace gtasa::emotes
     // warning then chase. false: the mod is off here.
     bool provoke(int player, float x, float y, float z, float heading);
 
+    // The camera of a dance challenge this game's CJ dances in (game thread, sa_trainer.cpp's camera hook). false: the game's own.
+    bool camera(float src[3], float front[3], float up[3], float &fov);
+
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     struct NetPlayer
     {
