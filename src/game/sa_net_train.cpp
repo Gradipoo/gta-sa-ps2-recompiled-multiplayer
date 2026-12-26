@@ -214,8 +214,15 @@ namespace gtasa::net::train
             if (c.derailed)
                 return; // it falls as it will
             const float metres = metresOf(c.is.track);
-            if (!(metres > 100.0f) || sa_guest::rd8(car + kTrack) != c.is.track)
+            if (!(metres > 100.0f))
                 return;
+            if (sa_guest::rd8(car + kTrack) != c.is.track) // it was made on the nearest track, and another one runs close by here
+            {
+                for (uint32_t each = car, k = 0; each && k < 16; each = inFront(each, kBehind), ++k)
+                    sa_guest::wr8(each + kTrack, c.is.track);
+                ++g_putBack;
+                return run(kSetPlace, {i(c.car), f(c.is.pos[0]), f(c.is.pos[1]), f(c.is.pos[2])});
+            }
             sa_guest::wr8(car + kFlags, static_cast<uint8_t>(sa_guest::rd8(car + kFlags) & ~kStops)); // it stands when its owner's does
             const float ahead = c.is.speed * 0.05f * static_cast<float>(std::min(now - c.heard, 1000.0));
             const float behind = std::remainder(c.is.along + ahead - rdf(car + kAlong), metres);
