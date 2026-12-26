@@ -184,6 +184,10 @@ namespace
                 check(decide(k, hit(r, k, x1 + 5, my), sel != 0) == Do::Nothing, name + ": outside the row: nothing");
                 check(decide(k, hit(r, k, labelX, y1 + 1), sel != 0) == Do::Nothing, name + ": below the row: nothing");
             }
+        // [sa fork] the mouse's own rules: one click does what the row is for, highlighted before or not
+        check(decide(Kind::Action, Part::Row, false, true) == Do::Activate && decide(Kind::ValueAction, Part::Row, false, true) == Do::Activate, "a click runs a row at once");
+        check(decide(Kind::Toggle, Part::Row, false, true) == Do::Toggle && decide(Kind::Toggle, Part::Row, true) == Do::Select, "a click on an on / off label flips it, a tap does not");
+        check(decide(Kind::Value, Part::Row, true, true) == Do::Select && decide(Kind::ToggleGo, Part::Row, false, true) == Do::Activate, "a click on a value's label changes nothing; a mod's row opens");
         // mouse / keys: no arrows on a row that is not selected, and its label still changes nothing
         const RowRects plain = layoutRow(Kind::Value, x0, y0, x1, y0 + 30, fs, target, 60.0f, false, false);
         check(plain.left.empty() && plain.right.empty(), "without controls a value row has no arrows");

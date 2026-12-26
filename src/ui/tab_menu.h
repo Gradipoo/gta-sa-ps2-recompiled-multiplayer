@@ -53,6 +53,7 @@ namespace ui::tabmenu
         bool longName = false;      // [sa] a name from the player's files: wrapped, the row grows
         bool wholeSub = false;      // [sa] the second line wraps too (it names mods)
         int indent = 0;             // [sa] a part of an open pack: starts this many steps to the right
+        bool longRange = false;     // [sa fork] an Adjust row with thousands of steps (money): the mouse button held on its arrow speeds up
         bool enabled = true;        // else it is shown dimmed; what it runs has to do nothing then
         bool heading = false;       // a title above the rows below it (Bully's trainer): drawn like an Info row, never highlighted, keys and taps pass over it
         bool peek = false;          // [sa fork] cascading pages: a Sub row whose page the mouse's hover may open beside (its `enter` does nothing else)

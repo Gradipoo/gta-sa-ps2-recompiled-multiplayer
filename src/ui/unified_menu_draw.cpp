@@ -60,10 +60,10 @@ namespace ui::unified
         }
         p.railX0 = x;
         p.railW = railW;
-        // [sa] cascading pages keep the rail where two pages fit beside it (the trainer's cascade() asks the same of the room)
-        const float cascadeRight = m.x1 - availW * 0.02f;
-        const float cascadePageW = std::min(pageW, availW * 0.95f - railW - gap);
-        const bool cascade = cascadeMenus(touch) && x + railW + gap + 2.0f * cascadePageW + gap <= cascadeRight;
+        // [sa] cascading pages keep the rail beside the page
+        // [sa fork] and with the mouse they keep it wherever rail and page fit (this layout is not Narrow), else the tab list came and went
+        // under the cursor and only a Back brought it back. A game without cascading pages keeps the compact rule.
+        const bool cascade = cascadeMenus(touch);
         if (compactPages() && !railFocus && !cascade) // [sa] inside a page: no rail, the page starts at the left edge
         {
             p.showRail = false;
@@ -208,6 +208,8 @@ namespace ui::unified
                 dl->AddRectFilled(ImVec2(g.x0 + pad * 0.35f, y), ImVec2(x1, y + g.rowH - 2.0f), theme::withAlpha(P.accent, 0.16f), bs * 0.3f);
                 dl->AddRectFilled(ImVec2(g.x0 + pad * 0.35f, y + 3.0f), ImVec2(g.x0 + pad * 0.35f + std::max(2.0f, bs * 0.18f), y + g.rowH - 5.0f), P.accent, 2.0f);
             }
+            else if (tm::hovered({g.x0, y, g.x0 + g.w, y + g.rowH})) // [sa fork] the tab a click would open
+                dl->AddRectFilled(ImVec2(g.x0 + pad * 0.35f, y), ImVec2(x1, y + g.rowH - 2.0f), theme::withAlpha(P.text, 0.10f), bs * 0.3f);
             const float ty = tyOf(y + (g.rowH - 2.0f) * 0.5f, bs);
             float tx1 = x1 - pad * 0.3f;
             if (!t.key.empty() && prompts::device() == prompts::Device::Keyboard)

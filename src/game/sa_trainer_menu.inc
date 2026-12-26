@@ -4,12 +4,13 @@
 // Interaction: a panel on the left of the screen that never takes the game's input. Up / Down move the selection, Enter
 // opens a submenu / applies / toggles, Left / Right change a value, Backspace goes back one level (from the first level it
 // closes the panel). F5 or Insert opens and closes it. While it is open the game does not
-// see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD and the
-// mouse included, still reaches the game, and the mouse stays captured. The panel has no text input: no key is ever captured
-// except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
+// see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD included, still
+// reaches the game. The mouse is let go while the panel is open (sa_controls.cpp menuHasMouse): one click on a row does what the row
+// is for, the wheel scrolls what is under it, the right button goes back (ui/tab_menu.cpp pointerFrame). The panel has no text input:
+// no key is ever captured except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
 // Shift+Tab (previous), L1 / R1 on a pad or a click on a chip change the category from any row, PageUp / PageDown page the list,
-// Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) and the mouse
-// wheel move the selection too: while the panel is open the pad mapping hides those pad buttons and the wheel from the game
+// Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) moves the
+// selection too: while the panel is open the pad mapping hides those pad buttons and the wheel from the game
 // (padFilter). The panel hides itself while the pause menu or the settings menu is up.
 // The window itself (rail, page, description, keys and pointer) is ui/tab_menu.h, shared with other games; here are the pages.
 
@@ -321,6 +322,7 @@
             r.left = [=] { adjust(*p, step, lo, hi, -1); };
             r.right = [=] { adjust(*p, step, lo, hi, +1); };
             r.enter = std::move(apply);
+            r.longRange = (hi - lo) / std::max(1, step) > 1000;
             return r;
         }
 
