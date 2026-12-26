@@ -19,6 +19,7 @@ namespace gtasa::net::train
         // CTrain (disassembly 2026-12-26 of ProcessControl 0x2B5100, CreateMissionTrain 0x2B86B0 and DoTrainGenerationAndRemoval 0x2B9170). The carriages
         // take their speed and place from the one in front, so the engine's are enough
         constexpr uint32_t kSpeed = 0x5E4u, kAlong = 0x5E8u; // metres in a 50th of a second (below 0: anticlockwise), metres along its track
+        constexpr uint32_t kCruise = 0x3D8u; // metres a second it goes at without a player
         constexpr uint32_t kFlags = 0x5F8u, kFlags2 = 0x5F9u, kTrack = 0x600u, kInFront = 0x610u, kBehind = 0x614u;
         constexpr uint8_t kEngine = 0x08, kOfScript = 0x20, kClockwise = 0x40, kStops = 0x80, kDerailed = 0x01;
         constexpr uint32_t kTrackMetres = 0x007C3B40u, kTracks = 4u;
@@ -278,6 +279,12 @@ namespace gtasa::net::train
             if (car && car == myEngine) // this player got in: it is theirs
             {
                 g_taken[c.car] = {static_cast<uint8_t>(it->first >> 16), c.is.id};
+                // one of the game's own from here on: left behind it goes on to the next station, and the game takes it away once nobody is near
+                for (uint32_t each = car, k = 0; each && k < 16; each = inFront(each, kBehind), ++k)
+                    sa_guest::wr8(each + kFlags, static_cast<uint8_t>(sa_guest::rd8(each + kFlags) & ~kOfScript));
+                sa_guest::wr8(car + kFlags, static_cast<uint8_t>(sa_guest::rd8(car + kFlags) | kStops));
+                if (!sa_guest::rd8(car + kCruise))
+                    sa_guest::wr8(car + kCruise, 20);
                 it = g_copies.erase(it);
                 continue;
             }
