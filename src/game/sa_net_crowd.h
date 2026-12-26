@@ -59,6 +59,9 @@ namespace gtasa::net::crowd
     // the player's game tells of it. Nobody tells of it: this game's own.
     void leaveBehind(int p, int32_t car, double now, bool empty = false); // empty: nobody does; the same car stays as well, but it goes when nobody tells of it
     int32_t takeBack(int p, int model, const float pos[3], double now); // the player gets in again: that car, no longer the street's; 0: none
+    // [sa fork] Two players at one car, and this one does not get it: the player whose car it is, -1: nothing new. Told once
+    int lostTo();
+    void letGo(int32_t car); // this game's car stands where another player's same one does: this player out of it, and it goes
     bool keeps(int32_t car); // it was left behind and is another game's still
     void claim(int32_t car, double now); // this game's own from now on; its owner, if it has one, hears so
     void emptyStreets(bool on); // no traffic and nobody on foot here, ours or copies, until it is switched off (a race): what is there goes, nothing new comes

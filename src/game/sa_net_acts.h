@@ -253,8 +253,8 @@ namespace gtasa::net::acts
     }
     inline void forget(int player) { g_heard[player] = {}; }
 
-    // Who gets out begins in the seat, at once: a slow change from standing beside the door slides the copy into the car first
-    inline float blendOf(const Act &a) { return std::strstr(a.name, "getout") || std::strstr(a.name, "getoff") || std::strstr(a.name, "_out") ? 1000.0f : 8.0f; }
+    // Who gets out, or is pulled out, begins in the seat, at once: a slow change from standing beside the door slides the copy into the car first
+    inline float blendOf(const Act &a) { return std::strstr(a.name, "getout") || std::strstr(a.name, "jacked") || std::strstr(a.name, "getoff") || std::strstr(a.name, "_out") ? 1000.0f : 8.0f; }
     struct Shown // on a copy
     {
         Now is;

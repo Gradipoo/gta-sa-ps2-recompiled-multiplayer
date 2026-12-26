@@ -1965,6 +1965,13 @@ void scriptedActs()
     acts::Now now;
     check(acts::kFirstRide == 60 && acts::kLastRide == 185 && acts::rides(60) && acts::rides(185) && !acts::rides(59) && !acts::rides(186), "the numbers are still those of 0.5.0: new names only at the end");
     check(acts::read(acts::write(true, {acts::kLastAct, 255}), phone, now) && phone && now == acts::Now{acts::kLastAct, 255} && acts::read(acts::write(false, {}), phone, now) && !phone && now == acts::Now{}, "it arrives as it was, with the phone");
+    bool right = false, pulls = true;
+    const auto pulled = [&](const char *by, const char *out, bool rhs) {
+        const uint8_t is = acts::pulledBy(acts::numberOf(by), right);
+        pulls = pulls && is && is == acts::numberOf(out) && right == rhs;
+    };
+    pulled("CAR_pullout_LHS", "CAR_jackedLHS", false), pulled("CAR_pulloutL_RHS", "CAR_jackedRHS", true), pulled("TRUCK_pullout_LHS", "TRUCK_jackedLHS", false), pulled("BUS_pullout_LHS", "BUS_jacked_LHS", false);
+    check(pulls && !acts::pulledBy(0, right) && !acts::pulledBy(acts::numberOf("CAR_getout_LHS"), right) && !acts::pulledBy(255, right), "who pulls somebody out of a car, and what that one does meanwhile");
     size_t taken = 0;
     for (int v = 0; v < 65536; ++v)
         taken += acts::read({static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v), 1}, phone, now) && now.is <= acts::kLastAct;
