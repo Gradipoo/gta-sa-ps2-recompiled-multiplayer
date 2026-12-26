@@ -55,7 +55,7 @@ namespace gtasa::controls
     // [sa] The aim button is held on foot with a firearm in hand and free aim is on (no lock-on): the health bar of the ped under
     // the crosshair (sa_aimbar.h) asks. Any thread.
     bool freeAimActive();
-    bool driveByHeld();    // the aim button is held in a vehicle (the game does not see it as L1: the free aim has it)
+    bool driveByHeld();    // the aim button is held in a vehicle (the game does not see it as L1: the free aim has it), by the driver or a passenger
     bool driveByRunning(); // the player leans out of a vehicle with a gun (game thread)
 
     // The last input came from a gamepad or the touch controls, not from the keyboard / mouse.
