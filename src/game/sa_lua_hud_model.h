@@ -39,7 +39,8 @@ namespace gtasa::luahud
     {
         // Tap: nothing to see, the place of a button; text = its name. Panel, Selected, Title: pieces of our own menus (ui/theme.h), for ui.menu
         // Mark: a place in the world (x, y, z = w; metres), with text; round 1: a flag (hud.mark)
-        enum Kind : uint8_t { Text, Rect, Tap, Map, Panel, Selected, Title, Mark } kind = Text;
+        // Arrow (our own mods): size 1 up, 2 down, 3 left, 4 right
+        enum Kind : uint8_t { Text, Rect, Tap, Map, Panel, Selected, Title, Mark, Arrow } kind = Text;
         float x = 0, y = 0, w = 0, h = 0; // rect size; text: w = wrap width (0 = one line)
         float size = 18.0f;               // text height; rect: outline thickness (0 = filled), in script units
         float round = 0;                  // rect corner radius, script units

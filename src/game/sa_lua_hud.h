@@ -9,6 +9,7 @@ namespace gtasa::luahud
     Model &scriptHudModel();
     // Game thread, once per frame: the frame number submissions are compared with.
     void setFrame(uint32_t frame);
+    uint32_t frame(); // that number, for our own mods that draw here
 
     Buttons &scriptButtons();
     // In script units, as the last picture had them (any thread): what a finger needs (9 mm; 0: no touch screen is in use), and where the

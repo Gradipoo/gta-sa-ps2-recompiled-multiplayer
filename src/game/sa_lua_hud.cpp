@@ -158,6 +158,7 @@ namespace gtasa::luahud
         return y0;
     }
     void setFrame(uint32_t frame) { g_frame.store(frame, std::memory_order_relaxed); }
+    uint32_t frame() { return g_frame.load(std::memory_order_relaxed); }
 } // namespace gtasa::luahud
 
 namespace gtasa::lua
@@ -338,6 +339,19 @@ namespace gtasa::lua
                     if (need > room && room > 0.0f)
                         px = std::max(6.0f, px * room / need);
                     ui::theme::bold(dl, px, mapX(b, it.x), mapY(b, it.y), ui::theme::palette().accent, title.c_str());
+                }
+                else if (it.kind == Item::Arrow)
+                {
+                    // drawn pointing up in a square, then turned
+                    const ImVec2 mid((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f);
+                    const float u = std::min(p1.x - p0.x, p1.y - p0.y) * 0.5f;
+                    const int way = static_cast<int>(it.size);
+                    const auto at = [&](float x, float y) {
+                        return way == 2 ? ImVec2(mid.x - x * u, mid.y - y * u) : way == 3 ? ImVec2(mid.x + y * u, mid.y - x * u) : way == 4 ? ImVec2(mid.x - y * u, mid.y + x * u) : ImVec2(mid.x + x * u, mid.y + y * u);
+                    };
+                    const ImU32 col = rgbaOf(it.r, it.g, it.b, it.a / 255.0f);
+                    dl->AddTriangleFilled(at(0, -1), at(0.95f, 0.05f), at(-0.95f, 0.05f), col);
+                    dl->AddQuadFilled(at(-0.36f, 0), at(0.36f, 0), at(0.36f, 1), at(-0.36f, 1), col);
                 }
                 else if (it.kind == Item::Map)
                 {

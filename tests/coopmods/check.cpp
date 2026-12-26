@@ -103,7 +103,8 @@ int main()
 
     // ---- an older host (no versions) counts as version 1 for every mod ----
     hear(0b111, 4, {});
-    check(on(kEmotes, false) && on(kTrashTalk, false) && on(kWingman, false), "older host (8 bytes): version 1, every mod on");
+    check(on(kEmotes, false) == (kVersions[kEmotes] == 1) && on(kTrashTalk, false) == (kVersions[kTrashTalk] == 1) && on(kWingman, false) == (kVersions[kWingman] == 1),
+          "older host (8 bytes): version 1, the mods that still are on version 1 are on");
 
     // ---- another version of a mod: it sits out on the joiner, with a note ----
     g_toasts.clear();

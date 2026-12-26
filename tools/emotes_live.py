@@ -401,8 +401,9 @@ def main():
             g.send("emotes key")  # the prompt: challenge them
             time.sleep(4)
             mid = [field(gg.send("emotes"), "challenge") for gg in games]
+            views = [(num(gg.send("emotes"), "stage"), num(gg.send("emotes"), "view")) for gg in games]
             t = time.time()
-            while time.time() - t < 30 and num(g.send("emotes"), "chal_results") < (1 if label == "miss" else 2):
+            while time.time() - t < 75 and num(g.send("emotes"), "chal_results") < (1 if label == "miss" else 2):
                 time.sleep(1)
             st = g.send("emotes")
             hp = peds(g.send("emotes peds", 20))
@@ -411,6 +412,7 @@ def main():
             shots("06_challenge_" + label)
             if on:
                 check(all(m for m in mid), "challenge (%s): running on every screen (%s)" % (label, mid))
+                check(views[0] == (1, 1) and not any(v[0] or v[1] for v in views[1:]), "challenge (%s): camera and arrows for the dancer only (%s)" % (label, views))
                 want = "gloat" if label == "miss" else "fan"
                 check(any(p["reaction"] == want for p in mine), "challenge (%s): the person %ss (%s)" % (label, want, [p["reaction"] for p in mine]))
             g.send("emotes stop")

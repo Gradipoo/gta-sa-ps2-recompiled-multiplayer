@@ -13,7 +13,7 @@ second. (A joiner of an older host that sends no list keeps its own switch.) Off
 read, nothing is sent, messages of the mod that arrive are dropped, no ped is touched.
 
 Code: `src/game/sa_emotes.cpp` (the game side: shared parts, one-shot emotes, the menu), `sa_emotes_dance.inc` (the freestyle
-dance and its beat), `sa_emotes_crew.inc` (crew emotes), `sa_emotes_challenge.inc` (dance challenges, fans),
+dance and its beat), `sa_emotes_crew.inc` (crew emotes), `sa_emotes_challenge.inc` (dance challenges, fans), `sa_emotes_stage.inc` (their camera and arrows),
 `sa_emotes_war.inc` (gang wars), `src/game/sa_emotes_core.h` (the rules, the beat, slots, seeds and the wire format, no game
 code; `python3 tools/emotes_check.py` tests them headless).
 
@@ -72,8 +72,12 @@ chant; aimed at a rival gang group it starts a gang war at once (below). A Crew 
 
 Dance facing someone within 4 m for 2 seconds and the prompt offers a challenge on G (a rival gang member may also step up to
 a dancing CJ by himself, about one in four). They take it or not by type: bums always, Grove 90 %, rival gangs 70 %, civilians
-40 %, cops never (a wave-off). **Call and response**, three rounds on your beat: they dance 4, then 5, then 6 steps (shown top
-left as they go), then you copy them with the stick, each within 150 ms of its beat. Copy 60 % of the 15 and you win: they
+40 %, cops never (a wave-off). **Call and response**, three rounds of 3, 4 and 5 moves, one move every 1.2 seconds: they dance,
+and each move stays on the screen as an arrow; "your turn in 2, 1"; then the arrows light up one after the other and you push
+the stick (or press the movement key) that way at any time while one is lit. It turns green or red at once. A wrong direction can
+be put right. **Camera shots** go with it, for the one who dances only: both of you as it opens, them while they dance, your CJ
+while he does, then the winner. A shot with a wall or a car in the way is taken from another side; when no side is clear the
+normal camera stays. Copy 60 % of the 12 (8 moves) and you win: they
 become your **fan** for a minute (they follow you, dance when you dance, and fight beside you in a gang war; at most three per
 CJ). Lose and they gloat while the crowd points and laughs. Between rounds another CJ within 3 m can press G to **tag in** for
 the next round. The people around stand in a ring, split between the two sides the same way on every screen, and at the end
