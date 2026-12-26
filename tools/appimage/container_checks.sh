@@ -91,12 +91,12 @@ for step in "$@"; do
         env -i "$LINK/llvm/bin/llvm-readobj" --needed-libs "$L" | grep -E '^ *lib' | sed 's/^/needs: /'
         ;;
     loads)
-        # the launcher binary starts: the shared libraries a Deck / desktop has (X11, Wayland, FreeType, fontconfig, D-Bus) are
+        # the launcher binary starts: the shared libraries a Deck / desktop has (X11, Wayland, FreeType, fontconfig, D-Bus, Vulkan) are
         # installed into the container, as the computer would have them; the image brings none of them
         L=$src/$APP_LAUNCHER
         [ -x "$L" ] || fail "no launcher (run the launcher step first)"
         if command -v pacman >/dev/null 2>&1; then
-            pacman -Sy --noconfirm libx11 libxcursor libxrandr libxkbcommon wayland freetype2 fontconfig dbus >/work/pkgs.log 2>&1 || { tail -5 /work/pkgs.log; fail "installing the runtime libraries"; }
+            pacman -Sy --noconfirm libx11 libxcursor libxrandr libxkbcommon wayland freetype2 fontconfig dbus vulkan-icd-loader vulkan-swrast >/work/pkgs.log 2>&1 || { tail -5 /work/pkgs.log; fail "installing the runtime libraries"; }
         elif command -v apt-get >/dev/null 2>&1; then
             { apt-get update && apt-get install -y --no-install-recommends libx11-6 libxcursor1 libxrandr2 libxkbcommon0 libwayland-client0 \
                 libwayland-cursor0 libfreetype6 libfontconfig1 libdbus-1-3 libvulkan1 mesa-vulkan-drivers; } >/work/pkgs.log 2>&1 || { tail -5 /work/pkgs.log; fail "installing the runtime libraries"; }
