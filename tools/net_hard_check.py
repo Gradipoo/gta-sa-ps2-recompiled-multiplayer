@@ -20,7 +20,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
 from mission_start_check import STOP, guest_bytes  # noqa: E402
-from net_echo_check import VEHICLE_POOL, VEHICLE_SIZE  # noqa: E402
+from net_echo_check import MODEL_WORD, VEHICLE_POOL, VEHICLE_SIZE  # noqa: E402
+from net_harm_check import lua, target_mod  # noqa: E402
 from net_live_check import parse_net  # noqa: E402
 from net_play_check import field, together, waitFor  # noqa: E402
 from save_keep_check import save_into_slot_2, saved_bytes  # noqa: E402
@@ -28,6 +29,9 @@ from save_probe import parse_save  # noqa: E402
 
 STATS_BLOCK, STATS_OPEN = 16, 82 * 4 + (181 - 120) * 4  # in a save: 82 numbers with a fraction, then the whole ones from stat 120 on
 IPL_BLOCK = 21  # one byte for each group of map objects, from group 1 on
+DRIVER_MODEL = 7
+VEHICLE_DRIVER = 0x468  # kVehDriver, src/game/sa_addr.h
+CAR_MATRIX = 0x14  # kEntMatrix, src/game/sa_addr.h
 ONMISSION = 1636  # the script's "a mission is on"
 PLACE = (1440.0, -1728.0, 13.6)  # the pavement at Pershing Square
 
@@ -561,6 +565,80 @@ def same_car(p):
         p.home()
 
 
+def cars_like_it(g, model, at, within=60.0):
+    """how many cars of that model stand around that place"""
+    pool = struct.unpack("<I", guest_bytes(g, VEHICLE_POOL, 4))[0]
+    first, flags, size = struct.unpack("<3I", guest_bytes(g, pool, 12))
+    n = 0
+    for s, used in enumerate(guest_bytes(g, flags, size)):
+        if used & 0x80:
+            continue
+        car = first + s * VEHICLE_SIZE
+        if struct.unpack("<I", guest_bytes(g, car + MODEL_WORD, 4))[0] >> 16 != model:
+            continue
+        matrix = struct.unpack("<I", guest_bytes(g, car + CAR_MATRIX, 4))[0]
+        if matrix and math.dist(struct.unpack("<3f", guest_bytes(g, matrix + 0x30, 12)), at) < within:
+            n += 1
+    return n
+
+
+def at_wheel(p, g):
+    """the model of whoever drives the car that player sits in, as their own game has it; 0: nobody"""
+    veh = int(p.status(g, "veh") or "0", 16)
+    who = struct.unpack("<I", guest_bytes(g, veh + VEHICLE_DRIVER, 4))[0] if veh else 0
+    return struct.unpack("<I", guest_bytes(g, who + MODEL_WORD, 4))[0] >> 16 if who else 0
+
+
+def one_car(p):
+    """two at one car, the second a little later each time, an empty one and one with a driver: one car is left in both games, one player drives it and the other one sits beside them"""
+    model = 560
+    for driven in (False, True):
+        for k, late in enumerate((0.0, 0.3, 1.0, 2.0, 3.3)):
+            first, second = p.games if k % 2 else p.games[::-1]
+            name = "%s, %.1f s apart, %s first" % ("somebody drives" if driven else "empty", late, "the host" if first is p.host else "the guest")
+            x, y, z = PLACE
+            lua(p.host, "T = world.spawnVehicle(%d, %f, %f, %f, 0) %s" % (model, x, y, z + 0.5, "D = world.spawnPed(%d, 4, %f, %f, %f)" % (DRIVER_MODEL, x + 6, y + 6, z) if driven else ""))
+            if driven:
+                time.sleep(1)
+                lua(p.host, "game.native(0x036A, D, T)")  # at its wheel
+            time.sleep(3)
+            before = [cars_like_it(g, model, PLACE) for g in p.games]
+            for g, dx, dy in ((first, -2.2, 0.5), (second, -4.0, -3.0)):
+                g.send("trainer tp %f %f %f" % (x + dx, y + dy, z + 0.3))
+            time.sleep(2)
+            first.send("press F 150")
+            time.sleep(late)
+            second.send("press F 150")
+            seen, end = [], time.time() + 11  # every change of who sits where
+            while time.time() < end:
+                now = [p.how(g) for g in p.games]
+                if not seen or seen[-1][1] != now:
+                    seen.append((round(end - time.time(), 1), now))
+                time.sleep(0.1)
+            both = any(sorted(w) == ["car", "ride"] for _, w in seen)
+            ways = sorted(p.how(g) for g in p.games)
+            rider = next((g for g in p.games if p.how(g) == "ride"), None)
+            wheel = at_wheel(p, rider) if rider else 0
+            # a street driver may come back and pull the player out: the game's own doing, both sat in one car before
+            back = driven and both and ways == ["foot", "ride"] and wheel == DRIVER_MODEL
+            p.say(before == [1, 1], "%s: one car stands there in both games: %s" % (name, before))
+            if not p.say(ways == ["car", "ride"] or back, "%s: one drives, the other one rides along: %s%s" % (name, " / ".join(p.how(g) for g in p.games), " (the driver has taken the car back)" if back else "")):
+                print("       at the wheel: %d, seconds left and who sat where: %s" % (wheel, seen))
+                for g in p.games:
+                    print("      ", g.send("net").strip()[:600])
+            at = [parse_net(g.send("net"))["me"][1:4] for g in p.games]
+            now = [cars_like_it(g, model, w) for g, w in zip(p.games, at)]
+            p.say(now == [1, 1], "%s: and it is one car in both games: %s" % (name, now))
+            p.say(waitFor(lambda: p.sees(p.guest, 0) == p.how(p.host) and p.sees(p.host, p.seat) == p.how(p.guest), 8), "%s: both games say the same" % name)
+            cars = [p.vehicle(g) for g in p.games]
+            p.home()
+            for g, car in zip(p.games, cars):
+                if car:
+                    g.send("native 00A6 %d" % car)
+            lua(p.host, "if D then pcall(world.deletePed, D) end pcall(world.deleteVehicle, T) T = nil D = nil")
+            time.sleep(3)
+
+
 def air_and_water(p):
     for name, model, at in (("boat", 446, (720.0, -1960.0, 1.0)), ("aeroplane", 593, (1440.0, -1728.0, 260.0)), ("helicopter", 487, (1440.0, -1728.0, 160.0))):
         for g in p.games:
@@ -590,7 +668,7 @@ def vanish(p):
     p.seat = int(seat.group(1)) if seat else p.seat
 
 
-CASES = (("seats", seats), ("jack", jack), ("getting in", getting_in), ("same car", same_car), ("air and water", air_and_water), ("explosion", explosion), ("death", death), ("pause", pause), ("load", load), ("house", house), ("shop", shop), ("whole map", whole_map), ("driver goes", driver_goes), ("vanish", vanish))
+CASES = (("seats", seats), ("jack", jack), ("getting in", getting_in), ("same car", same_car), ("one car", one_car), ("air and water", air_and_water), ("explosion", explosion), ("death", death), ("pause", pause), ("load", load), ("house", house), ("shop", shop), ("whole map", whole_map), ("driver goes", driver_goes), ("vanish", vanish))
 
 
 def main():
@@ -602,7 +680,8 @@ def main():
     a = ap.parse_args()
     only = [n.strip() for n in a.only.split(",")] if a.only else [n for n, _ in CASES]
     check = gamectl.Checks()
-    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="net_hard_%d_" % i, save=a.save) for i in range(1 if a.guest else 2)]
+    mods = [target_mod(os.path.join(a.data if os.access(a.data, os.W_OK) else ".", "..", "hard_mod"))] if "one car" in only else []
+    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, mods=mods, keep=a.keep, prefix="net_hard_%d_" % i, save=a.save) for i in range(1 if a.guest else 2)]
     games += [Elsewhere(a.guest)] if a.guest else []
     p = Pair(games, check, a.address)
     try:

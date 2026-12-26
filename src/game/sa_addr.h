@@ -416,6 +416,15 @@ namespace gtasa::addr
     constexpr uint32_t kFarClipPlane = 0x0066B99Cu, kNumVisible = 0x0066B9A0u, kNumVisibleLods = 0x0066B9A4u;
     // CPad::Pads[0].DisablePlayerControls (byte, pad +0x6E). guestfn.py: kPad0DisableControls in sa_controls.cpp.
     constexpr uint32_t kPad0DisableControls = 0x00700BAEu;
+    // [sa fork] A cutscene of a file, as CUTSCENE.NM runs it. Read in the disassembly of the disc's own program and overlay, not yet seen live.
+    namespace cutscene
+    {
+        constexpr uint32_t kFnSkipPressed = 0x00304860u; // is Cross pressed now and was not before; asked by the running cutscene (0x88FE78), by a script command (0x1FA738) and at 0x524690
+        constexpr uint32_t kRunning = kGp + 0xF88u;      // u8: it has begun (set at 0x88FA60, cleared at 0x304400)
+        constexpr uint32_t kObjectCount = kGp + 0x1AD0u, kObjects = 0x00893BB0u, kMostObjects = 50u; // its people and things (CEntity *), put in place at 0x88F850; the overlay's memory: only while kCutsceneLoadStatus is 2
+        constexpr uint16_t kPadLocks = 0x80u | 0x20u;    // of kPad0DisableControls: the cutscene's (0x88DBD0), and MakePlayerSafe's (0x264AD0), which the loading calls
+        constexpr uint8_t kEntVisible = 0x80u;           // of net::kEntFlags: the loading clears it on CJ, the end (0x88EDF0) sets it again
+    }
     // CHud's help box text (256 bytes; an empty string: no box). Source: CHud::DrawHelpMessage.
     constexpr uint32_t kHelpMessage = 0x007C2F90u;
     // [sa] STEADYCAM: CPad::Pads[0] and its right stick / L2 / R2 words (SA_CAMERA_AIM_ADDRESSES.md 4.1; the offsets from a

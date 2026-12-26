@@ -122,11 +122,6 @@ namespace gtasa::emotes
         default: return kGrooves[(unsigned)who % kGrooveCount];
         }
     }
-    inline const char *moveArrow(int move)
-    {
-        static const char *const k[] = {"o", "^", "v", "<", ">", "*"};
-        return move >= 0 && move < mMoveCount ? k[move] : "?";
-    }
     // the stick (the pad's left stick, -128..127; y negative is up) as a move: past half, the nearer axis
     inline Move stickMove(int sx, int sy)
     {
@@ -201,12 +196,18 @@ namespace gtasa::emotes
     }
 
     // ---- dance challenges with people: call and response ---------------------------------------------------------------
+    // The time line counts in steps of two beats: one move a step, so that a move can be seen, read and answered. After the
+    // opening each round is: the person's moves, "get ready", the CJ's copies of them, the round's score.
     constexpr int kChallengeRounds = 3;
-    constexpr int kHitWindowMs = 150; // a copied move counts this near its beat
+    constexpr int kHitWindowMs = 150; // Crew line: a move counts as together with the leader's this near the beat
+    constexpr int kChallengeStepMs = 2 * kBeatMs;
+    constexpr int kOpeningSteps = 3, kReadySteps = 2, kScoreSteps = 2;
+    constexpr int kCopyEarlyMs = 250;  // a copied move also counts this long before its step begins
+    constexpr int kCopyWrongTries = 2; // ... and after this many other directions in its step
     constexpr float kRangeChallenge = 4.0f;
     constexpr int kChallengeFaceMs = 2000; // dance facing someone this long: the challenge prompt
     constexpr int kFanMs = 60000, kMaxFans = 3;
-    inline int challengeLen(int round) { return 4 + round; } // 4, 5, 6 moves
+    inline int challengeLen(int round) { return 3 + round; } // 3, 4, 5 moves
     inline int challengeTotal()
     {
         int n = 0;
@@ -214,20 +215,108 @@ namespace gtasa::emotes
             n += challengeLen(r);
         return n;
     }
-    // the person's i-th move of a round: one of the four steps, from the owner's seed
+    // the person's i-th move of a round: one of the four steps, from the owner's seed, never the same one twice running
     inline Move challengeMove(uint32_t seed, int round, int i);
-    // beats of one round: the person's moves, then as many for the CJ, then one beat of rest
-    inline int roundBeats(int round) { return 2 * challengeLen(round) + 1; }
-    inline int roundStartBeat(int round)
+    inline int roundSteps(int round) { return 2 * challengeLen(round) + kReadySteps + kScoreSteps; }
+    inline int roundStart(int round)
     {
-        int b = 2; // two beats to get ready
+        int b = kOpeningSteps;
         for (int r = 0; r < round; ++r)
-            b += roundBeats(r);
+            b += roundSteps(r);
         return b;
     }
-    inline int challengeBeats() { return roundStartBeat(kChallengeRounds); }
+    inline int copyStart(int round) { return roundStart(round) + challengeLen(round) + kReadySteps; }
+    inline int copyEnd(int round) { return copyStart(round) + challengeLen(round); }
+    inline int challengeSteps() { return roundStart(kChallengeRounds); }
+    // the step at `now` (negative: before the challenge's beat 0)
+    inline int stepAt(int64_t beat0, int64_t now) { return (int)(now < beat0 ? -1 - (beat0 - now - 1) / kChallengeStepMs : (now - beat0) / kChallengeStepMs); }
+    enum class Part : uint8_t { Opening, Watch, Ready, Copy, Score, Over };
+    struct Place
+    {
+        Part part = Part::Opening;
+        int round = 0, i = 0; // i: the step within the part
+    };
+    inline Place placeAt(int step)
+    {
+        if (step < kOpeningSteps)
+            return {Part::Opening, 0, std::max(0, step)};
+        for (int r = 0; r < kChallengeRounds; ++r)
+        {
+            const int n = challengeLen(r);
+            int i = step - roundStart(r);
+            if (i < n)
+                return {Part::Watch, r, i};
+            if ((i -= n) < kReadySteps)
+                return {Part::Ready, r, i};
+            if ((i -= kReadySteps) < n)
+                return {Part::Copy, r, i};
+            if ((i -= n) < kScoreSteps)
+                return {Part::Score, r, i};
+        }
+        return {Part::Over, kChallengeRounds - 1, step - challengeSteps()};
+    }
+    // Was `want` danced between `from` and `to` (ms)? `stick`: every change of the stick, in order (mGroove: let go). A stick already held
+    // that way counts; swinging it through every direction does not.
+    inline bool copied(const std::vector<std::pair<int, int64_t>> &stick, int want, int64_t from, int64_t to)
+    {
+        int held = mGroove, wrong = 0;
+        for (const auto &[move, t] : stick)
+        {
+            if (t >= to)
+                break;
+            if (t < from)
+            {
+                held = move;
+                continue;
+            }
+            if (held == want)
+                return true;
+            if (move == want)
+                return wrong <= kCopyWrongTries;
+            wrong += move != mGroove;
+        }
+        return held == want && to > from;
+    }
+    // The camera's shots of a challenge, from where the two stand (`me` the dancer, `them` the person: the middle of the body).
+    enum class Shot : uint8_t { Both, Them, Me, Won, Lost, Count };
+    struct ShotView
+    {
+        float pos[3], at[3], fov;
+    };
+    constexpr int kShotWays = 4; // the same shot from the right, from the left, and both from nearer (a wall in the way)
+    inline ShotView shotView(Shot shot, int way, const float (&me)[3], const float (&them)[3], float t) // t: 0..1 along the shot
+    {
+        float d[2] = {them[0] - me[0], them[1] - me[1]};
+        const float l = std::sqrt(d[0] * d[0] + d[1] * d[1]);
+        if (l > 0.05f)
+            d[0] /= l, d[1] /= l;
+        else
+            d[0] = 0, d[1] = 1;
+        const float side = way & 1 ? -1.0f : 1.0f, near = way & 2 ? 0.6f : 1.0f;
+        const float mid[3] = {(me[0] + them[0]) * 0.5f, (me[1] + them[1]) * 0.5f, (me[2] + them[2]) * 0.5f};
+        // `along` towards the person, `across` to the side, `up`: metres from `o`
+        const auto from = [&](const float (&o)[3], float along, float across, float up, const float (&at)[3], float atUp, float fov) {
+            along *= near, across *= near * side;
+            return ShotView{{o[0] + d[0] * along + d[1] * across, o[1] + d[1] * along - d[0] * across, o[2] + up}, {at[0], at[1], at[2] + atUp}, fov};
+        };
+        switch (shot)
+        {
+        case Shot::Them: return from(me, -1.9f + 0.4f * t, 1.1f, 0.75f, them, 0.0f, 60.0f);
+        case Shot::Me: return from(them, 1.3f - 0.4f * t, 1.1f, 0.55f, me, 0.0f, 60.0f);
+        case Shot::Won: return from(me, 0.9f, 3.0f - 0.6f * t, 0.1f, me, 0.1f, 55.0f);
+        case Shot::Lost: return from(them, -0.9f, 3.0f - 0.6f * t, 0.1f, them, 0.1f, 55.0f);
+        default:
+        {
+            const float a = -0.7f + 0.9f * t, r = 3.2f + 0.5f * l;
+            return from(mid, r * std::sin(a), r * std::cos(a), 0.9f - 0.4f * t, mid, 0.0f, 60.0f);
+        }
+        }
+    }
     // the CJ wins with 60 % of the moves copied on the beat
     inline bool challengeWon(int score) { return score * 10 >= challengeTotal() * 6; }
+
+    // the ring of people stays for a whole challenge; its end lets it go
+    constexpr int kRingMs = 60000;
 
     // ---- the reactions ---------------------------------------------------------------------------------------------------
     enum Reaction : uint8_t
@@ -269,7 +358,7 @@ namespace gtasa::emotes
         case rCheer: case rJoinDance: case rFilm: case rGather: return 8000;
         case rFlee: return 12000;
         case rBrawl: return 20000;
-        case rRing: return 30000; // let go by the challenge's end
+        case rRing: return kRingMs; // let go by the challenge's end
         case rFan: return kFanMs;
         case rGloat: return 4000;
         case rTalkBack: return 3500;
@@ -309,7 +398,13 @@ namespace gtasa::emotes
         h ^= h >> 16, h *= 0x85EBCA6Bu, h ^= h >> 13, h *= 0xC2B2AE35u, h ^= h >> 16;
         return h;
     }
-    inline Move challengeMove(uint32_t seed, int round, int i) { return (Move)(1 + mix(seed, (uint32_t)(round * 16 + i)) % 4u); }
+    inline Move challengeMove(uint32_t seed, int round, int i)
+    {
+        int m = (int)(mix(seed, (uint32_t)(round * 16)) % 4u);
+        for (int k = 1; k <= i; ++k)
+            m = (m + 1 + (int)(mix(seed, (uint32_t)(round * 16 + k)) % 3u)) % 4;
+        return (Move)(1 + m);
+    }
     // a person's key on every game: the owner's id and the owner's id for the ped
     inline uint32_t pedKey(int owner, uint16_t id) { return (uint32_t)owner << 16 | id; }
 

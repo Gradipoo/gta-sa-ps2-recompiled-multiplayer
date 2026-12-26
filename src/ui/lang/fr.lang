@@ -203,7 +203,6 @@ Camera centres behind CJ	Caméra recentrée derrière CJ
 Camera follows the player	La caméra suit le joueur
 Camera sensitivity	Sensibilité de la caméra
 Camera smoothing	Lissage de la caméra
-Camera, cheats and debug	Caméra, cheats et débogage
 Can't reach RetroAchievements. Check your connection.	Impossible de joindre RetroAchievements. Vérifie ta connexion.
 Cancel	Annuler
 Cancels what CJ is doing: use it when he is stuck in an animation.	Annule ce que fait CJ : utile quand il est bloqué dans une animation.
@@ -227,7 +226,6 @@ Cheat activated: {0}	Cheat activé : {0}
 Cheats	Cheats
 Cheats turn achievements off until the game is started again.	Les cheats coupent les succès jusqu'au prochain démarrage du jeu.
 Cheats used: achievements are off until you restart the game	Cheats utilisés : succès coupés jusqu'au redémarrage du jeu
-Cheats, status and tools for testing.	Cheats, état et outils de test.
 Choices: {0}	Choix : {0}
 Choose	Choisir
 Choose Lossless.dll...	Choisir Lossless.dll...
@@ -444,7 +442,6 @@ Frames after the press	Images après l'appui
 Frames before the press	Images avant l'appui
 Frames per second of the video. 60 costs the game a little more and makes larger files.	Images par seconde de la vidéo. 60 coûte un peu plus au jeu et fait des fichiers plus gros.
 Free camera	Caméra libre
-Free camera, the game's original cheats, the status readout and the screen-fade switch.	Caméra libre, cheats d'origine du jeu, affichage de l'état et bouton du fondu d'écran.
 Free drive-by aiming	Visée libre en voiture
 Free mod texture memory once the graphics card has it. Applies after a restart.	Libère la mémoire des textures de mods une fois chargées dans la carte graphique. S'applique après un redémarrage.
 Freeze in place	Figer sur place
@@ -893,7 +890,6 @@ Opens the weather list: pick a weather and it starts at once.	Ouvre la liste mé
 Opens the {0} settings.	Ouvre les réglages de {0}.
 Original (PS2)	Original (PS2)
 Original (PS2) look	Aspect original (PS2)
-Original cheats	Cheats d'origine
 Other	Autre
 Other files	Autres fichiers
 Outline	Contour
@@ -1349,7 +1345,6 @@ The button that then opens the F5 menu.	Le bouton qui ouvre ensuite le menu F5.
 The button you hold first.	Le bouton que tu maintiens d'abord.
 The buttons' size (100 % is the same size under the thumb on every screen).	La taille des boutons (100 % donne la même taille sous le pouce sur tous les écrans).
 The camera swings behind you while walking, as on the PS2.	La caméra passe derrière toi en marchant, comme sur PS2.
-The cheat codes of the PS2 game, one entry each.	Les codes de triche du jeu PS2, une entrée chacun.
 The clock: set the hour and minute, freeze it, or let it run.	L'horloge : règle l'heure et la minute, fige-la ou laisse-la tourner.
 The copy the game keeps in its own folder; shaders found means it can be used.	La copie que le jeu garde dans son propre dossier ; des shaders trouvés veulent dire qu'elle est utilisable.
 The factory paintjobs this vehicle has: pick one, or None for the plain paint.	Les peintures d'usine de ce véhicule : choisis-en une, ou Aucune pour la peinture simple.
@@ -1363,7 +1358,6 @@ The game downloads nothing.	Le jeu ne télécharge rien.
 The game keeps the last 20 sets of switches, so a change can be undone.	Le jeu garde les 20 derniers états des interrupteurs, pour pouvoir annuler un changement.
 The game's frames per second in a corner of the screen (the debug overlay shows the full performance page).	Les images par seconde du jeu dans un coin de l'écran (l'overlay de débogage affiche la page de performances complète).
 The game's main memory (Game memory setting) in use, models and pools included.	Mémoire principale du jeu utilisée (réglage Mémoire du jeu), modèles et pools compris.
-The game's own cheat codes, one Enter each (money, weapons, vehicles, weather ...).	Les cheats d'origine du jeu, un Entrée chacun (argent, armes, véhicules, météo ...).
 The game's own keys	Les touches d'origine du jeu
 The graphics API the game draws with. D3D11 is the reference on Windows; Vulkan is the one on Linux. Takes effect at the next start: the window's device and everything made on it (the textures, shaders, the picture's targets, this menu) belong to one API.	L'API graphique avec laquelle le jeu dessine. D3D11 est la référence sous Windows ; Vulkan celle sous Linux. S'applique au prochain démarrage : le périphérique de la fenêtre et tout ce qui est fait dessus (textures, shaders, cibles d'image, ce menu) dépendent d'une seule API.
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	Le tas contient jusqu'à {0} Mo de streaming (+{1} Mo), avec {2} Mo gardés libres.
@@ -1434,7 +1428,6 @@ This version of the game isn't supported by RetroAchievements.	Cette version du 
 Thrown	De jet
 Throws CJ out of the vehicle he is in.	Éjecte CJ du véhicule où il est.
 Time set: {0}:{1}	Heure réglée : {0}:{1}
-Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	Heure, météo, piétons, caméra libre, cheats d'origine du jeu et affichage de l'état.
 Toast messages	Notifications
 Toggle	Basculer
 Too many tries. Wait a few minutes and try again.	Trop d'essais. Attends quelques minutes puis réessaie.
@@ -1645,7 +1638,6 @@ page	page
 ped	piéton
 peds	piétons
 pick	choisir
-player	joueur
 press a key...	appuie sur une touche...
 press the new key	appuie sur la nouvelle touche
 readme: {0}	lisez-moi : {0}
@@ -1686,10 +1678,8 @@ vehicle	véhicule
 vehicles	véhicules
 version {0}	version {0}
 view	voir
-wanted	recherche
 weapon	arme
 weapons	armes
-weather	météo
 wheel, Up / Down, stick: scroll	molette, Haut / Bas, stick : défiler
 wins	gagne
 wins over {0}	gagne contre {0}
@@ -1951,7 +1941,6 @@ Enter or a tap on the row closes the group.	Entrée ou un appui sur la ligne fer
 Enter or a tap on the row opens the group.	Entrée ou un appui sur la ligne ouvre le groupe.
 Enter restores the switches and order of that moment.	Entrée rétablit les interrupteurs et l'ordre de ce moment.
 Enter runs "{0}" ({1}).	Entrée lance « {0} » ({1}).
-Enter runs the cheat "{0}" as if you had typed it.	Entrée lance le cheat « {0} » comme si tu l'avais tapé.
 Fire / attack	Tir / attaque
 Fire when targeting (L1)	Tir en visant (L1)
 Fixed memory for mod models, in MB. Applies after a restart.	Mémoire fixe pour les modèles de mods, en Mo. S'applique après un redémarrage.
@@ -2497,7 +2486,7 @@ empty	vide
 not found	introuvable
 wearing	porté
 Go to this player	Rejoindre ce joueur
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Te place sur le chemin le plus proche à côté de lui. Pas pendant une mission, ni quand il est dans un bâtiment, en l'air ou en mer.
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	Te place à côté de ce joueur, même très loin. Pas depuis un véhicule, pas pendant une mission, ni tant qu'il est dans un bâtiment.
 Go there, kick, block	Rejoindre, exclure, bloquer
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Appuie pour rejoindre, exclure ou bloquer. Les quatre signes après le nom distinguent deux joueurs du même nom.
 Go there, vote to kick	Rejoindre, voter l'exclusion
@@ -2510,10 +2499,9 @@ Paused	En pause
 You can't go to {0} right now	Tu ne peux pas rejoindre {0} maintenant
 {0} is in a building	{0} est dans un bâtiment
 {0} is right here	{0} est juste ici
-There is no way to {0}: in the air, at sea or too far off	Aucun chemin vers {0} : en l'air, en mer ou trop loin
+There is no ground to stand on near {0}	Il n'y a pas de sol où se tenir près de {0}
 Teleport to a player	Se téléporter vers un joueur
 offline	hors ligne
 The others in your online game. Pick one and Enter puts you beside them.	Les autres joueurs de ta partie en ligne. Choisis-en un et Entrée te place à côté de lui.
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Te place sur le chemin le plus proche de ce joueur. Pas depuis un véhicule, pas pendant une mission, ni tant qu'il est dans un bâtiment, en l'air ou en mer.
 Nobody else is in your game yet.	Personne d'autre n'est encore dans ta partie.
 You are not in an online game. Host or join one under Multiplayer.	Tu n'es pas dans une partie en ligne. Crée-en une ou rejoins-en une dans Multijoueur.

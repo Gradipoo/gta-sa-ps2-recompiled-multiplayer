@@ -315,7 +315,7 @@ namespace ui::mppage
                 r.push_back({Row::Action, TR_NOOP("Vote to kick"), "", TR_NOOP("Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes."),
                              [p, name = g_playerName] { net::startVote(p, name), g_view = View::Usual; }, {}});
             };
-            r.push_back({Row::Action, TR_NOOP("Go to this player"), "", TR_NOOP("Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea."),
+            r.push_back({Row::Action, TR_NOOP("Go to this player"), "", TR_NOOP("Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building."),
                          [p, name = g_playerName] { g_page.leaveToGame(), net::goToPlayer(p, name), g_view = View::Usual; }, {}}); // [sa fork]
             if (!host)
             {
@@ -513,7 +513,7 @@ namespace ui::mppage
                 const bool watch = settings::value("coop.watch_cutscenes") != 0;
                 const auto flip = [watch](int) { settings::set("coop.watch_cutscenes", watch ? 0 : 1); };
                 r.push_back({Row::Choice, TR_NOOP("Watch the host's cutscenes"), watch ? TR_NOOP("On") : TR_NOOP("Off"),
-                             TR_NOOP("In a friend's story missions. On: you see the cutscenes too. Off: you walk around until they are over."), [flip] { flip(1); }, flip});
+                             TR_NOOP("In a friend's story missions. On: you see the cutscenes and can walk about in them. Off: you only walk around until they are over."), [flip] { flip(1); }, flip});
             }
             r.push_back({Row::Info, TR_NOOP("Co-op mods"), TR_NOOP("F5 > Add-ons > Mods"),
                          TR_NOOP("Emotes, CJ Trash Talk and Wingman. When you host, your switches there count for everyone in the game."), {}, {}});

@@ -49,10 +49,44 @@ namespace ui::tabmenu
         // were last drawn at (a changed Menu size brings the selection back into view)
         float g_railOff = 0.0f, g_railFs = 0.0f, g_pageFs = 0.0f;
         std::string g_railTab;
-        float g_chipOff = 0.0f, g_chipContentW = 0.0f, g_chipViewW = 0.0f;
-        int g_chipLast = -1;
-        ui::touchmenu::Rect g_chipRegion;
-        std::vector<std::pair<ui::touchmenu::Rect, int>> g_chipHits;
+        // [sa fork] one strip for each page of the stack: cascading pages show several at once, and a click on an earlier one's chip has to find it
+        struct ChipStrip
+        {
+            std::string page; // Model::pageKey(): another page at this depth starts anew
+            float off = 0.0f, contentW = 0.0f, viewW = 0.0f;
+            int last = -1;
+            ui::touchmenu::Rect region;
+            std::vector<std::pair<ui::touchmenu::Rect, int>> hits;
+        };
+        std::vector<ChipStrip> g_chipStrips;
+        ChipStrip &chipStrip() // of the page in view
+        {
+            const size_t d = std::max<size_t>(g_m->depth(), 1);
+            if (g_chipStrips.size() < d)
+                g_chipStrips.resize(d);
+            ChipStrip &c = g_chipStrips[d - 1];
+            if (const std::string key = g_nav.tab() + g_m->pageKey(); c.page != key)
+            {
+                c = ChipStrip();
+                c.page = key;
+            }
+            return c;
+        }
+        // [sa fork] the mouse in this menu (not a finger, and not while the game has the mouse): its wheel scrolls what is under it, and
+        // the wheel's two pseudo keys, which move the highlight, are for a mouse the game has captured
+        bool g_mouse = false;
+        bool wheelKey(int k) { return !g_mouse && g_keys.edge(k); }
+        // [sa fork] an arrow the mouse button went down on (it repeats while held) and the scroll bar it pulls
+        struct Hold
+        {
+            int row = -1, dir = 0;
+            size_t depth = 0;
+            double since = 0.0, next = 0.0;
+            int steps = 0; // done while held: the let-go is no click then
+        };
+        Hold g_hold;
+        bool g_barHeld = false;
+        float g_barGrab = 0.0f; // from the thumb's top to the mouse
         std::string g_shellInfo, g_panelInfo, g_panelHelp; // the shell's plan; where the rows and the selected row's controls are (fractions); the help line
 
         // [sa fork] Cascading pages (Model::cascades, ui::unified::cascadeMenus): the stack's pages side by side right of the rail, one
@@ -63,6 +97,7 @@ namespace ui::tabmenu
             bool on = false;
             int first = 0;
             float step = 0.0f;
+            bool room = false; // one more page fits without moving the others
         };
         Cascade cascade()
         {
@@ -82,6 +117,7 @@ namespace ui::tabmenu
             c.on = true;
             c.first = std::max(0, static_cast<int>(g_m->stackDepth()) - fit);
             c.step = pl.pageW + gap;
+            c.room = static_cast<int>(g_m->stackDepth()) < fit;
             return c;
         }
         // the hover changes what is open only once the mouse rests on a row (or tab) a moment, so a diagonal path to the page beside,
@@ -90,14 +126,14 @@ namespace ui::tabmenu
         {
             long key = -1;
             double since = 0.0;
-            bool held(long k, double t)
+            bool held(long k, double t, double rest)
             {
                 if (key != k)
                 {
                     key = k;
                     since = t;
                 }
-                return t - since >= 0.3;
+                return t - since >= rest;
             }
             void reset() { key = -1; }
             bool waiting() const { return key >= 0; }
@@ -335,7 +371,7 @@ namespace ui::tabmenu
             if (k == tm::Kind::Value || k == tm::Kind::ValueAction)
                 vw = std::max(vw, g.fs * 3.0f); // the arrows stay put while the number grows
             return tm::layoutRow(k, g.x0 + g.pad * 0.35f, ry, g.x0 + g.w - g.pad * 1.0f, ry + h - 2.0f, g.fs, tm::targetSize(), vw, touch || sel,
-                                 touch && sel && (k == tm::Kind::Action || k == tm::Kind::ValueAction));
+                                 sel && (k == tm::Kind::ValueAction || (touch && k == tm::Kind::Action))); // [sa fork] a value with something to apply shows its Go to the mouse too: nothing else said that a click applies it
         }
         // dup-ok: rects of this menu's rows; settings_menu has its own row type
         ui::touchmenu::RowRects rowRects(const Row &r, float ry, const PanelGeo &g, bool sel) { return rowRectsIn(r, ry, rowHt(r, g), g, sel); }
@@ -444,12 +480,13 @@ namespace ui::tabmenu
                 dl->PopClipRect();
             }
 
-            g_chipHits.clear();
-            g_chipRegion = {};
+            ChipStrip &strip = chipStrip();
+            strip.hits.clear();
+            strip.region = {};
             if (chipped)
             {
                 // chips: All, then the categories; scrolled so the chosen one is visible
-                float &scrollX = g_chipOff;
+                float &scrollX = strip.off;
                 const float cfs = sm, chH = std::max(fs * 1.5f, chipH - fs * 0.5f), cgap = fs * 0.35f, innerW = w - pad * 2.0f;
                 const int nChips = g_m->chipCount();
                 std::vector<float> cx(static_cast<size_t>(nChips) + 1, 0.0f), cw(static_cast<size_t>(nChips), 0.0f);
@@ -463,12 +500,12 @@ namespace ui::tabmenu
                 }
                 const float total = run - cgap;
                 const float selL = cx[static_cast<size_t>(chip)], selR = selL + cw[static_cast<size_t>(chip)];
-                g_chipContentW = total;
-                g_chipViewW = innerW;
-                g_chipRegion = {x0, y0 + headH, x0 + w, y0 + headH + chipH}; // a drag that begins here scrolls the chips sideways
-                if (chip != g_chipLast) // the chosen chip comes into view when it changes; a drag scrolls freely
+                strip.contentW = total;
+                strip.viewW = innerW;
+                strip.region = {x0, y0 + headH, x0 + w, y0 + headH + chipH}; // a drag that begins here scrolls the chips sideways
+                if (chip != strip.last) // the chosen chip comes into view when it changes; a drag scrolls freely
                 {
-                    g_chipLast = chip;
+                    strip.last = chip;
                     ui::list::ensureVisibleX(selL, selR, total, innerW, scrollX);
                 }
                 scrollX = std::clamp(scrollX, 0.0f, std::max(0.0f, total - innerW));
@@ -479,13 +516,16 @@ namespace ui::tabmenu
                     const float l = x0 + pad + cx[static_cast<size_t>(c)] - scrollX, r2 = l + cw[static_cast<size_t>(c)];
                     if (r2 < x0 + pad || l > x0 + w - pad)
                         continue;
-                    g_chipHits.push_back({tm::Rect{std::max(l, x0 + pad), y0 + headH, std::min(r2, x0 + w - pad), y0 + headH + chipH}, c});
+                    const tm::Rect chipHit{std::max(l - cgap * 0.5f, x0 + pad), y0 + headH, std::min(r2 + cgap * 0.5f, x0 + w - pad), y0 + headH + chipH}; // [sa fork] with half the gap: no dead spots between chips
+                    strip.hits.push_back({chipHit, c});
                     const bool on = c == chip;
                     if (on)
                         dl->AddRectFilled(ImVec2(l, cy), ImVec2(r2, cy + chH), amber, chH * 0.5f);
                     else
                     {
                         dl->AddRectFilled(ImVec2(l, cy), ImVec2(r2, cy + chH), P.control, chH * 0.5f);
+                        if (tm::hovered(chipHit)) // [sa fork]
+                            dl->AddRectFilled(ImVec2(l, cy), ImVec2(r2, cy + chH), ui::theme::withAlpha(amber, 0.3f), chH * 0.5f);
                     }
                     const float tw = font->CalcTextSizeA(cfs, 1e9f, 0.0f, gt::trs(g_m->chipName(c)).c_str()).x;
                     dl->AddText(font, cfs, ImVec2(l + (r2 - l - tw) * 0.5f, tyOf(cy + chH * 0.5f, cfs)), on ? ink : text,
@@ -501,7 +541,8 @@ namespace ui::tabmenu
             // rows
             const float by = g.by;
             float scrollPx = lv.scroll;
-            const ui::list::ListView lview(ui::touchmenu::listWindow(g), rowLayout(g, rows), scrollPx);
+            const tm::Rect listWin = tm::listWindow(g);
+            const ui::list::ListView lview(listWin, rowLayout(g, rows), scrollPx);
             int vFirst = 0, vLast = -1;
             lview.visible(vFirst, vLast);
             const int top = lview.firstIndex();
@@ -515,6 +556,8 @@ namespace ui::tabmenu
                 const float rh = rowHt(r, g); // [sa] a two-line row (the Mods tab) is taller
                 if (sel)
                     ui::theme::selected(dl, x0 + pad * 0.35f, ry, rx1, ry + rh - 2.0f);
+                else if (!r.heading && r.kind != Row::Info && tm::hovered(listWin) && tm::hovered({x0, ry, x0 + w, ry + rh})) // [sa fork] the row a click would use, at once: the highlight follows after the short rest an open page beside needs
+                    dl->AddRectFilled(ImVec2(x0 + pad * 0.35f, ry), ImVec2(rx1, ry + rh - 2.0f), ui::theme::withAlpha(text, 0.10f), fs * 0.3f);
                 else if (idx + 1 < static_cast<int>(rows.size()) && idx + 1 != lv.sel)
                     ui::theme::separator(dl, x0 + pad, rx1 - pad * 0.3f, ry + rh - 1.0f);
                 const float ty = tyOf(ry + (rowH - 2.0f) * 0.5f, fs);
@@ -763,27 +806,19 @@ namespace ui::tabmenu
             }
         }
         // A tap on the rail (or a tap on the page while the rail has the focus). true: the tap was used.
-        // [sa fork] The mouse's hover selects a rail entry while the rail has the focus (the first screen F5 opens on), like F2's
-        // hover: Up / Down's selection, without entering it; a click then enters it.
+        // [sa fork] The mouse's hover: resting on another tab a moment shows its page, whichever of the two has the keys. The rest is what
+        // lets the mouse cross other tabs on its way to the page; the tab under it lights up at once (drawRail) and a click opens it at once.
         bool railPointer(Cursor *lv, int n, const ui::touchmenu::Pointer &p)
         {
-            if (!p.touch && p.moved && g_nav.railFocus() && !g_gesture.dragging())
+            if (!p.touch && !g_gesture.held() && !g_gesture.tapped() && (p.moved || g_railDwell.waiting()))
             {
                 const Shell hs = shellGeo(*lv, n);
-                if (hs.plan.showRail)
-                    if (const int ti = ui::unified::railHit(hs.rail, p.x, p.y); ti >= 0)
-                        g_nav.select(ui::unified::tabs()[static_cast<size_t>(ti)].id);
-            }
-            // [sa fork] cascading pages: the rail stays beside the pages; hovering another tab (a moment's rest) shows its page, whose
-            // rows the mouse can then hover and click straight away
-            if (!p.touch && !g_nav.railFocus() && !g_gesture.dragging() && !g_gesture.tapped() && (p.moved || g_railDwell.waiting()) && cascade().on)
-            {
-                const Shell hs = shellGeo(*lv, n);
+                const bool rail = g_nav.railFocus();
                 const int ti = hs.plan.showRail ? ui::unified::railHit(hs.rail, p.x, p.y) : -1;
                 const ui::unified::Tab *t = ti >= 0 ? &ui::unified::tabs()[static_cast<size_t>(ti)] : nullptr;
-                if (!t || t->id == g_nav.tab() || t->kind == ui::unified::TabKind::Link)
+                if (!t || t->id == g_nav.tab() || (!rail && t->kind == ui::unified::TabKind::Link))
                     g_railDwell.reset();
-                else if (g_railDwell.held(ti, sa_clock::nowSeconds()))
+                else if (g_railDwell.held(ti, sa_clock::nowSeconds(), rail ? 0.12 : 0.25))
                 {
                     g_railDwell.reset();
                     g_nav.select(t->id);
@@ -826,9 +861,9 @@ namespace ui::tabmenu
                 g_nav.step(+1);
             if (g_keys.repeat2(platform::KEY_UP, kPadUp))
                 g_nav.step(-1);
-            if (g_keys.edge(platform::KEY_PAGE_DOWN) || g_keys.edge(platform::KEY_WHEEL_DOWN))
+            if (g_keys.edge(platform::KEY_PAGE_DOWN) || wheelKey(platform::KEY_WHEEL_DOWN))
                 g_nav.step(+1);
-            if (g_keys.edge(platform::KEY_PAGE_UP) || g_keys.edge(platform::KEY_WHEEL_UP))
+            if (g_keys.edge(platform::KEY_PAGE_UP) || wheelKey(platform::KEY_WHEEL_UP))
                 g_nav.step(-1);
             if (g_keys.edge2(platform::KEY_ENTER, kPadSouth) || g_keys.edge(platform::KEY_KP_ENTER) || g_keys.edge2(platform::KEY_RIGHT, kPadRight))
             {
@@ -846,10 +881,11 @@ namespace ui::tabmenu
         // as a tap on that page (false); a hover that rests a moment selects the row and closes the columns right of it, and a row
         // that opens a page (Row::peek) opens it beside, as a page the hover alone opened (the keys stay on the column under it until
         // the mouse goes in). true: the pointer was over such a column.
-        bool cascadePointer(Cursor *&lv, std::vector<Row> &rows, int &n, const ui::touchmenu::Pointer &p)
+        // `shift`: how far the page moved sideways because the columns right of it closed (the tap was made where it was).
+        bool cascadePointer(Cursor *&lv, std::vector<Row> &rows, int &n, const ui::touchmenu::Pointer &p, float &shift)
         {
             const Cascade cc = cascade();
-            if (!cc.on || p.touch || g_nav.railFocus() || g_gesture.dragging())
+            if (!cc.on || p.touch || g_nav.railFocus() || g_gesture.dragging() || g_barHeld || g_hold.dir != 0) // [sa fork] a pulled scroll bar or a held arrow keeps the mouse
                 return false;
             const bool tap = g_gesture.tapped();
             const float x = tap ? g_gesture.downX() : p.x, y = tap ? g_gesture.downY() : p.y;
@@ -861,6 +897,7 @@ namespace ui::tabmenu
             for (int c = cc.first; c + 1 < static_cast<int>(g_m->stackDepth()); ++c)
             {
                 int h = -1, sel = -1;
+                float x0 = 0.0f;
                 {
                     ViewAt v(static_cast<size_t>(c));
                     std::vector<Row> cr;
@@ -869,6 +906,7 @@ namespace ui::tabmenu
                     const PanelGeo g = panelGeo(cu, static_cast<int>(cr.size()));
                     if (!(x >= g.x0 && x < g.x0 + g.w && y >= g.y0 && y < g.y0 + g.h))
                         continue;
+                    x0 = g.x0;
                     if (y >= g.by && y < g.by + g.rowH * static_cast<float>(g.shown))
                     {
                         float scroll = cu.scroll;
@@ -883,6 +921,7 @@ namespace ui::tabmenu
                     popTo(static_cast<size_t>(c) + 1);
                     g_peekFrom = 0;
                     refresh();
+                    shift = panelGeo(*lv, n).x0 - x0;
                     return false; // the tap goes on, on this page
                 }
                 if (!(p.moved || g_rowDwell.waiting()))
@@ -892,7 +931,7 @@ namespace ui::tabmenu
                     g_rowDwell.reset();
                     return true;
                 }
-                if (!g_rowDwell.held(static_cast<long>(c) * 100000L + h, sa_clock::nowSeconds()))
+                if (!g_rowDwell.held(static_cast<long>(c) * 100000L + h, sa_clock::nowSeconds(), 0.25))
                     return true;
                 g_rowDwell.reset();
                 popTo(static_cast<size_t>(c) + 1);
@@ -917,8 +956,143 @@ namespace ui::tabmenu
             return false;
         }
 
+        // [sa fork] The right button: back, as in F2. The page under the mouse closes (with the pages it opened); from a tab's first page,
+        // or outside the pages, the menu does. The help card first.
+        void mouseBack(const ui::touchmenu::Pointer &p)
+        {
+            g_rowDwell.reset();
+            if (g_helpCard.open)
+            {
+                g_helpCard.open = false;
+                return;
+            }
+            size_t at = activeDepth();
+            const Cascade cc = cascade();
+            for (size_t c = static_cast<size_t>(cc.first); cc.on && c < g_m->stackDepth(); ++c)
+            {
+                ViewAt v(c);
+                std::vector<Row> cr;
+                g_m->rows(cr);
+                const PanelGeo g = panelGeo(g_m->cursor(), static_cast<int>(cr.size()));
+                if (p.x >= g.x0 && p.x < g.x0 + g.w && p.y >= g.y0 && p.y < g.y0 + g.h)
+                    at = c + 1;
+            }
+            g_peekFrom = 0;
+            if (at > 1)
+                popTo(at - 1);
+            else
+                g_m->close();
+        }
+
+        // [sa fork] The wheel scrolls what is under the mouse (the tab list, a strip of categories, any page of the cascade) and the row that
+        // comes to lie under the mouse is the highlighted one, so the next click is about it. true: used.
+        bool wheelScroll(Cursor *lv, std::vector<Row> &rows, int n, const ui::touchmenu::Pointer &p)
+        {
+            namespace tm = ui::touchmenu;
+            const Shell sh = shellGeo(*lv, n);
+            if (sh.plan.showRail && sh.rail.list.contains(p.x, p.y))
+            {
+                ui::unified::railView(sh.rail, g_railOff).scrollBy(-p.wheel * 3.0f * sh.rail.rowH);
+                return true;
+            }
+            if (!sh.plan.showPage)
+                return false;
+            const Cascade cc = cascade();
+            const size_t last = g_m->stackDepth() - 1;
+            for (size_t c = cc.on ? static_cast<size_t>(cc.first) : last; c <= last; ++c)
+            {
+                ViewAt v(c);
+                std::vector<Row> cr;
+                g_m->rows(cr);
+                Cursor &cu = g_m->cursor();
+                const PanelGeo g = panelGeo(cu, static_cast<int>(cr.size()));
+                if (!(p.x >= g.x0 && p.x < g.x0 + g.w && p.y >= g.y0 && p.y < g.y0 + g.h))
+                    continue;
+                if (ChipStrip &strip = chipStrip(); g_m->chipCount() > 0 && strip.region.contains(p.x, p.y))
+                {
+                    strip.off = std::clamp(strip.off - p.wheel * g.fs * 5.0f, 0.0f, std::max(0.0f, strip.contentW - strip.viewW));
+                    return true;
+                }
+                ui::list::ListView view(tm::listWindow(g), rowLayout(g, cr), cu.scroll);
+                view.scrollBy(-p.wheel * 3.0f * g.rowH);
+                cu.top = view.firstIndex();
+                if (c != last)
+                    return true; // its highlight is the row whose page is open beside
+                g_follow = false;
+                g_peekFrom = 0; // the mouse is in it
+                if (const int h = view.itemAt(p.x, p.y); h >= 0 && h < static_cast<int>(cr.size()) && !cr[static_cast<size_t>(h)].heading)
+                    cu.sel = h;
+                return true;
+            }
+            return false;
+        }
+
+        // [sa fork] The mouse on the page's scroll bar: the thumb is pulled, a press beside it brings it there. true: the bar has the mouse.
+        bool barPointer(ui::list::ListView &view, const PanelGeo &g, const ui::touchmenu::Pointer &p)
+        {
+            const ui::touchmenu::Rect &win = view.view();
+            const ui::touchmenu::Rect bar{win.x1 - g.pad * 0.9f, win.y0, win.x1, win.y1};
+            const float track = view.viewH(), thumb = std::max(track * view.viewH() / std::max(1.0f, view.contentH()), g.fs * 0.66f); // as theme::scrollbar draws it
+            const float room = std::max(1.0f, track - thumb), top = win.y0 + room * view.offset() / std::max(1.0f, view.maxOffset());
+            if (g_gesture.pressed() && view.scrolls() && bar.contains(p.x, p.y))
+            {
+                g_barHeld = true;
+                g_barGrab = p.y >= top && p.y < top + thumb ? p.y - top : thumb * 0.5f;
+            }
+            if (!g_barHeld)
+                return false;
+            view.setOffset((p.y - g_barGrab - win.y0) / room * view.maxOffset());
+            return true;
+        }
+
+        // [sa fork] The mouse button held on a value's arrow repeats it, as a held Left / Right key does; a long range (Row::longRange: money)
+        // goes ten steps at a time after a while. true: the arrow has the mouse this frame.
+        bool holdArrow(Cursor &lv, const std::vector<Row> &rows, int n, const PanelGeo &g, const ui::touchmenu::Pointer &p, int at)
+        {
+            namespace tm = ui::touchmenu;
+            const double t = sa_clock::nowSeconds();
+            const auto arrowAt = [&](int h) {
+                if (h < 0 || h >= n)
+                    return 0;
+                const Row &r = rows[static_cast<size_t>(h)];
+                const tm::Kind k = rowKind(r);
+                if (k != tm::Kind::Value && k != tm::Kind::ValueAction)
+                    return 0;
+                const float y = ui::list::ListView(tm::listWindow(g), rowLayout(g, rows), lv.scroll).itemTop(h);
+                const tm::Part part = tm::hit(rowRects(r, y, g, true), k, p.x, p.y);
+                return part == tm::Part::Left ? -1 : part == tm::Part::Right ? 1 : 0;
+            };
+            if (g_gesture.pressed())
+            {
+                g_hold = Hold();
+                if (const int dir = at == lv.sel ? arrowAt(at) : 0; dir != 0) // only the highlighted row shows its arrows
+                {
+                    g_hold.row = at, g_hold.dir = dir, g_hold.depth = g_m->stackDepth(), g_hold.since = t, g_hold.next = t + ui::KeyRepeat::kFirstRepeat;
+                }
+                return false;
+            }
+            if (g_hold.dir == 0 || !p.down)
+                return false;
+            if (g_hold.depth != g_m->stackDepth() || g_hold.row >= n)
+            {
+                g_hold = Hold();
+                return false;
+            }
+            if (t >= g_hold.next && at == g_hold.row && arrowAt(at) == g_hold.dir) // off the arrow it waits
+            {
+                g_hold.next = t + ui::KeyRepeat::kRepeatEvery;
+                ++g_hold.steps;
+                const Row r = rows[static_cast<size_t>(g_hold.row)]; // a copy: running it may rebuild the rows
+                const std::function<void()> &f = g_hold.dir < 0 ? r.left : r.right;
+                for (int i = r.longRange && t - g_hold.since > 2.0 ? 10 : 1; f && i > 0; --i)
+                    f();
+            }
+            return true;
+        }
+
         // [sa] A finger or the mouse on the panel (ui/menu_touch.h): a drag scrolls, a tap selects; only a row's arrows / switch
-        // change it; an action row runs on a second tap or its Go button, a page opens with one tap. The header has back and
+        // change it; an action row runs on a second tap or its Go button, a page opens with one tap. [sa fork] The mouse needs one click for each of
+        // them, anywhere on the row. The header has back and
         // close buttons, the chips change the category. The mouse only while it is free (not captured for aiming).
         void pointerFrame(Cursor *&lv, std::vector<Row> &rows, int &n)
         {
@@ -926,8 +1100,36 @@ namespace ui::tabmenu
             tm::Pointer p = tm::pointer();
             if (!p.touch && platform::mouseCaptured())
                 p = tm::Pointer{false, false, false, 0.0f, 0.0f, 0.0f, p.t};
-            tm::feed(g_gesture, p);
-            if (cascadePointer(lv, rows, n, p)) // [sa fork] cascading pages: the columns left of the last one
+            const bool mouse = p.here && !p.touch;
+            if (mouse) // [sa fork] a click may slip by most of a row and is still a click: a few pixels lost it to a drag
+                g_gesture.update(p.down, p.x, p.y, p.t, std::max(8.0f, ui::theme::metrics().body), false);
+            else
+                tm::feed(g_gesture, p);
+            if (!mouse || g_gesture.pressed() || !p.down)
+            {
+                if (!g_gesture.tapped())
+                    g_hold = Hold();
+                if (!p.down && g_barHeld) // the scroll bar was let go: no click on the row beside it
+                {
+                    g_barHeld = false;
+                    g_gesture.stopFling();
+                    return;
+                }
+            }
+            if (mouse && (p.moved || p.wheel != 0.0f || g_gesture.pressed()))
+                tm::hoverAt(true, p.x, p.y);
+            else if (!mouse)
+                tm::hoverAt(false);
+            if (mouse && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) // on the let-go: the game must not get the button (it aims) when the menu closes
+            {
+                mouseBack(p);
+                lv = &g_m->cursor();
+                return;
+            }
+            if (mouse && p.wheel != 0.0f && !g_helpCard.open && !g_gesture.tapped() && wheelScroll(lv, rows, n, p))
+                return;
+            float shift = 0.0f;
+            if (cascadePointer(lv, rows, n, p, shift)) // [sa fork] cascading pages: the columns left of the last one
                 return;
             // [sa] the page as the finger saw it: a tap on the page while the rail has the focus gives the page the focus (railPointer),
             // and the layout then changes (the rail goes, the page moves left). The tap is judged on the old layout, else a first tap on
@@ -950,8 +1152,16 @@ namespace ui::tabmenu
                     if (sh.plan.showRail)
                         ui::unified::railView(sh.rail, g_railOff).drag(g_gesture, sh.rail.list);
                 }
-                ui::list::dragX(g_gesture, g_chipRegion, g_chipContentW, g_chipViewW, g_chipOff);
+                ChipStrip &strip = chipStrip();
+                ui::list::dragX(g_gesture, strip.region, strip.contentW, strip.viewW, strip.off);
                 ui::list::ListView lview(ui::touchmenu::listWindow(g), rowLayout(g, rows), lv->scroll);
+                if (mouse && !g_helpCard.open && barPointer(lview, g, p)) // [sa fork] the scroll bar
+                {
+                    g_follow = false;
+                    g_gesture.discardScroll();
+                    lv->top = lview.firstIndex();
+                    return;
+                }
                 if (g_helpCard.open) // [sa] the help card: a drag / the wheel scrolls its text, the rows under it stay
                 {
                     const bool has = lv->sel >= 0 && lv->sel < n;
@@ -963,15 +1173,21 @@ namespace ui::tabmenu
                 g_gesture.discardScroll();
                 lv->top = lview.firstIndex();
             }
-            if (!p.touch && p.moved && !g_gesture.dragging() && !g_helpCard.open) // the mouse's hover selects
-                if (const int h = rowAt(p.x, p.y); h >= 0 && !rows[static_cast<size_t>(h)].heading)
+            if (mouse && holdArrow(*lv, rows, n, g, p, rowAt(p.x, p.y)))
+                return;
+            if (!p.touch && p.moved && !g_gesture.held() && !g_helpCard.open) // the mouse's hover selects
+                if (const int h = rowAt(p.x, p.y); h >= 0 && !rows[static_cast<size_t>(h)].heading && shellGeo(*lv, n).plan.showPage)
                 {
+                    // [sa fork] the mouse is in the page: the page has the keys, not the tab list (else nothing here lit up). Only where the
+                    // tab list stays: a page that moved under the mouse would be worse.
+                    if (g_nav.railFocus() && ui::unified::plan(g.fs, false, false).showRail)
+                        g_nav.focusContent();
                     lv->sel = h;
                     if (!g_gesture.tapped() && cascade().on)
                     {
                         g_peekFrom = 0; // [sa fork] the mouse went into a page the hover opened: it has the keys now
                         const Row r = rows[static_cast<size_t>(h)]; // a copy: running it may rebuild the rows
-                        if (r.kind == Row::Sub && r.peek && r.enter) // [sa fork] a page row opens its page beside
+                        if (r.kind == Row::Sub && r.peek && r.enter && cascade().room) // [sa fork] a page row opens its page beside; one that would push the pages along under the mouse waits for a click
                         {
                             const size_t d0 = g_m->stackDepth();
                             r.enter();
@@ -986,7 +1202,12 @@ namespace ui::tabmenu
                 }
             if (!g_gesture.tapped())
                 return;
-            const float tx = g_gesture.downX(), ty = g_gesture.downY();
+            if (g_hold.steps > 0) // [sa fork] the arrow was held and has stepped: the let-go is not one more
+            {
+                g_hold = Hold();
+                return;
+            }
+            const float tx = g_gesture.downX() + shift, ty = g_gesture.downY();
             if (!inPanel(tx, ty))
                 return;
             if (ty < g.y0 + g.headH)
@@ -1003,8 +1224,12 @@ namespace ui::tabmenu
             }
             if (ty < g.y0 + g.headH + g.chipH)
             {
-                for (const auto &c : g_chipHits)
-                    if (g_m->chipCount() > 0 && c.first.contains(tx, ty))
+                ChipStrip &strip = chipStrip();
+                if (g_m->chipCount() > 0 && (tx < g.x0 + g.pad || tx >= g.x0 + g.w - g.pad)) // [sa fork] the < and > beside the chips
+                    strip.off = std::clamp(strip.off + strip.viewW * (tx < g.x0 + g.pad ? -0.7f : 0.7f), 0.0f, std::max(0.0f, strip.contentW - strip.viewW));
+                const std::vector<std::pair<tm::Rect, int>> hits = strip.hits; // a copy: another category may be another page
+                for (const auto &c : hits)
+                    if (g_m->chipCount() > 0 && c.first.contains(tx - shift, ty))
                     {
                         g_m->chooseChip(c.second);
                         lv->top = 0;
@@ -1024,7 +1249,7 @@ namespace ui::tabmenu
             const Row r = rows[static_cast<size_t>(h)]; // a copy: running it may rebuild the rows
             const bool wasSel = h == lv->sel;
             const tm::Kind kind = rowKind(r);
-            const tm::Do d = tm::decide(kind, tm::hit(rowRects(r, ui::list::ListView(ui::touchmenu::listWindow(g), rowLayout(g, rows), lv->scroll).itemTop(h), g, wasSel), kind, tx, ty), wasSel);
+            const tm::Do d = tm::decide(kind, tm::hit(rowRects(r, ui::list::ListView(ui::touchmenu::listWindow(g), rowLayout(g, rows), lv->scroll).itemTop(h), g, wasSel), kind, tx, ty), wasSel, mouse);
             lv->sel = h;
             switch (d)
             {
@@ -1087,6 +1312,9 @@ namespace ui::tabmenu
     {
         g_helpCard.open = false;
         g_nav.close();
+        g_hold = Hold();
+        g_barHeld = false;
+        ui::touchmenu::hoverAt(false);
     }
     void reset(Model &m)
     {
@@ -1123,6 +1351,10 @@ namespace ui::tabmenu
     {
         g_m = &m;
         ui::unified::setCascadeModel(m.cascades()); // [sa fork] cascading pages, for this menu's plan
+        {
+            const ui::touchmenu::Pointer p = ui::touchmenu::pointer();
+            g_mouse = p.here && !p.touch && !platform::mouseCaptured();
+        }
         std::vector<Row> rows;
         m.rows(rows);
         Cursor *lv = &m.cursor();
@@ -1150,8 +1382,11 @@ namespace ui::tabmenu
                                        platform::KEY_PAGE_UP, platform::KEY_LEFT, platform::KEY_RIGHT, platform::KEY_TAB, platform::KEY_ENTER,
                                        platform::KEY_BACKSPACE, kPadUp, kPadDown, kPadLeft, kPadRight, kPadSouth, kPadEast, kPadL1, kPadR1, kPadL2, kPadR2, kPadSelect};
             for (int k : kNav)
-                if (g_keys.now[k])
+                if (g_keys.now[k] && !(g_mouse && (k == platform::KEY_WHEEL_DOWN || k == platform::KEY_WHEEL_UP)))
+                {
                     g_follow = true;
+                    ui::touchmenu::hoverAt(false); // [sa fork] the keys are used now: one highlight, theirs
+                }
         }
         clampSel();
         // [exit] Start (a pad's, or the touch controls' pause button in a menu) closes the whole menu from any page
@@ -1215,7 +1450,7 @@ namespace ui::tabmenu
                                         platform::KEY_WHEEL_DOWN, platform::KEY_WHEEL_UP, kPadUp, kPadDown, kPadLeft, kPadRight, kPadSouth, kPadEast, kPadNorth, kPadL2, kPadR2};
             bool any = false;
             for (int k : kKeys)
-                any = any || g_keys.edge(k);
+                any = any || (k == platform::KEY_WHEEL_DOWN || k == platform::KEY_WHEEL_UP ? wheelKey(k) : g_keys.edge(k));
             if (any)
             {
                 popTo(activeDepth());
@@ -1250,9 +1485,9 @@ namespace ui::tabmenu
             lv->sel = landOn(rows, lv->sel + 1 >= n ? 0 : lv->sel + 1, +1);
         if (upKey && n && !helpWasOpen)
             lv->sel = landOn(rows, lv->sel <= 0 ? n - 1 : lv->sel - 1, -1);
-        if (g_keys.edge(platform::KEY_WHEEL_DOWN) && n && !helpWasOpen) // the mouse wheel scrolls the list (no wrap; the help card: its text)
+        if (wheelKey(platform::KEY_WHEEL_DOWN) && n && !helpWasOpen) // the mouse wheel scrolls the list (no wrap; the help card: its text)
             lv->sel = landOn(rows, std::min(n - 1, lv->sel + 1), +1);
-        if (g_keys.edge(platform::KEY_WHEEL_UP) && n && !helpWasOpen)
+        if (wheelKey(platform::KEY_WHEEL_UP) && n && !helpWasOpen)
             lv->sel = landOn(rows, std::max(0, lv->sel - 1), -1);
         const int vr = panelGeo(*lv, n).fit;
         const bool padPages = ui::padnav::navOn() && m.chipCount() == 0; // [sa] L2 / R2 page the list where the page has no category chips

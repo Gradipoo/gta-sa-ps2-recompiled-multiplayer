@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 namespace gtasa::net::freeroam
 {
@@ -136,7 +137,7 @@ namespace gtasa::net::freeroam
             {
                 g_toHost = false, g_went = "gave up";
                 if (const PlayerView &host = playerView(0); host.known) // [sa fork]
-                    trainer::showToast(fmt<256>("%s is where you cannot be put now (in a building, in the air or at sea). Later: press their name in the player list", host.name.empty() ? "The host" : host.name.c_str()), 10.0f);
+                    trainer::showToast(fmt<256>("%s is where you cannot be put now (in a building, perhaps). Later: press their name in the player list", host.name.empty() ? "The host" : host.name.c_str()), 10.0f);
                 return;
             }
             const PlayerView &host = playerView(0), &me = playerView(ownId());
@@ -160,7 +161,7 @@ namespace gtasa::net::freeroam
                 return;
             }
             g_toHostAgain = now + 5000.0;
-            placeBeside(me.ped, h, [](const std::string &why) {
+            placeBeside(me.ped, host.state, [](const std::string &why) {
                 if (!why.empty())
                     return freeroamLog(why);
                 g_toHost = false, g_went = "yes";
@@ -192,23 +193,112 @@ namespace gtasa::net::freeroam
         }
     }
 
-    void placeBeside(int32_t ped, const float at[3], std::function<void(const std::string &)> done)
+    // [sa fork] The way there: to the next path when the game knows one close by, else right beside `who`. The game only knows the paths around
+    // this player and the few areas it was in last, so for somebody far away the next one is often at the other end of the map. The ground there
+    // is not loaded either: this player is held still until it is, and is put back where they came from if it never comes.
+    namespace
     {
-        constexpr float kPathAway = 60.0f;
-        const float x = at[0], y = at[1], z = at[2];
-        run(0x04E4, {f(x), f(y)});       // REQUEST_COLLISION
-        run(0x03CB, {f(x), f(y), f(z)}); // LOAD_SCENE
-        script::call(0x02C0, {f(x + 3.0f), f(y + 3.0f), f(z), Arg::out(), Arg::out(), Arg::out()}, [=](const script::Result &r) { // GET_CLOSEST_CHAR_NODE
-            if (!r.ok)
-                return done("no path there: " + r.error);
-            const float to[3] = {r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()};
-            if (std::hypot(to[0] - x, to[1] - y) > kPathAway || std::fabs(to[2] - z) > 25.0f)
-                return done(fmt<128>("the next path is %.0f m away", std::hypot(to[0] - x, to[1] - y)));
+        constexpr uint16_t kFreezeChar = 0x04D7, kNeedGround = 0x04E4, kLoadScene = 0x03CB, kGroundZ = 0x02CE, kCameraBehind = 0x0373;
+        struct Going
+        {
+            int32_t ped = 0; // 0: nobody is on the way
+            bool there = false, swims = false, rides = false, busy = false;
+            float to[3] = {}, from[3] = {}; // the middle of the body
+            float ground = 0;               // the last answer, 0: none
+            int frames = 0;
+            double since = 0;
+            uint32_t number = 0; // an answer for an earlier one counts for nothing
+            std::function<void(const std::string &)> done;
+        } g_going;
+
+        // lets go; `z`: the feet
+        void arrive(const float at[2], float z, const std::string &why)
+        {
+            run(a::freeroam::kOpSetCharCoordinates, {i(g_going.ped), f(at[0]), f(at[1]), f(z)});
+            run(kFreezeChar, {i(g_going.ped), i(0)});
+            run(kCameraBehind, {});
+            const auto done = std::move(g_going.done);
+            g_going = {.number = g_going.number + 1, .done = {}};
+            done(why);
+        }
+    }
+    void placeBeside(int32_t ped, const sa_net::PlayerState &who, std::function<void(const std::string &)> done)
+    {
+        if (g_going.ped)
+            return; // asked for twice
+        const uint32_t body = pedOf(ped);
+        if (!body)
+            return done("no player here");
+        constexpr float kPathAway = 30.0f, kLevelAway = 10.0f, kAside = 1.5f; // kAside: of the two metres of besideHost()
+        const float x = who.pos[0], y = who.pos[1], z = who.pos[2];
+        g_going = {.ped = ped, .swims = who.pose() == sa_net::PlayerState::Swimming || who.pose() == sa_net::PlayerState::Diving,
+                   .rides = (who.flags & sa_net::PlayerState::InVehicle) != 0, .since = sa_clock::nowMsF(), .number = g_going.number + 1, .done = std::move(done)};
+        entityPosition(body, g_going.from);
+        run(kNeedGround, {f(x), f(y)});
+        run(kLoadScene, {f(x), f(y), f(z)});
+        script::call(0x02C0, {f(x + 3.0f), f(y + 3.0f), f(z), Arg::out(), Arg::out(), Arg::out()}, [=, number = g_going.number](const script::Result &r) { // GET_CLOSEST_CHAR_NODE
+            Going &g = g_going;
+            if (!g.ped || g.number != number)
+                return;
             float own[2]; // [sa fork] several may come to the same place
             coopstory::besideHost(ownId(), 0.0f, 0.0f, own[0], own[1]);
-            run(a::freeroam::kOpSetCharCoordinates, {i(ped), f(to[0] + 0.5f * own[0]), f(to[1] + 0.5f * own[1]), f(to[2])});
-            run(0x0373, {});
-            done("");
+            g.to[0] = x + kAside * own[0], g.to[1] = y + kAside * own[1], g.to[2] = z;
+            if (r.ok && r.out.size() >= 3 && !g.swims)
+                if (const float n[3] = {r.out[0].asFloat(), r.out[1].asFloat(), r.out[2].asFloat()}; std::hypot(n[0] - x, n[1] - y) < kPathAway && std::fabs(n[2] - z) < kLevelAway)
+                    g.to[0] = n[0] + 0.5f * own[0], g.to[1] = n[1] + 0.5f * own[1], g.to[2] = n[2] + 1.0f;
+            run(kFreezeChar, {i(g.ped), i(1)});
+            run(a::freeroam::kOpSetCharCoordinates, {i(g.ped), f(g.to[0]), f(g.to[1]), f(g.to[2] - 1.0f)});
+            run(kCameraBehind, {});
+            g.there = true, g.since = sa_clock::nowMsF();
+        });
+    }
+    void onTheWay()
+    {
+        constexpr double kWaitMs = 6000.0;
+        constexpr float kSeabed = -1.0f, kSame = 0.6f;
+        Going &g = g_going;
+        if (!g.ped)
+            return;
+        const uint32_t body = pedOf(g.ped);
+        if (!body) // a save was loaded
+            return void(g = {.number = g.number + 1, .done = {}});
+        const bool late = sa_clock::nowMsF() - g.since > kWaitMs;
+        if (!g.there)
+        {
+            if (late) // nothing has been moved yet
+            {
+                const auto done = std::move(g.done);
+                g = {.number = g.number + 1, .done = {}};
+                done("the game did not answer");
+            }
+            return;
+        }
+        ++g.frames;
+        if (float at[3]; g.frames > 10)
+            if (entityPosition(body, at); std::hypot(at[0] - g.to[0], at[1] - g.to[1]) > 30.0f) // a mission or a scene has put them somewhere else
+                return arrive(at, at[2] - 1.0f, "");
+        if (g.swims && g.frames > 10)
+            return arrive(g.to, g.to[2] - 1.0f, "");
+        if (late && g.rides && g.to[2] < 10.0f && !g.ground) // a boat far out: no ground below the sea
+            return arrive(g.to, -1.0f, "");
+        if (late)
+        {
+            run(kLoadScene, {f(g.from[0]), f(g.from[1]), f(g.from[2])});
+            return arrive(g.from, g.from[2] - 1.0f, "no ground there");
+        }
+        if (g.busy || g.frames % 5)
+            return;
+        run(kNeedGround, {f(g.to[0]), f(g.to[1])});
+        g.busy = script::call(kGroundZ, {f(g.to[0]), f(g.to[1]), f(g.to[2] + 1.5f), Arg::out()}, [number = g.number](const script::Result &r) {
+            Going &g = g_going;
+            if (!g.ped || g.number != number)
+                return;
+            g.busy = false;
+            const float z = r.ok && !r.out.empty() ? r.out[0].asFloat() : 0.0f, before = std::exchange(g.ground, std::isfinite(z) && z > -99.0f ? z : 0.0f);
+            if (g.ground == 0.0f || before == 0.0f || std::fabs(g.ground - before) > kSame) // twice the same: a place half loaded gives a lower floor first
+                return;
+            const bool sea = g.ground < kSeabed && g.to[2] - g.ground > 3.0f; // the answer is its bed, the water is at 0
+            arrive(g.to, sea ? -1.0f : g.ground, "");
         });
     }
 

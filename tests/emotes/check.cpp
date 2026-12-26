@@ -91,9 +91,76 @@ int main()
 
     // ---- the dance challenge ----
     {
-        check(challengeLen(0) == 4 && challengeLen(2) == 6 && challengeTotal() == 15, "4, 5, 6 moves");
-        check(roundStartBeat(0) == 2 && roundStartBeat(1) == 2 + 9 && challengeBeats() == 2 + 9 + 11 + 13, "rounds on the beat");
-        check(challengeWon(9) && !challengeWon(8), "60 % of the moves wins");
+        check(challengeLen(0) == 3 && challengeLen(2) == 5 && challengeTotal() == 12, "3, 4, 5 moves");
+        check(challengeWon(8) && !challengeWon(7), "60 % of the moves wins");
+        check(kChallengeStepMs >= 1000 && kChallengeStepMs % kBeatMs == 0, "a move a second or slower, on the beat");
+        check(challengeSteps() * kChallengeStepMs < kRingMs, "the ring of people stays for the whole challenge");
+        // the time line: every step belongs to one part, the parts in their order, each as long as it should be
+        {
+            check(placeAt(-5).part == Part::Opening && placeAt(challengeSteps()).part == Part::Over && placeAt(challengeSteps() + 9).part == Part::Over, "before and after the rounds");
+            check(stepAt(5000, 4999) == -1 && stepAt(5000, 5000) == 0 && stepAt(5000, 5000 + kChallengeStepMs) == 1, "steps from the first beat");
+            bool line = true;
+            for (int r = 0; r < kChallengeRounds; ++r)
+                for (int k = 0; k < roundSteps(r); ++k)
+                {
+                    const Place p = placeAt(roundStart(r) + k);
+                    const int n = challengeLen(r);
+                    const Part want = k < n ? Part::Watch : k < n + kReadySteps ? Part::Ready : k < 2 * n + kReadySteps ? Part::Copy : Part::Score;
+                    line &= p.part == want && p.round == r;
+                    if (p.part == Part::Copy)
+                        line &= roundStart(r) + k == copyStart(r) + p.i;
+                }
+            check(line && placeAt(copyEnd(1)).part == Part::Score, "watch, get ready, copy, the score");
+        }
+        // copying: anywhere while the arrow is lit
+        {
+            using Stick = std::vector<std::pair<int, int64_t>>;
+            const int64_t a = 10000, b = a + kChallengeStepMs;
+            check(copied(Stick{{mUp, a + 20}}, mUp, a, b) && copied(Stick{{mUp, b - 20}, {mGroove, b + 90}}, mUp, a, b), "copied early or late in its step");
+            check(copied(Stick{{mUp, a - 300}, {mGroove, a + 50}}, mUp, a, b) && copied(Stick{{mUp, a - 300}}, mUp, a, b), "already held that way: counts");
+            check(!copied(Stick{{mUp, a - 300}, {mGroove, a - 100}}, mUp, a, b) && !copied(Stick{{mUp, b}}, mUp, a, b) && !copied(Stick{}, mUp, a, b), "too early, too late, not at all: missed");
+            check(copied(Stick{{mLeft, a + 100}, {mGroove, a + 300}, {mUp, a + 500}}, mUp, a, b), "a wrong direction can be put right");
+            check(!copied(Stick{{mLeft, a + 100}, {mDown, a + 200}, {mRight, a + 300}, {mUp, a + 400}}, mUp, a, b), "swinging the stick around is no copy");
+            check(!copied(Stick{{mLeft, a + 100}}, mUp, a, b), "the wrong move is no copy");
+        }
+        bool twice = false;
+        for (uint32_t seed = 1; seed <= 500; ++seed)
+            for (int r = 0; r < kChallengeRounds; ++r)
+                for (int i = 1; i < challengeLen(r); ++i)
+                    twice |= challengeMove(seed, r, i) == challengeMove(seed, r, i - 1);
+        check(!twice, "never the same move twice running");
+        // the camera: whoever a shot shows is in the picture, not hidden behind the other one, and the camera does not stand in anybody
+        {
+            bool sees = true, free = true, same = true;
+            for (const float gap : {1.0f, 2.5f, 4.0f})
+                for (int shot = 0; shot < (int)Shot::Count; ++shot)
+                    for (int way = 0; way < kShotWays; ++way)
+                        for (const float t : {0.0f, 0.5f, 1.0f})
+                        {
+                            const float me[3] = {100, 200, 13}, them[3] = {100 + gap * 0.6f, 200 + gap * 0.8f, 13};
+                            const ShotView v = shotView((Shot)shot, way, me, them, t);
+                            const auto away = [&](const float (&p)[3]) { return std::hypot(v.pos[0] - p[0], v.pos[1] - p[1]); };
+                            free &= away(me) > 0.55f && away(them) > 0.55f && std::isfinite(v.pos[2]) && v.pos[2] > 12.4f;
+                            const float(&who)[3] = shot == (int)Shot::Me || shot == (int)Shot::Won ? me : them;
+                            const float(&other)[3] = shot == (int)Shot::Me || shot == (int)Shot::Won ? them : me;
+                            const float fx = v.at[0] - v.pos[0], fy = v.at[1] - v.pos[1], fl = std::hypot(fx, fy);
+                            if (shot != (int)Shot::Both)
+                            {
+                                sees &= std::hypot(v.at[0] - who[0], v.at[1] - who[1]) < 0.01f;
+                                // how far the other one stands from the line of sight, when between the two
+                                const float ox = other[0] - v.pos[0], oy = other[1] - v.pos[1], along = (ox * fx + oy * fy) / fl, off = std::fabs(ox * fy - oy * fx) / fl;
+                                sees &= along < 0 || along > fl || off > 0.25f;
+                            }
+                            // both sides are mirror pictures
+                            const ShotView o = shotView((Shot)shot, way ^ 1, me, them, t);
+                            same &= std::fabs(std::hypot(o.pos[0] - me[0], o.pos[1] - me[1]) - away(me)) < 0.01f;
+                        }
+            check(sees, "shots: the one shown is in the middle and not covered by the other");
+            check(free, "shots: the camera stands clear of both and above the ground");
+            check(same, "shots: left and right alike");
+            const float at[3] = {5, 5, 5};
+            check(std::isfinite(shotView(Shot::Me, 0, at, at, 0.5f).pos[0]), "shots: both in one spot");
+        }
         bool range = true, varied = false;
         for (int i = 0; i < 6; ++i)
         {

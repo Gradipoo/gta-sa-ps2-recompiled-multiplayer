@@ -61,7 +61,7 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 113; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots; 112: CrowdOne::Crouched, Cowers, flinches, PlayerState::view; 113: story markers with their entrance
+    constexpr uint16_t kProtocol = 114; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots; 112: CrowdOne::Crouched, Cowers, flinches, PlayerState::view; 113: story markers with their entrance; 114: falls and hits on the ground among the flinches
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;
@@ -201,7 +201,7 @@ namespace sa_net
         // 4) are theirs together. They travel in the bits that the type and the driver's model leave free
         uint8_t shooters = 0;
         // [sa fork] a person's: knocked off the feet; burning; crouched; cowering; the last swing of a fist or a held weapon (game/sa_net_swing.h): its combo, which move
-        // of it, how many there were, modulo 16. Combos 0 to 3, which no blow has: the last flinch (sa_net_flinch.h)
+        // of it, how many there were, modulo 16. Combos 0 to 3 and 15, which no blow has: the last flinch (sa_net_flinch.h)
         enum : uint8_t { Down = 1, Burning = 2, Crouched = 4, Cowers = 8, AllActs = 15 };
         uint8_t acts = 0, combo = 0, move = 0, swings = 0;
         uint16_t packActs() const { return static_cast<uint16_t>((acts & 3) | (combo & 15) << 2 | (move & 7) << 6 | (swings & 15) << 9 | (acts >> 2 & 3) << 13); }

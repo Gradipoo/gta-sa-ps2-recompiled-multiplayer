@@ -4,12 +4,13 @@
 // Interaction: a panel on the left of the screen that never takes the game's input. Up / Down move the selection, Enter
 // opens a submenu / applies / toggles, Left / Right change a value, Backspace goes back one level (from the first level it
 // closes the panel). F5 or Insert opens and closes it. While it is open the game does not
-// see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD and the
-// mouse included, still reaches the game, and the mouse stays captured. The panel has no text input: no key is ever captured
-// except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
+// see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD included, still
+// reaches the game. The mouse is let go while the panel is open (sa_controls.cpp menuHasMouse): one click on a row does what the row
+// is for, the wheel scrolls what is under it, the right button goes back (ui/tab_menu.cpp pointerFrame). The panel has no text input:
+// no key is ever captured except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
 // Shift+Tab (previous), L1 / R1 on a pad or a click on a chip change the category from any row, PageUp / PageDown page the list,
-// Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) and the mouse
-// wheel move the selection too: while the panel is open the pad mapping hides those pad buttons and the wheel from the game
+// Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) moves the
+// selection too: while the panel is open the pad mapping hides those pad buttons and the wheel from the game
 // (padFilter). The panel hides itself while the pause menu or the settings menu is up.
 // The window itself (rail, page, description, keys and pointer) is ui/tab_menu.h, shared with other games; here are the pages.
 
@@ -125,7 +126,7 @@
             return "";
         }
         // the lists with category chips (sa_trainer_pick.inc)
-        int chipKind(Lv id) { return id == Lv::VehicleList ? PK_Veh : id == Lv::Peds || id == Lv::Skin ? PK_Ped : id == Lv::Weapons ? PK_Wep : -1; }
+        int chipKind(Lv id) { return id == Lv::VehicleList ? PK_Veh : id == Lv::Peds || id == Lv::Skin ? PK_Ped : id == Lv::Weapons ? PK_Wep : id == Lv::Cheats ? PK_Cheat : -1; }
         // row 0 there is the Model id / Ammo number; [sa] on the Weapons page row 1 opens the Ammo set (when the world tools are on)
         int firstItemRow(Lv id) { return id == Lv::Experimental ? (quest::g_confirmed ? 0 : 6) : id == Lv::Peds ? 1 : id == Lv::Skin ? 3 : id == Lv::Weapons ? (world::enabled() ? 2 : 1) : 0; }
         // [sa] the Mods tab's first page has chips too (category), unless SA_MODMGR_NEWUI=0
@@ -187,6 +188,7 @@
             Level l;
             l.id = tab == "vehicle" ? Lv::Vehicle
                    : tab == "weapons"      ? Lv::Weapons
+                   : tab == "cheats"       ? Lv::Cheats
                    : tab == "world"        ? Lv::World
                    : tab == "teleport"     ? Lv::Teleport
                    : tab == "coop"         ? Lv::Coop
@@ -240,9 +242,10 @@
                 t.push_back({id, title, group, help, key, k, std::move(avail)});
             };
             add("player", "Player", "Game", "Health, armour, money, the wanted level, no-clip and other things about CJ.", "", TabKind::Page, nullptr);
+            add("cheats", "Cheats", "Game", "All the original cheats of San Andreas. Online, what the host switches on works for every player.", "", TabKind::Page, nullptr); // [sa fork]
             add("vehicle", "Vehicle", "Game", "Spawn vehicles, the tuning garage and tools for the car you sit in.", "", TabKind::Page, nullptr);
             add("weapons", "Weapons", "Game", "Give yourself any weapon with the ammunition you choose.", "", TabKind::Page, nullptr);
-            add("world", "World", "Game", "Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.", "", TabKind::Page, nullptr);
+            add("world", "World", "Game", "Time, weather, pedestrians, the free camera and the status readout.", "", TabKind::Page, nullptr);
             add("teleport", "Teleport", "Game", "Go to a saved place, a city or interior, or the map marker. Save where you are.", "", TabKind::Page, nullptr);
             add("coop", "Local 2 players", "Game", "Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.", "", TabKind::Page, nullptr);
             add("experimental", "Experimental", "Game", "Risky tools: replay a story mission. A backup of your saves is made first.", "", TabKind::Page, [] { return quest::enabled(); });
@@ -321,6 +324,7 @@
             r.left = [=] { adjust(*p, step, lo, hi, -1); };
             r.right = [=] { adjust(*p, step, lo, hi, +1); };
             r.enter = std::move(apply);
+            r.longRange = (hi - lo) / std::max(1, step) > 1000;
             return r;
         }
 
@@ -601,7 +605,7 @@
                 for (const OtherPlayer &o : others)
                 {
                     Row r = action(o.name, [o] { net::goToPlayer(o.player, o.name); }, o.where);
-                    r.help = TR_NOOP("Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.");
+                    r.help = TR_NOOP("Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.");
                     rows.push_back(std::move(r));
                 }
                 if (others.empty())
@@ -635,7 +639,7 @@
                     rows.push_back(sub("Pedestrians", Lv::Peds));
                     if (world::enabled())
                         rows.push_back(sub("People (nearest / aimed)", Lv::Ext, world::kPeople));
-                    rows.push_back(sub("Camera, cheats and debug", Lv::Misc));
+                    rows.push_back(sub("Camera and debug", Lv::Misc));
                 }
                 rows.push_back(info("Clock now", fmt<256>("%02d:%02d", s.hh, s.mm)));
                 rows.push_back(number("Hour", g_mv.hour, 1, 0, 23));
@@ -664,14 +668,37 @@
                 if (!g_origCam)
                     fc.kind = Row::Info, fc.value = "unavailable";
                 rows.push_back(std::move(fc));
-                rows.push_back(sub("Original cheats", Lv::Cheats));
                 rows.push_back(sub("Status", Lv::Status));
                 addWorldRows(rows, worldRowsOf(world::miscRows)); // [sa] Disable screen fading
                 break;
             }
             case Lv::Cheats:
-                itemRows(lists::cheats(), true);
+            {
+                // [sa fork] online: whose cheats these are, and the host's way to allow them
+                const net::Status online = net::status();
+                const bool guest = inOnlineGame(online) && online.id > 0, hosts = inOnlineGame(online) && !guest;
+                if (g_forbidden.load() && hosts && !net::hostAllowsTrainer())
+                    rows.push_back(action("Allow cheats in this game", [] { net::chooseRules(true, net::hostAllowsHurting(), net::hostOpensMap()); })), rows.back().help = "Cheats and the trainer are off in this online game. This allows them, for your friends too.";
+                else if (g_forbidden.load())
+                    rows.push_back(info("Cheats are off now", guest ? "the host's choice" : "a fight")), rows.back().help = "Nobody can use cheats here at the moment.";
+                const int chip = currentChip(PK_Cheat);
+                for (int i : pkRows(PK_Cheat, chip))
+                {
+                    const lists::Item &it = lists::cheats()[static_cast<size_t>(i)];
+                    if (cheats::isSwitch(it.id))
+                    {
+                        rows.push_back(toggle(it.name, cheatOn(it.id) && (it.id != cheats::kDriveBy || g_driveByCheat), [id = it.id] { applyCheat(id); }));
+                        rows.back().value = g_cheatHosts[static_cast<size_t>(it.id)] ? "the host's" : pkValue(PK_Cheat, it, chip);
+                        continue;
+                    }
+                    Row r;
+                    r.label = it.name;
+                    r.value = it.id == cheats::kFast || it.id == cheats::kSlow ? fmt<16>("x%g", static_cast<double>(rdf(addr::kTimerTimeScale))) : pkValue(PK_Cheat, it, chip);
+                    r.item = it.id;
+                    rows.push_back(std::move(r));
+                }
                 break;
+            }
             case Lv::Status:
                 rows.push_back(info("Position", fmt<256>("%.0f  %.0f  %.0f", s.pos[0], s.pos[1], s.pos[2])));
                 rows.push_back(info("Heading", fmt<256>("%.0f deg", s.heading * 57.29578f)));

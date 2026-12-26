@@ -10,9 +10,10 @@ theme, rows, switches, focus, toasts and touch rules.
 |---|---|---|
 | **Game** | | |
 | Player | god mode, infinite armour, regen, no-clip, health, armour, money, wanted level, unstick, eject, speed, nearest vehicle | F5 / Insert |
+| Cheats | all the original cheats of the game, by kind; a switch shows whether it is on. Online the host's count for every player ([MULTIPLAYER.md](MULTIPLAYER.md)) | |
 | Vehicle | spawn list, driver's seat switch, model id, Tuning garage, Vehicle tools | |
 | Weapons | ammo, ammo set, weapon list | |
-| World | Weather, Pedestrians, People (nearest / aimed), Camera / cheats / debug (free camera, original cheats, status, screen fading), the clock, Clear the area | |
+| World | Weather, Pedestrians, People (nearest / aimed), Camera and debug (free camera, status, screen fading), the clock, Clear the area | |
 | Teleport | your position, save here, saved places, recent places, the map marker, the other players online, places by region, all places, Mod places, mark / return to a spot | |
 | Local 2 players | pads, start / end co-op, controller mode, two-player markers | |
 | Experimental | Missions (replay mode); only when `SA_TRAINER_EXPERIMENTAL` is not 0 | |
@@ -45,7 +46,7 @@ theme, rows, switches, focus, toasts and touch rules.
   tab list; on the tab list Backspace / Esc / Circle close the menu. A click or tap on a rail entry switches to it. On a narrow screen the rail and the page take turns (the
   page's back button at its first level opens the rail) and the description moves off the screen; on a medium one it is
   hidden and only the rail and the page show.
-  **Compact pages** (default): inside a page the rail is hidden too, and the page and the description panel start at the left edge, so more of the
+  **Compact pages** (default, on touch and in a window too narrow for both): inside a page the rail is hidden too, and the page and the description panel start at the left edge, so more of the
   game shows; the page's back button (its header), Backspace / Esc / Circle or Left bring the rail back. `SA_MENU_COMPACT=0` keeps the rail beside the page.
   **Cascading pages** (default with the mouse and keys; not on touch, the narrow layout or the bottom sheet): the rail stays
   beside the page, and a page opened from a page (Weapons > Ammo set, World > Weather ...) opens in a column to the right of
@@ -53,10 +54,15 @@ theme, rows, switches, focus, toasts and touch rules.
   keys stay on the page you were on until the mouse goes into the new one); hovering another rail tab shows that tab's page,
   and the mouse can then hover and click its rows straight away. Right opens the highlighted page beside, Left closes the
   last column; Enter, Backspace / Esc and the pad work as before. While a page is open beside, the hover moves to another
-  row or tab only once the mouse rests there a moment (0.3 s), so a diagonal path to the page beside does not close it. When
+  row or tab only once the mouse rests there a moment (0.25 s), so a diagonal path to the page beside does not close it. When
   the columns do not all fit, the deepest stay in view; where not even two pages fit beside the rail (a small window, large
-  text), pages open one at a time as before.
-  Pages that start something (the tuning garage) still open only on a click. `SA_MENU_CASCADE=0` gives one page at a time.
+  text), pages open one at a time, beside the tab list.
+  Pages that start something (the tuning garage) still open only on a click, and so does one that would push the other pages along under the mouse. `SA_MENU_CASCADE=0` gives one page at a time.
+- **Mouse** (`tools/tab_menu_mouse_check.py`): everything works without the keyboard. One click anywhere on a row does what the row is for: runs it,
+  flips the switch, opens the page (a value changes only from its arrows; its *Go* button, or its name, applies it). Holding an arrow repeats it, and
+  long ranges such as money speed up. The wheel scrolls whatever is under the mouse: the page, a page beside it, the tab list or the category
+  strip, whose < and > can be clicked. The scroll bar can be pulled. The right button goes back one page, and closes the menu from a tab's first page. What a click
+  would use lights up at once.
 - **Layout** (docs/UX_MENUS.md): the page is as wide as its rows (Interface > Menus > *Menu rows*: Compact by default or
   Roomy; `SA_MENU_FIT=2|1`), and on a phone or tablet held upright it is a bottom sheet under the
   game picture (*Bottom sheet on phones*, `SA_MENU_SHEET=0` = the left column). In the tuning garage the camera puts the car in
@@ -75,7 +81,7 @@ theme, rows, switches, focus, toasts and touch rules.
 Where entries used to live (the audit behind this layout): the old main list's *Pedestrians*, *People*, *Weather* and *Misc /
 Debug* are now on the World tab; *Tuning garage* is only on the Vehicle tab (it was on the main list as well); the *Mod Bay*
 and *CLEO scripts* actions of Misc / Debug became the Mods and CLEO tabs; the trainer's *Settings* page is the Settings tab
-and gained the link to F2; the old *Status* readout and *Original cheats* stay under World > Camera, cheats and debug. F2 has no Mods page any more
+and gained the link to F2; the old *Status* readout stays under World > Camera and debug, and the original cheats have a tab of their own. F2 has no Mods page any more
 (mods live on the Mods tab). Control channel: `trainer open [TAB]`, `trainer tab TAB|rail|content|next|prev`,
 `trainer menu` (tab, focus, layout, the description) for hidden checks; `python3 tools/unified_menu_check.py` is the plain C++ test of the
 tab and key rules, `tools/unified_menu_live.py` the hidden-run check.
@@ -111,8 +117,8 @@ The panel remembers the last category per list in `trainer.ini` next to `sa.ini`
 
 While the panel is open the game does not receive Up, Down, Left, Right, Enter, Backspace or Tab (they would otherwise drive the D-pad and the pause menu); every other key and the mouse still go to the game. The panel hides itself while the pause menu or the F2 settings menu is up. The counter at the bottom right is the position in the list (for example 6 / 34).
 
-Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), People (nearest / aimed ped), Wanted, Weapons (ammo, ammo set, list), Teleport (places by region incl. 20 interiors, all places, saved places, remember / go back to a position), World / Time (clock, freeze, clear area), Weather (lock), Misc / Debug (free camera, original cheats, status, screen fading), Settings (toast messages, panel opacity and size). The world tools are described below.
-Menus: Player (god mode, no-clip, health, armour, money, wanted level and the player options below), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, original cheats, status), Settings (toast messages, panel opacity and size).
+Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), People (nearest / aimed ped), Wanted, Weapons (ammo, ammo set, list), Teleport (places by region incl. 20 interiors, all places, saved places, remember / go back to a position), World / Time (clock, freeze, clear area), Weather (lock), Misc / Debug (free camera, status, screen fading), Settings (toast messages, panel opacity and size). The world tools are described below.
+Menus: Player (god mode, no-clip, health, armour, money, wanted level and the player options below), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, status), Settings (toast messages, panel opacity and size).
 
 ### Skin (player model)
 
@@ -166,7 +172,7 @@ kill him.
 | Nearest vehicle: drive it / as passenger | the nearest vehicle within 150 m (not trains or trailers; for driving, one with nobody at the wheel), entered at once (WARP_CHAR_INTO_CAR / WARP_CHAR_INTO_CAR_AS_PASSENGER, first free seat); from another vehicle the player leaves it first (`trainer nearveh`, `trainer nearveh pass`) |
 
 `trainer player` shows the state of these options (never wanted, cleared levels, wanted level and chaos points, marker position). `SA_TRAINER_PLAYER=0` hides them (the wanted rows stay): the old behaviour.
-Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id, Tuning garage, Vehicle tools), Tuning garage (see below), Pedestrians (spawn list, model id), Wanted, Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, original cheats, status), Settings (toast messages, panel opacity and size).
+Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id, Tuning garage, Vehicle tools), Tuning garage (see below), Pedestrians (spawn list, model id), Wanted, Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, status), Settings (toast messages, panel opacity and size).
 
 A teleport selects the target interior first (0 = outside, so leaving a house or shop by teleport loads the street again; `SA_TRAINER_TP_INTERIOR=0` leaves the interior untouched, the old behaviour). Leaving an interior also turns off the extra colour set the story switches on inside many of them, as walking out would; otherwise the street stays dim and grey (`SA_TRAINER_TP_EXTRACOLOUR=0` keeps the old behaviour). Entering an interior does not set one: the light there is the street's.
 
@@ -199,7 +205,7 @@ These pages and rows are added to the Field Kit panel; `SA_TRAINER_WORLD=0` remo
 
 **The Teleport page** reads top to bottom: *You are at* (x, y, height; "(inside)" in an interior), *Save this position*, your saved places (the newest six, Enter goes there; the value column says "saved"), *Edit saved places* (all of them), the places you picked lately (up to three, "recent"), *Teleport to the map marker*, *Teleport to a player*, the regions (Los Santos, San Fierro, Las Venturas, Countryside / desert, Airports, Safehouses, Interiors, Two-player markers, each with its place count), *All places* (A to Z), *Mod places* (when mods are on), and last *Mark this spot* / *Return to the marked spot*. Every row has a one-line help. Keyboard, pad and touch use the same rows: Enter / Cross / a tap on the Go button runs a place. The menu has no text entry, so there is no search box: the regions and *All places* (sorted by name, drag or wheel to scroll) take its place. Earlier names: *Saved places* is now *Edit saved places* (the saved places themselves are on the page), *Remember this position* is *Mark this spot*, *Go back to the remembered position* is *Return to the marked spot*; the region list used to come first, in the order the places were written (Airports sat between Los Santos and San Fierro).
 
-**Teleport > Teleport to a player** (online). One row per other player, with how far away they are; the row on the Teleport page counts them ("offline" without an online game). Enter does what Multiplayer > a name > *Go to this player* does (`net::goToPlayer`, docs/MULTIPLAYER.md): you are put on the next path beside them. Not from a vehicle, during a mission, or while they are dead, in a building, in the air or at sea; a message says why. Nobody is put into an interior. When the host turned the trainer off, this page is off with it, and the Multiplayer page's row still works.
+**Teleport > Teleport to a player** (online). One row per other player, with how far away they are; the row on the Teleport page counts them ("offline" without an online game). Enter does what Multiplayer > a name > *Go to this player* does (`net::goToPlayer`, docs/MULTIPLAYER.md): you are put beside them, however far away they are. Not from a vehicle, during a mission, or while they are dead or in a building; a message says why. Nobody is put into an interior. When the host turned the trainer off, this page is off with it, and the Multiplayer page's row still works.
 
 **Teleport > Edit saved places.** "Save this position" stores where you are (the vehicle's position when driving), the heading and the interior. There is no hard limit. Entries are named automatically ("#3 near Grove Street (home)", "#1 interior 9"); open one for Go there, Replace with this position and Delete. They live in `saved_places.ini` next to `sa.ini` (`SA_TRAINER_PLACES=path` uses another file): plain text, one `[place]` block per entry with `name=`, `pos=x y z`, `heading=` (degrees) and `interior=`; rename an entry by editing its `name=` line. Going to a place selects its interior first, like every trainer teleport, and turns you to the saved heading when on foot.
 

@@ -1,4 +1,4 @@
-// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on, sit at the barber's. And
+// [sa fork] What the game's scripts have a player do: eat, use a vending machine, train at a gym machine, try clothes on, sit at the barber's, gamble. And
 // how a player gets into and out of a vehicle, which the game's own tasks do. The others are told a
 // number of this list, never a name, so nobody can make another game play an animation that is not in it. game/sa_net_acts.h shows it.
 //
@@ -70,7 +70,12 @@ namespace sa_net::acts
         // dates, things picked up and put down, a bomb laid
         {"Playa_Kiss_01", "KISSING", How::Once}, {"Playa_Kiss_02", "KISSING", How::Once}, {"Playa_Kiss_03", "KISSING", How::Once}, {"gift_give", "KISSING", How::Once},
         {"liftup", "CARRY", How::Once}, {"liftup05", "CARRY", How::Once}, {"liftup105", "CARRY", How::Once}, {"putdwn", "CARRY", How::Once}, {"putdwn05", "CARRY", How::Once}, {"putdwn105", "CARRY", How::Once},
-        {"BOM_Plant", "BOMBER", How::Once}, {"BOM_Plant_In", "BOMBER", How::Stay}, {"BOM_Plant_Loop", "BOMBER", How::Loop}, {"BOM_Plant_2Idle", "BOMBER", How::Once}};
+        {"BOM_Plant", "BOMBER", How::Once}, {"BOM_Plant_In", "BOMBER", How::Stay}, {"BOM_Plant_Loop", "BOMBER", How::Loop}, {"BOM_Plant_2Idle", "BOMBER", How::Once},
+        // at the casino's tables and machines (the dealers are the casino's own people)
+        {"cards_in", "CASINO", How::Stay}, {"cards_loop", "CASINO", How::Loop}, {"cards_pick_01", "CASINO", How::Stay}, {"cards_pick_02", "CASINO", How::Stay}, {"cards_raise", "CASINO", How::Stay}, {"cards_win", "CASINO", How::Stay}, {"cards_lose", "CASINO", How::Stay}, {"cards_out", "CASINO", How::Once},
+        {"Roulette_in", "CASINO", How::Stay}, {"Roulette_loop", "CASINO", How::Loop}, {"Roulette_bet", "CASINO", How::Stay}, {"Roulette_win", "CASINO", How::Stay}, {"Roulette_lose", "CASINO", How::Stay}, {"Roulette_out", "CASINO", How::Once},
+        {"Slot_in", "CASINO", How::Stay}, {"Slot_bet_01", "CASINO", How::Stay}, {"Slot_bet_02", "CASINO", How::Stay}, {"Slot_Plyr", "CASINO", How::Stay}, {"Slot_wait", "CASINO", How::Loop}, {"Slot_win_out", "CASINO", How::Once}, {"Slot_lose_out", "CASINO", How::Once}, {"wof", "CASINO", How::Once}};
+    static_assert(std::size(kActs) <= 256, "the number is one byte on the line");
     constexpr uint8_t kLastAct = static_cast<uint8_t>(std::size(kActs) - 1);
     constexpr uint8_t firstRide()
     {
@@ -104,6 +109,18 @@ namespace sa_net::acts
             if (sameName(name, kActs[k].name))
                 return k;
         return 0;
+    }
+
+    // Who opens a taken car's door pulls the one inside out: the number of what that person does meanwhile, 0: `act` is not such a pull.
+    // `right`: through the right door
+    inline uint8_t pulledBy(uint8_t act, bool &right)
+    {
+        right = false;
+        if (!rides(act) || !std::strstr(kActs[act].name, "_pullout"))
+            return 0;
+        right = std::strstr(kActs[act].name, "_RHS") != nullptr;
+        const char *block = kActs[act].block;
+        return numberOf(std::strcmp(block, "TRUCK") == 0 ? right ? "TRUCK_jackedRHS" : "TRUCK_jackedLHS" : std::strcmp(block, "BUS") == 0 ? "BUS_jacked_LHS" : right ? "CAR_jackedRHS" : "CAR_jackedLHS");
     }
 
     struct Now // what somebody does; `count` goes on with every beginning, so that the same one twice is seen twice

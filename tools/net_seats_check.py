@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """More friends than seats, and the radio in a shared car (docs/MULTIPLAYER.md), with three real hidden games.
 
-    python3 tools/net_seats_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--link 25 5 1] [--only radio,full,cinema]
+    python3 tools/net_seats_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--link 25 5 1] [--only radio,full,out,cinema]
 
 Radio: the passengers hear the driver's station, follow a change and "off", cannot change it themselves, nothing starts over while nothing
 changes, and afterwards each has a radio of their own again. Seats: a full car at every door, the last seat for two at the same moment, a
-passenger or the driver who gets out or leaves the game, a seat one of the game's own people has. Cinema: the
+passenger or the driver who gets out or leaves the game, a seat one of the game's own people has. Out: a passenger who presses the
+button again and again. Cinema: the
 driver's cinematic camera is everybody's in the car, cut at the same moment, and each has their own view again afterwards. Exits non-zero when a check fails.
 """
 import os
@@ -322,6 +323,38 @@ def full(t):
     t.well("somebody's seat")
 
 
+def out(t):
+    """a passenger who presses the button again and again gets out, standing and driving"""
+    check = t.check
+    driver, a, _ = t.games
+
+    def presses(key, times, every):
+        for _ in range(times):
+            a.send("press %s 120" % key)
+            if t.how(a) == "foot":
+                return
+            time.sleep(every)
+
+    for name, moving in (("standing", False), ("driving", True)):
+        t.drive(driver, SULTAN)
+        if not check(t.board(a, driver), "out, %s: a friend rides along" % name):
+            continue
+        time.sleep(1)
+        if moving:
+            driver.send("key W down")
+            time.sleep(2)
+        start = time.time()
+        presses("F", 12, 0.5)
+        check(waitFor(lambda: t.how(a) == "foot", 2), "out, %s: pressed twice a second, the passenger is out after %.1f s" % (name, time.time() - start))
+        if moving:
+            driver.send("key W up")
+        time.sleep(2)
+        check(t.how(a) == "foot" and t.p.sees(driver, t.number(a)) == "foot", "out, %s: and stays out, in both games" % name)
+        check(t.moves(a), "out, %s: and can walk" % name)
+        t.foot()
+    t.well("out")
+
+
 def cinema(t):
     check = t.check
     driver, a, b = t.games
@@ -410,7 +443,7 @@ def cinema(t):
     t.well("cinema")
 
 
-CASES = (("radio", radio), ("full", full), ("cinema", cinema))
+CASES = (("radio", radio), ("full", full), ("out", out), ("cinema", cinema))
 
 
 def main():

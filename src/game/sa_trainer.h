@@ -10,6 +10,8 @@
 #include <functional>
 #include <string>
 
+#include "game/sa_cheats_core.h"
+
 class PS2Runtime;
 
 namespace gtasa::trainer
@@ -36,6 +38,12 @@ namespace gtasa::trainer
     // meant instead. ownMaxWanted: `then` is told 1 to 6 on the game thread, in the same frame's jobs. False: not queued. Game thread.
     bool setMaxWanted(int level);
     bool ownMaxWanted(std::function<void(int)> then);
+    // [sa fork] The original cheats online: what the host has on or uses once counts for every player (sa_cheats_core.h). Game thread.
+    void cheatRan(int slot);               // the function of a slot of the game's cheat table is about to run, typed or from the menu (sa_achievements.cpp)
+    int takeCheat();                       // the next cheat used once in this game, for the host to tell; -1: none
+    cheats::State cheatState();            // the switches that are on in this game
+    void hostCheats(const cheats::State *is); // a guest: what the host has on, null: not a guest (any more). What came from the host goes then
+    void hostUsedCheat(int id, int player);   // a guest: the host used it once; `player`: this one's number
     void setShield(bool on);    // a fight of players (sa_net_fight.h): the two kills that ignore the proofs are skipped, as with god mode
     void registerSettings(); // [sa] audio.trainer_beep (F2 Sound page); call with the other add()s
     // The panel is on screen: the touch controls show the menu buttons and leave the screen to it.

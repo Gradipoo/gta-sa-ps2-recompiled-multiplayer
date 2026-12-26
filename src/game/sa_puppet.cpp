@@ -106,8 +106,8 @@ namespace gtasa::puppet
             uint32_t processed = 0, infoRuns = 0;
             // the look (spike B): per HAnim node id, a bone-length factor (its offset from its parent) and a thickness factor
             // (its own matrix rows); applied to the ped's RpHAnimHierarchy after every update
-            // hier is found again whenever the ped's clump changes (a clothes rebuild makes a new one)
-            uint32_t hier = 0, clump = 0, findAt = 0, holder = 0; // holder: the word that points at clump (hier at +0x40)
+            // hier is read anew every frame (a clothes rebuild makes a new one)
+            uint32_t hier = 0;
             Bones bones;
             uint32_t scaled = 0;
             // where the remote player says it is (online co-op): the puppet is pulled there while on foot
@@ -875,7 +875,6 @@ namespace gtasa::puppet
         // ---- spike B: bone proportions ---------------------------------------------------------------------------------
         // RpHAnimHierarchy (live, 0xca8f50 for CJ): +0 flags, +4 numNodes, +8 matrix array (world-space RwMatrix, 0x40 each:
         // right +0, up +0x10, at +0x20, pos +0x30), +0x10 node info (0x10 each: id, index, flags, frame; flags 2 push, 1 pop).
-        // The ped's skinned atomic holds its clump at some +X and its hierarchy at +X+0x40 (found live for CJ and a puppet).
         constexpr uint32_t kFnHAnimUpdateMatrices = 0x0039D928u; // RpHAnimHierarchyUpdateMatrices(hierarchy) (traced: a0 = each ped's)
         PS2Runtime::RecompiledFunction g_origHAnim = nullptr;
         constexpr int kHAnimPush = 2, kHAnimPop = 1;
@@ -886,15 +885,16 @@ namespace gtasa::puppet
             const uint32_t n = r32(h + 4);
             return inRam(h) && n >= 16 && n <= 64 && inRam(r32(h + 8)) && inRam(r32(h + 0x10));
         }
-        uint32_t findHierarchy(uint32_t clump, uint32_t *holder = nullptr)
+        // of the person's skin, as the game itself finds it (sa_addr.h kClumpAtomics); 0: none. [sa fork] Before, all memory was searched for a word that
+        // points at the clump with a hierarchy 0x40 behind it. The leavings of a deleted person look the same, and the next one is often made at the same
+        // place: from then on the proportions went to nobody, until that memory was used for something else (a friend's CJ after a death).
+        uint32_t hierarchyOf(uint32_t ped)
         {
-            for (uint32_t a = 0x100000u; a + 0x44 < 0x2000000u; a += 4)
-                if (r32(a) == clump && isHierarchy(r32(a + 0x40)))
-                {
-                    if (holder)
-                        *holder = a;
-                    return r32(a + 0x40);
-                }
+            const uint32_t clump = r32(ped + ::gtasa::addr::kEntRwObject) & sa_guest::kKsegMask, head = clump + ::gtasa::addr::kClumpAtomics;
+            uint32_t link = inRam(clump) ? r32(head) & sa_guest::kKsegMask : 0;
+            for (int k = 0; k < 8 && inRam(link) && link != head; ++k, link = r32(link) & sa_guest::kKsegMask)
+                if (const uint32_t h = r32(link - ::gtasa::addr::kAtomicLink + r32(::gtasa::addr::kHAnimInSkin)) & sa_guest::kKsegMask; isHierarchy(h))
+                    return h;
             return 0;
         }
 
@@ -960,30 +960,13 @@ namespace gtasa::puppet
         {
             uint32_t ped = 0;
             Bones bones;
-            uint32_t hier = 0, clump = 0, findAt = 0, holder = 0;
+            uint32_t hier = 0;
         };
         std::vector<Dressed> g_dressed;
 
-        // CJ's own proportions (the local player's starting look); found again when his clump changes
+        // CJ's own proportions (the local player's starting look)
         Bones g_selfBones;
-        uint32_t g_selfHier = 0, g_selfClump = 0, g_selfFindAt = 0, g_selfHolder = 0;
-
-        // the ped's hierarchy, looked up again when its clump changed (at most every 30 frames while not found).
-        // [sa] The game rebuilds CJ (a barber, a clothes shop, coming back from the hospital) by freeing his clump and making a
-        // new one, which the allocator often puts at the same address: the clump pointer alone does not show the change, and
-        // the old hierarchy (freed) kept the proportions while the new one went unscaled. So the word found pointing at the
-        // clump must still point at it, with the same hierarchy beside it.
-        void resolveHierarchy(uint32_t ped, uint32_t &clump, uint32_t &hier, uint32_t &findAt, uint32_t &holder)
-        {
-            const uint32_t c = r32(ped + 0x18u);
-            const bool same = c == clump && (!hier || (inRam(holder) && r32(holder) == c && r32(holder + 0x40u) == hier && isHierarchy(hier)));
-            if (same && (hier || g_frame < findAt))
-                return;
-            clump = c;
-            holder = 0;
-            hier = inRam(c) ? findHierarchy(c, &holder) : 0;
-            findAt = g_frame + 30;
-        }
+        uint32_t g_selfHier = 0;
 
         PS2_GUEST_CC void hanimHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -1062,7 +1045,6 @@ namespace gtasa::puppet
                         return;
                     p.reviveAt = g_frame + 30; // a second, then again if it did not take
                     ++p.revives;
-                    p.clump = 0; // [sa] its proportions: the hierarchy looked up again
                     p.phoneOn = false; // [sa] dying dropped the phone
                     reviveHere(p, ped);
                 }
@@ -1164,7 +1146,7 @@ namespace gtasa::puppet
                     p->outWaiting = false;
             }
             if (!p->bones.empty())
-                resolveHierarchy(ped, p->clump, p->hier, p->findAt, p->holder);
+                p->hier = hierarchyOf(ped);
             // [sa] interiors: the puppet carries its player's area, so it shows only where this game is in the same interior (inside a
             // shop together, both see each other). A player in another interior stands at that interior's spot, often high above the
             // map or out at its edge, where this game has no floor: the puppet is held there, at rest, until its player comes out.
@@ -1638,7 +1620,7 @@ namespace gtasa::puppet
                         it = g_dressed.erase(it);
                         continue;
                     }
-                    resolveHierarchy(it->ped, it->clump, it->hier, it->findAt, it->holder);
+                    it->hier = hierarchyOf(it->ped);
                     ++it;
                 }
                 for (Puppet &p : g_puppets)
@@ -1728,7 +1710,6 @@ namespace gtasa::puppet
                 std::memcpy(rd + kPlayers1, saveInfo, kPlayerInfoSize);
                 std::memcpy(rd + kStatFat, saveStats, 4);
                 std::memcpy(rd + kStatMuscle, saveStats + 1, 4);
-                q.clump = 0; // a new clump: its hierarchy is looked up again
                 if (done)
                     done(true);
                 return gs;
@@ -1811,13 +1792,9 @@ namespace gtasa::puppet
             if (const uint32_t since = g_phoneSince.load(); since && (down || g_frame - since > kPhoneMaxFrames))
                 g_phoneSince.store(0);
             st.phone = g_phoneSince.load() != 0;
-            // [sa] back from dying: his proportions are looked up again (the game may have rebuilt him), and a step aside is
-            // checked for once he stands at the hospital
+            // [sa] back from dying: a step aside is checked for once he stands at the hospital
             if (g_selfDown && !down)
-            {
-                g_selfClump = 0;
                 g_respawnCheckAt = g_frame + 20;
-            }
             g_selfDown = down;
             st.at = st.car.at = std::chrono::steady_clock::now();
             {
@@ -1827,7 +1804,7 @@ namespace gtasa::puppet
             }
             std::lock_guard<std::mutex> lock(g_mu);
             if (!g_selfBones.empty())
-                resolveHierarchy(cj, g_selfClump, g_selfHier, g_selfFindAt, g_selfHolder);
+                g_selfHier = hierarchyOf(cj);
         }
 
     }
@@ -2037,7 +2014,7 @@ namespace gtasa::puppet
             if (character >= 0 && character < (int)characters().size())
                 if (const Preset *pr = findPreset(characters()[character].preset))
                     if (p.bones != pr->bones)
-                        p.bones = pr->bones, p.clump = 0;
+                        p.bones = pr->bones;
             if (p.clothesSet && !std::memcmp(p.clothes, clothes, kClothesDescSize))
                 return true;
         }
@@ -2166,7 +2143,6 @@ namespace gtasa::puppet
                 std::lock_guard<std::mutex> lock(g_mu);
                 const Preset *pr = findPreset(ch.preset);
                 g_selfBones = pr ? pr->bones : Bones{};
-                g_selfClump = 0;
             }
             g_selfCharacter.store(character);
             if (done)
@@ -2209,7 +2185,6 @@ namespace gtasa::puppet
                 std::lock_guard<std::mutex> lock(g_mu);
                 const Preset *pr = findPreset(ch.preset);
                 g_selfBones = pr ? pr->bones : Bones{};
-                g_selfClump = 0;
             }
             g_selfCharacter.store(character);
             if (done)
@@ -2372,7 +2347,6 @@ namespace gtasa::puppet
                 if (idx < 0 || idx >= (int)g_puppets.size())
                     return reply("error no such puppet");
                 g_puppets[idx].bones = chosen->bones;
-                g_puppets[idx].clump = 0; // the hierarchy is looked up on its next update
                 return reply(std::string("ok look ") + chosen->name);
             }
             // puppet clothes N PART MODEL TEXTURE [FAT MUSCLE]: the puppet's own CPedClothesDesc (its player data +4, read live:

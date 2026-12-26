@@ -31,7 +31,7 @@ struct MyDance
 std::atomic<int> g_testStick{-1}, g_testStop{0}, g_testKey{0};
 uint32_t g_moveChanges = 0;
 
-void notePress(int move, int64_t t); // sa_emotes_challenge.inc: a dance challenge judges this game's stick
+void noteStick(int move, int64_t t); // sa_emotes_challenge.inc: a dance challenge judges this game's stick
 void tightCheck(const Snapshot &s, int move, int64_t t); // sa_emotes_crew.inc: a Crew line member on the leader's move
 
 // this game's CJ's dance (an alias that reads like the rest of the file)
@@ -115,7 +115,7 @@ void startDance(Snapshot &s, int64_t now, int64_t anchor = -1, int crewLead = -1
     wantBlock("DANCING", now);
     sendDance(s, now, kEmoteRepeats);
     danceEvent(s, me, now);
-    trainer::showToast("Dancing: the move stick picks the moves, G claps. Sprint or jump to stop.", 3.0f);
+    trainer::showToast("Dancing: the move stick picks the moves, G claps. Face someone to challenge them. Sprint or jump to stop.", 3.0f);
 }
 
 void stopDance(Snapshot &s, int64_t now, bool quiet)
@@ -210,8 +210,9 @@ void danceFrame(Snapshot &s, int64_t now)
         const int want = t >= 0 ? t : stickMove(padWord(kPadLeftX), padWord(kPadLeftY));
         if (want != g_myDance.lastStick)
         {
+            noteStick(want, now);
             if (want != mGroove)
-                notePress(want, now), tightCheck(s, want, now);
+                tightCheck(s, want, now);
             g_myDance.lastStick = want;
         }
         const int64_t b = beatAt(d.anchor, now);

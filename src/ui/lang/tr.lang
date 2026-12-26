@@ -204,7 +204,6 @@ Camera centres behind CJ	Kamera CJ'nin arkasına döner
 Camera follows the player	Kamera oyuncuyu izler
 Camera sensitivity	Kamera hassasiyeti
 Camera smoothing	Kamera yumuşatma
-Camera, cheats and debug	Kamera, hileler ve hata ayıklama
 Can't reach RetroAchievements. Check your connection.	RetroAchievements'a ulaşılamıyor. Bağlantını kontrol et.
 Cancel	Vazgeç
 Cancels what CJ is doing: use it when he is stuck in an animation.	CJ'nin yaptığını iptal eder: bir animasyonda takılınca kullan.
@@ -228,7 +227,6 @@ Cheat activated: {0}	Hile açıldı: {0}
 Cheats	Hileler
 Cheats turn achievements off until the game is started again.	Hileler, oyun yeniden başlatılana kadar başarımları kapatır.
 Cheats used: achievements are off until you restart the game	Hile kullanıldı: oyunu yeniden başlatana kadar başarımlar kapalı
-Cheats, status and tools for testing.	Test için hileler, durum ve araçlar.
 Choices: {0}	Seçenekler: {0}
 Choose	Seç
 Choose Lossless.dll...	Lossless.dll seç...
@@ -451,7 +449,6 @@ Frames after the press	Basıştan sonraki kareler
 Frames before the press	Basıştan önceki kareler
 Frames per second of the video. 60 costs the game a little more and makes larger files.	Videonun saniyedeki kare sayısı. 60 oyuna biraz daha çok yük bindirir ve dosyaları büyütür.
 Free camera	Serbest kamera
-Free camera, the game's original cheats, the status readout and the screen-fade switch.	Serbest kamera, oyunun özgün hileleri, durum göstergesi ve ekran kararma anahtarı.
 Free drive-by aiming	Serbest araçtan nişan
 Free mod texture memory once the graphics card has it. Applies after a restart.	Ekran kartı mod dokularını alınca belleklerini boşaltır. Yeniden başlatınca geçerli olur.
 Freeze in place	Yerinde dondur
@@ -902,7 +899,6 @@ Opens the weather list: pick a weather and it starts at once.	Hava listesini aç
 Opens the {0} settings.	{0} ayarlarını açar.
 Original (PS2)	Orijinal (PS2)
 Original (PS2) look	Orijinal (PS2) görünüm
-Original cheats	Orijinal hileler
 Other	Diğer
 Other files	Diğer dosyalar
 Outline	Kontur
@@ -1360,7 +1356,6 @@ The button that then opens the F5 menu.	Sonra F5 menüsünü açan düğme.
 The button you hold first.	Önce basılı tuttuğun düğme.
 The buttons' size (100 % is the same size under the thumb on every screen).	Düğmelerin boyutu (%100, her ekranda başparmağın altında aynı boy demektir).
 The camera swings behind you while walking, as on the PS2.	Yürürken kamera PS2'deki gibi arkana döner.
-The cheat codes of the PS2 game, one entry each.	PS2 oyununun hile kodları, her biri bir giriş.
 The clock: set the hour and minute, freeze it, or let it run.	Saat: saati ve dakikayı ayarla, dondur ya da işlemesine izin ver.
 The copy the game keeps in its own folder; shaders found means it can be used.	Oyunun kendi klasöründe tuttuğu kopya; gölgelendirici bulundu demek kullanılabilir demektir.
 The factory paintjobs this vehicle has: pick one, or None for the plain paint.	Bu aracın fabrika boya işleri: birini seç, ya da düz boya için Yok.
@@ -1374,7 +1369,6 @@ The game downloads nothing.	Oyun hiçbir şey indirmez.
 The game keeps the last 20 sets of switches, so a change can be undone.	Oyun son 20 açık / kapalı durumunu saklar; böylece değişiklik geri alınabilir.
 The game's frames per second in a corner of the screen (the debug overlay shows the full performance page).	Oyunun saniyedeki kare sayısı, ekranın bir köşesinde (hata ayıklama katmanı tam performans sayfasını gösterir).
 The game's main memory (Game memory setting) in use, models and pools included.	Modeller ve havuzlar dahil kullanılan ana oyun belleği (Oyun belleği ayarı).
-The game's own cheat codes, one Enter each (money, weapons, vehicles, weather ...).	Oyunun kendi hile kodları, her biri bir Enter (para, silah, araç, hava ...).
 The game's own keys	Oyunun kendi tuşları
 The graphics API the game draws with. D3D11 is the reference on Windows; Vulkan is the one on Linux. Takes effect at the next start: the window's device and everything made on it (the textures, shaders, the picture's targets, this menu) belong to one API.	Oyunun çizim yaptığı grafik API'si. D3D11 Windows'ta, Vulkan Linux'ta referanstır. Bir sonraki açılışta etkili olur: pencerenin aygıtı ve üstünde yapılan her şey (dokular, gölgelendiriciler, görüntü hedefleri, bu menü) tek bir API'ye aittir.
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	Bellekte {0} MB'a kadar akış yeri var (+{1} MB), {2} MB boş tutulur.
@@ -1445,7 +1439,6 @@ This version of the game isn't supported by RetroAchievements.	Oyunun bu sürüm
 Thrown	Atılanlar
 Throws CJ out of the vehicle he is in.	CJ'yi içinde olduğu araçtan atar.
 Time set: {0}:{1}	Saat ayarlandı: {0}:{1}
-Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	Saat, hava, yayalar, serbest kamera, oyunun kendi hileleri ve durum göstergesi.
 Toast messages	Bildirim mesajları
 Toggle	Aç / kapat
 Too many tries. Wait a few minutes and try again.	Çok fazla deneme. Birkaç dakika bekle ve tekrar dene.
@@ -1657,7 +1650,6 @@ page	sayfa
 ped	yaya
 peds	yayalar
 pick	seç
-player	oyuncu
 press a key...	bir tuşa bas...
 press the new key	yeni tuşa bas
 readme: {0}	benioku: {0}
@@ -1690,10 +1682,8 @@ texture	doku
 textures	dokular
 the script listens to every key and chooses in its own code	betik her tuşu dinler ve kendi kodunda seçer
 view	görünüm
-wanted	aranma
 weapon	silah
 weapons	silahlar
-weather	hava
 wheel, Up / Down, stick: scroll	tekerlek, Yukarı / Aşağı, çubuk: kaydır
 wins	kazanır
 wins over {0}	yendiği: {0}
@@ -1951,7 +1941,6 @@ Enter or a tap on the row closes the group.	Enter ya da satıra dokunmak grubu k
 Enter or a tap on the row opens the group.	Enter ya da satıra dokunmak grubu açar.
 Enter restores the switches and order of that moment.	Enter o anki açık / kapalı durumları ve sırayı geri getirir.
 Enter runs "{0}" ({1}).	Enter "{0}" işlemini çalıştırır ({1}).
-Enter runs the cheat "{0}" as if you had typed it.	Enter "{0}" hilesini yazmışsın gibi çalıştırır.
 Fire / attack	Ateş / saldırı
 Fire when targeting (L1)	Nişan alırken ateş (L1)
 Fixed memory for mod models, in MB. Applies after a restart.	Mod modelleri için sabit bellek, MB olarak. Yeniden başlatınca geçerli olur.
@@ -2497,7 +2486,7 @@ empty	boş
 not found	bulunamadı
 wearing	giyili
 Go to this player	Bu oyuncunun yanına git
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Seni onun yanındaki en yakın yola koyar. Görev sırasında ve o bir binada, havada ya da denizdeyken olmaz.
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	Ne kadar uzakta olursa olsun seni o oyuncunun yanına koyar. Araçtayken, görev sırasında ya da o bir binadayken olmaz.
 Go there, kick, block	Yanına git, çıkar, engelle
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Yanına gitmek, çıkarmak ya da engellemek için bas. Adın arkasındaki dört işaret, aynı addaki iki oyuncuyu ayırır.
 Go there, vote to kick	Yanına git, çıkarma oylaması
@@ -2510,10 +2499,9 @@ Paused	Duraklatıldı
 You can't go to {0} right now	Şu anda {0} adlı oyuncuya gidemezsin
 {0} is in a building	{0} bir binada
 {0} is right here	{0} hemen burada
-There is no way to {0}: in the air, at sea or too far off	{0} için yol yok: havada, denizde ya da çok uzakta
+There is no ground to stand on near {0}	{0} yakınında basacak zemin yok
 Teleport to a player	Bir oyuncunun yanına ışınlan
 offline	çevrimdışı
 The others in your online game. Pick one and Enter puts you beside them.	Çevrimiçi oyunundaki diğerleri. Birini seç, Enter seni onun yanına koyar.
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Seni o oyuncunun yanındaki en yakın yola koyar. Araçtayken, görev sırasında ya da o bir binada, havada veya denizdeyken olmaz.
 Nobody else is in your game yet.	Oyununda henüz başka kimse yok.
 You are not in an online game. Host or join one under Multiplayer.	Çevrimiçi bir oyunda değilsin. Çok oyunculu altından bir oyun kur ya da birine katıl.

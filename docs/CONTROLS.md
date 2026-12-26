@@ -210,10 +210,13 @@ with a pad the game's own behaviour stays. `SA_CARAIM_RETURN=0` (live command `c
 How it works and the limits: the PS2 game's own driver drive-by is the fixed one and is unchanged and still works. The
 free (aimed) drive-by is the game's gang drive-by, which the game gives the driver only while its "full weapon aiming while
 driving" cheat is on; holding the aim button switches that cheat on and letting go switches it off and ends the drive-by (a
-cheat typed in by the player is left on). The game's rules stay: the driver's seat only (not passengers), and only vehicles
+cheat typed in by the player is left on). The game's rules stay: the driver's seat only (a passenger: below), and only vehicles
 the game allows (not helicopters, planes, boats or trains; there the button stays L1). The game's gate only looks at the
 SMG slot, so with a pistol equipped and nothing in that slot, a placeholder sits there for the moment the drive-by starts
 and is put back byte for byte. Aim with Toggle set still holds in vehicles.
+
+As a passenger (a friend's car online, or a mission that seats CJ beside the driver) the aim button only aims too: CJ leans out, and
+the fire button shoots. The game itself takes L1 as a second fire button while CJ leans out, so the aim button never reaches it as L1.
 
 ## Map screen
 
@@ -590,8 +593,9 @@ the Mods tab and the CLEO tab; the separate Mod Bay card page when you open Mod 
 With touch the rows are at least 44 points high (never under about 6 mm on the screen), every value row shows its
 arrows and the panel shows as many rows as fit on the screen. The text size follows the screen and Interface > Menus > Menu size
 (docs/SETTINGS.md "Menu size": also A- / A+ in a menu's header, or L3 / R3 on a pad); a long label ends in an ellipsis before the row's controls (mod names wrap instead). *Touch-friendly menus*: Auto (on a phone or tablet, and on
-a computer while a finger is used), Always, Off. The mouse follows the same rules (hovering selects, so one click runs a
-selected row; the arrows show on the hovered row; a click on a value's text changes nothing); the keyboard and the
+a computer while a finger is used), Always, Off. The mouse follows the same rules in F2 (hovering selects, so one click runs a
+selected row; the arrows show on the hovered row; a click on a value's text changes nothing); in the F5 menu one click anywhere on a row does what
+the row is for, and the wheel, the scroll bar and the right button work (docs/TRAINER.md "Mouse"); the keyboard and the
 gamepad are unchanged. Without a keyboard: the top row's gear opens the settings, the spark the trainer, and the
 trainer's Misc page has *Mod Bay* and *CLEO scripts*.
 

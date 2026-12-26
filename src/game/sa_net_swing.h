@@ -103,8 +103,24 @@ namespace gtasa::net::swing
     struct Watched // somebody who may hit
     {
         uint32_t anim = 0;
-        int move = -1, combo = 0;
+        int move = -1, combo = 0, shown = 0; // shown: the move whose animation it is
     };
+    // [sa fork] Which swing it is by the animation that runs: the task's own count need not say that it goes at somebody on the ground
+    inline void byName(Watched &w, uint32_t anim)
+    {
+        w.shown = w.move;
+        const uint32_t tree = sa_guest::inRam(anim, 0x30u) ? sa_guest::rd32(anim + world::a::kAnimHierarchy) : 0, key = sa_guest::inRam(tree, 4u) ? sa_guest::rd32(tree) : 0;
+        const auto is = [key](int combo, int move) {
+            const Move m = moveOf(combo, move);
+            return m.name && keygen::uppercaseKey(m.name) == key;
+        };
+        if (!key || is(w.combo, w.move))
+            return;
+        for (int c = 4; c <= 14; ++c)
+            for (int m = 0; m < 5; ++m)
+                if (is(c, m))
+                    return void((w.combo = c, w.shown = m));
+    }
     // true: a new swing has begun, `w` says which
     inline bool began(Watched &w, uint32_t ped)
     {
@@ -112,7 +128,9 @@ namespace gtasa::net::swing
         const int move = task ? sa_guest::rd8(task + kFightMove) : 0;
         const bool fresh = anim && (anim != w.anim || move != w.move);
         w.anim = anim, w.move = move, w.combo = task ? sa_guest::rd8(task + kFightCombo) : 0;
-        return fresh && moveOf(w.combo, w.move).name;
+        if (fresh)
+            byName(w, anim);
+        return fresh && moveOf(w.combo, w.shown).name;
     }
     // this player's own: a body when a new swing begins
     inline std::vector<uint8_t> tell()
@@ -122,7 +140,7 @@ namespace gtasa::net::swing
         const uint32_t kill = world::taskOf(sa_guest::rd32(world::a::kPlayersPed), kStealthVtbl);
         if (const bool fresh = kill && kill != was; was = kill, fresh)
             return {kKnife, kFromBehind};
-        return began(w, sa_guest::rd32(world::a::kPlayersPed)) ? std::vector<uint8_t>{static_cast<uint8_t>(w.combo), static_cast<uint8_t>(w.move)} : std::vector<uint8_t>{};
+        return began(w, sa_guest::rd32(world::a::kPlayersPed)) ? std::vector<uint8_t>{static_cast<uint8_t>(w.combo), static_cast<uint8_t>(w.shown)} : std::vector<uint8_t>{};
     }
     inline void heard(int from, const std::vector<uint8_t> &b, double now)
     {

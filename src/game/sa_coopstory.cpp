@@ -5,6 +5,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "game/sa_net.h"
+#include "game/sa_net_freeroam.h"
 #include "game/sa_net_world.h"
 #include "game/sa_script.h"
 #include "game/sa_storybuild.h"
@@ -12,6 +13,7 @@
 #include "game/sa_storymarks.h"
 #include "game/sa_storyprops.h"
 #include "game/sa_storyscene.h"
+#include "game/sa_storystage.h"
 #include "game/sa_trainer.h"
 
 #include "runtime/ps2_control.h"
@@ -155,14 +157,14 @@ namespace gtasa::coopstory
         std::atomic<bool> g_followsA{false};       // [sa fork] a joiner: the host is on one and this game follows it
         std::atomic<uint16_t> g_specialReady{0};   // a joiner: bit k-1: slot k holds the host's character
         SkipVote g_vote; // the host's
-        std::atomic<bool> g_watch{false};   // [sa fork] setWatch
+        std::atomic<bool> g_watch{true};    // [sa fork] setWatch
         std::atomic<bool> g_inSceneA{false}; // [sa fork] inScene
         bool g_dirty = false;
         uint32_t g_skipCut = 0; // the host's game: the cutscene its vote passed for; Cross is pulsed until it ends (game thread)
         int g_skipTick = 0;
-        Edge g_cross;
+        Edge g_voteButton; // [sa fork] Cross on the host, Select on a joiner
         std::atomic<bool> g_voteRequest{false}; // `coopstory vote`
-        bool g_playCuts = true; // SA_COOP_CUTSCENES=0: joiners only lose control during the host's cutscene, they do not play it
+        bool g_playCuts = true; // SA_COOP_CUTSCENES=0: no joiner plays the host's cutscene: they walk around meanwhile
         // a joiner: the host's last state, and what this game did about it
         StateMsg H{};
         bool g_heard = false;
@@ -180,8 +182,9 @@ namespace gtasa::coopstory
         Clock::time_point g_hostStoodAt{}; // [sa fork] the host was on the ground, or in a cutscene, for the last time
         struct Applied
         {
-            uint32_t roamCut = 0; // [sa fork] the host's cutscene (sceneOf) this player walks around during, 0: none
-            uint32_t missionSeq = 0, frozenCut = 0, textSeq = 0, passSeq = 0;
+            uint32_t roamCut = 0;    // [sa fork] the host's cutscene (sceneOf) this player walks around during without seeing it, 0: none
+            uint32_t watchedCut = 0; // or sees, and walks through (sa_storystage.h)
+            uint32_t missionSeq = 0, textSeq = 0, passSeq = 0;
             uint8_t ended = 0, votes = 0xFF, wantedSeq = 0; // wantedSeq: [sa fork]
             bool passedShown = false; // the host's current mission showed "mission passed" here (no "mission is over" toast after it)
             bool first = true;
@@ -258,8 +261,8 @@ namespace gtasa::coopstory
                 return false;
             if (g_host)
                 return L.inCut && L.shared && playersLocked() > 1;
-            // [sa fork] only who sees it: to a player who walks around, Cross is the game's
-            return g_heard && (H.flags & kInCutscene) && A.frozenCut == H.cutSeq && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            // [sa fork] only who sees it: to a player who walks around without, the button is the game's
+            return g_heard && (H.flags & kInCutscene) && A.watchedCut == H.cutSeq && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
         }
         std::string cutLabel(const char *name) { return name[0] ? std::string(name) : std::string("the cutscene"); }
 
@@ -281,11 +284,15 @@ namespace gtasa::coopstory
         std::atomic<int> g_ownMax{-1};
         float g_ownCrime = 1.0f;
         bool g_ownAsked = false;
-        void limitsLocked(bool follow)
+        // `open`: between missions while others are here, and in free roam: all six stars. The main script allows four from the start (free roam runs that
+        // part of it as well), a phone call of the story five, the missions of Las Venturas six.
+        void limitsLocked(bool follow, bool open)
         {
             static Clock::time_point again{};
-            const Limits want = follow ? limitsOf(H) : Limits{};
-            if (!follow && g_limits.max < 0 && g_limits.crime < 0 && !g_ownAsked)
+            Limits want = follow ? limitsOf(H) : Limits{};
+            if (open && !follow)
+                want.max = 6;
+            if (!follow && !open && g_limits.max < 0 && g_limits.crime < 0 && !g_ownAsked)
                 return;
             if (!trainer::playerReady())
                 return;
@@ -297,7 +304,7 @@ namespace gtasa::coopstory
             if (want.max >= 0 && g_ownMax.load() >= 0 && (want.max != g_limits.max || due) && trainer::setMaxWanted(want.max))
             {
                 if (want.max != g_limits.max)
-                    std::fprintf(stderr, "[coopstory] the host's mission: at most %d stars (own: %d)\n", want.max, g_ownMax.load());
+                    std::fprintf(stderr, "[coopstory] %s: at most %d stars (own: %d)\n", follow ? "the host's mission" : "online", want.max, g_ownMax.load());
                 g_limits.max = want.max;
             }
             else if (want.max < 0 && g_ownAsked && (g_limits.max < 0 || trainer::setMaxWanted(std::max(0, g_ownMax.load()))))
@@ -339,10 +346,6 @@ namespace gtasa::coopstory
                     g_doorsHere.insert(name), std::fprintf(stderr, "[coopstory] the host's mission opens the entrance %s\n", name.c_str());
         }
 
-        void control(bool on)
-        {
-            script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
-        }
         // [sa fork] this player's wanted stars; -1: nobody to ask about
         int myStars()
         {
@@ -596,6 +599,8 @@ namespace gtasa::coopstory
             const uint32_t car = was ? net::world::carOf(was) : 0, me = sa_guest::rd32(addr::kPlayersPed);
             if (!car || !me || H.area != 0 || A.areaBefore != 0 || !(sa_guest::rdf(car + addr::net::kVehHealth) > 0.0f))
                 return false;
+            if (const uint32_t other = net::world::vehicleOf(me); other && other != car) // got into another one meanwhile
+                return false;
             const uint32_t driver = sa_guest::rd32(car + addr::net::kVehDriver);
             float at[3];
             net::world::entityPosition(car, at);
@@ -618,6 +623,7 @@ namespace gtasa::coopstory
             char name[9] = {};
             std::memcpy(name, H.cutName, 8);
             g_cutLoaded.store(false);
+            stage::begin(H.cutArea); // [sa fork]
             // the host's interior first: without it the scene plays in the dark (live: CJ's living room only showed with 04BB 3)
             script::call(kOpSelectInterior, {script::Arg::integer(H.cutArea)}, [](const script::Result &) {});
             script::call(kOpLoadCutscene, {script::Arg::text(name)}, [](const script::Result &r) {
@@ -635,6 +641,8 @@ namespace gtasa::coopstory
         void cutClearLocked(const char *why)
         {
             script::call(kOpClearCutscene, {}, [](const script::Result &) {});
+            if (float at[3]; stage::end(A.areaBefore, at)) // [sa fork] out of the scene's room: what follows goes by where this player is put
+                std::copy(at, at + 3, g_pos);
             // back to where this player stood (a room stays the room: outside selected there, CJ fell under the map); besideHostLocked goes on outside
             script::call(kOpSelectInterior, {script::Arg::integer(A.areaBefore)}, [](const script::Result &) {});
             script::call(kOpRestoreCamera, {}, [](const script::Result &) {});
@@ -692,11 +700,11 @@ namespace gtasa::coopstory
             const bool watches = g_watch.load(std::memory_order_relaxed);
             const bool hears = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
             const bool follows = hears && (H.flags & kOnMission) && L.mission < 0;
-            limitsLocked(follows), doorsLocked(follows), riotsLocked(hears);
+            limitsLocked(follows, (g_online || net::freeroam::freeroamChosen()) && L.mission < 0), doorsLocked(follows), riotsLocked(hears);
             build::frame(follows); // [sa fork]
             if (!g_online || g_host)
                 hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area, watches);
-            if (!g_online && !A.frozenCut && L.mission < 0)
+            if (!g_online && !A.watchedCut && L.mission < 0)
                 return;
             // this game's own mission: over once its thread is gone and ONMISSION is clear for a moment
             if (L.mission >= 0)
@@ -713,7 +721,7 @@ namespace gtasa::coopstory
                     L.inCut = L.cutLoads = L.cutHeld = false;
                 }
             }
-            if (!g_online && !A.frozenCut) // [sa fork] offline the own mission is only watched
+            if (!g_online && !A.watchedCut) // [sa fork] offline the own mission is only watched
                 return;
             if (g_online && g_host)
             {
@@ -742,27 +750,26 @@ namespace gtasa::coopstory
             g_followsA.store(hostThere && (H.flags & kOnMission) && L.mission < 0, std::memory_order_relaxed);
             hud::frame(hostThere && (H.flags & kOnMission) && L.mission < 0, g_hostStill), props::frame(hostThere && (H.flags & kOnMission) && L.mission < 0), marks::frame(hostThere && (H.flags & kOnMission) && L.mission < 0);
             using SceneHost = scene::Host;
-            const SceneHost sceneHost = !g_online ? SceneHost::Gone : !hostThere ? SceneHost::Silent : (H.flags & kInCutscene) || A.frozenCut ? SceneHost::Cutscene
+            const SceneHost sceneHost = !g_online ? SceneHost::Gone : !hostThere ? SceneHost::Silent : (H.flags & kInCutscene) || A.watchedCut ? SceneHost::Cutscene
                                         : (H.flags & kOnMission) && L.mission < 0 ? SceneHost::Mission : SceneHost::Idle;
-            if (const float at[3] = {H.x, H.y, H.z}; scene::frame(sceneHost, at, H.area, A.frozenCut || (watches && !A.roamCut)))
+            if (const float at[3] = {H.x, H.y, H.z}; scene::frame(sceneHost, at, H.area, A.watchedCut || (watches && !A.roamCut)))
                 besideHostLocked(); // out of the room the mission had taken everybody into
             if (!hostThere)
             {
                 A.roamCut = 0; // [sa fork]
                 if (A.cut != Applied::kNone)
                     cutClearLocked("the host is gone");
-                if (A.frozenCut)
+                if (A.watchedCut)
                 {
-                    control(true);
-                    A.frozenCut = 0, backAtWheelLocked();
-                    std::fprintf(stderr, "[coopstory] the host is gone: control back\n");
+                    A.watchedCut = 0, backAtWheelLocked();
+                    std::fprintf(stderr, "[coopstory] the host is gone: no longer in its cutscene\n");
                 }
                 if (!g_online)
                     A = Applied{}, g_heard = false, g_specialReady.store(0), g_noRoad.store(false);
                 return;
             }
             hostStandsLocked(); // keeps its time
-            if (A.first && L.mission >= 0 && !A.frozenCut) // [sa fork] this player's own mission is still being ended: the host's comes after it
+            if (A.first && L.mission >= 0 && !A.watchedCut) // [sa fork] this player's own mission is still being ended: the host's comes after it
                 return;
             if (A.first || H.missionSeq < A.missionSeq) // what the host did before this game joined (its offline opening missions too) is not news
             {
@@ -882,8 +889,8 @@ namespace gtasa::coopstory
             // [sa fork] from the host's loading on: this game loads at the same time, so a slow one does not miss the end of the scene
             const uint32_t scene = sceneOf(H);
             const bool ownStory = L.mission >= 0 || L.inCut; // this game's own mission or cutscene: never a second one on top
-            // [sa fork] who does not watch walks around until it is over. Chosen as it begins; who watches one sees those that follow it at once, too
-            const bool roams = scene && !A.frozenCut && (A.roamCut || !watches);
+            // [sa fork] who does not watch, or cannot, walks around until it is over. Chosen as it begins; who watches one sees those that follow it at once, too
+            const bool roams = scene && !A.watchedCut && (A.roamCut || !watches || !g_playCuts || ownStory);
             if (roams && scene != A.roamCut)
             {
                 std::fprintf(stderr, "[coopstory] the host's cutscene #%u: this player walks around meanwhile\n", scene);
@@ -891,27 +898,25 @@ namespace gtasa::coopstory
                     trainer::showToast("The host is in a cutscene. Walk around until it is over", 5.0f);
                 A.roamCut = scene;
             }
-            if (scene && !roams && scene != A.frozenCut && ((H.flags & kInCutscene) || (g_playCuts && H.cutName[0] && !ownStory)))
+            if (scene && !roams && scene != A.watchedCut && ((H.flags & kInCutscene) || H.cutName[0]))
             {
                 char name[9] = {};
                 std::memcpy(name, H.cutName, 8);
-                std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, scene);
-                if (!A.frozenCut)
-                    control(false), A.areaBefore = scene::leaving() ? uint8_t{0} : myArea(), A.carBefore = drivesHere();
-                A.frozenCut = scene, A.votes = 0xFF;
-                if (ownStory)
-                    std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
-                if (g_playCuts && name[0] && !ownStory)
+                std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): this player walks through it\n", name, scene);
+                if (!A.watchedCut)
+                    A.areaBefore = scene::leaving() ? uint8_t{0} : myArea(), A.carBefore = drivesHere();
+                A.watchedCut = scene, A.votes = 0xFF;
+                if (name[0] && !ownStory)
                 {
                     if (A.cut != Applied::kNone)
                         cutClearLocked("the host is on its next cutscene");
                     cutLoadLocked();
                 }
             }
-            if ((H.flags & kInCutscene) && A.frozenCut && A.cutTold != H.cutSeq)
+            if ((H.flags & kInCutscene) && A.watchedCut && A.cutTold != H.cutSeq)
             {
                 A.cutTold = H.cutSeq;
-                trainer::showToast("The host's cutscene is playing. Cross: vote to skip", 5.0f);
+                trainer::showToast("You are in the host's cutscene: walk around in it. Camera button (V or Select): vote to skip", 6.0f);
             }
             // the mission moved the host's CJ: bring this player along again, so the group stays together (live: the host was put 70 m on
             // after INTRO1B and the friends were left behind). The host's game says so, frame by frame (netTick): between two states, 0.5 s
@@ -920,7 +925,7 @@ namespace gtasa::coopstory
             if (H.jumpSeq != A.jumpSeq)
             {
                 A.jumpSeq = H.jumpSeq;
-                if ((H.flags & kOnMission) && !scene && !A.frozenCut && !A.roamCut && H.area == 0) // roamCut: seen to below
+                if ((H.flags & kOnMission) && !scene && !A.watchedCut && !A.roamCut && H.area == 0) // roamCut: seen to below
                 {
                     std::fprintf(stderr, "[coopstory] the mission moved the host: beside the host\n");
                     A.hostAt[0] = H.x, A.hostAt[1] = H.y; // [sa fork]
@@ -930,10 +935,10 @@ namespace gtasa::coopstory
             if (A.rodeAt != Clock::time_point{} && Clock::now() - A.rodeAt > std::chrono::seconds(2)) // [sa fork]
             {
                 A.rodeAt = {};
-                if ((H.flags & kOnMission) && !scene && !A.frozenCut && H.area == 0 && !ridesWithHostLocked() && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
+                if ((H.flags & kOnMission) && !scene && !A.watchedCut && H.area == 0 && !ridesWithHostLocked() && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
                     besideHostLocked(false, true, true);
             }
-            if (g_noRoad.exchange(false) && (H.flags & kOnMission) && !scene && !A.frozenCut) // [sa fork]
+            if (g_noRoad.exchange(false) && (H.flags & kOnMission) && !scene && !A.watchedCut) // [sa fork]
                 besideHostLocked(false, false);
             // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
@@ -963,13 +968,15 @@ namespace gtasa::coopstory
             }
             if (A.cut != Applied::kNone)
                 cutStepLocked();
-            if (!scene && A.frozenCut)
+            if (A.cut != Applied::kNone) // [sa fork]
+                stage::frame(A.cut == Applied::kPlaying, H.cutArea, g_myId);
+            if (!scene && A.watchedCut)
             {
-                control(true);
-                A.frozenCut = 0;
+                A.watchedCut = 0;
                 const bool drives = backAtWheelLocked(); // [sa fork]
-                std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, %s\n", drives ? "at the wheel again" : "beside the host");
-                if (!drives)
+                const bool far = A.areaBefore != 0 || std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM; // who walked about near the host stays where they are
+                std::fprintf(stderr, "[coopstory] the host's cutscene ended: %s\n", drives ? "at the wheel again" : far ? "beside the host" : "near the host");
+                if (!drives && far)
                     besideHostLocked(true);
                 A.areaBefore = 0, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = false, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
             }
@@ -991,27 +998,27 @@ namespace gtasa::coopstory
             // three times more, for a host who was in the air or at sea
             if (!(H.flags & kOnMission))
                 A.late = A.catchUp = false;
-            else if (A.late && !scene && !A.roamCut && !A.frozenCut && H.area == 0 && trainer::playerReady())
+            else if (A.late && !scene && !A.roamCut && !A.watchedCut && H.area == 0 && trainer::playerReady())
             {
                 std::fprintf(stderr, "[coopstory] came late: beside the host\n");
                 A.catchUp = !hostStandsLocked();
                 besideHostLocked();
                 A.late = false, A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = true, A.hostAt[0] = H.x, A.hostAt[1] = H.y;
             }
-            else if (A.catchUp && !scene && !A.roamCut && !A.frozenCut && H.area == 0 && trainer::playerReady() && hostStandsLocked())
+            else if (A.catchUp && !scene && !A.roamCut && !A.watchedCut && H.area == 0 && trainer::playerReady() && hostStandsLocked())
             {
                 A.catchUp = A.fell = false, A.regroups = 3; // the last word: who walks away now is not fetched by the looks above
                 if (!ridesHereLocked() && myArea() == 0 && std::hypot(H.x - g_pos[0], H.y - g_pos[1]) > kNearM)
                     std::fprintf(stderr, "[coopstory] came late and was left behind: beside the host, who is on foot now\n"), besideHostLocked();
             }
-            if (!scene && !A.roamCut && !A.frozenCut)
+            if (!scene && !A.roamCut && !A.watchedCut)
                 turnWithHostLocked();
-            if (A.frozenCut && (H.flags & kInCutscene) && H.votes != A.votes)
+            if (A.watchedCut && (H.flags & kInCutscene) && H.votes != A.votes)
             {
                 A.votes = H.votes;
                 if (H.votes > 0)
                     trainer::showToast("Skip the cutscene? " + std::to_string(H.votes) + "/" + std::to_string(H.needed) + " voted" +
-                                           (g_myVoteCut == H.cutSeq ? "" : ". Cross: vote to skip"),
+                                           (g_myVoteCut == H.cutSeq ? "" : ". Camera button (V or Select): vote to skip"),
                                        4.0f);
             }
         }
@@ -1043,16 +1050,16 @@ namespace gtasa::coopstory
             char b[1024];
             std::snprintf(b, sizeof b,
                           "ok online=%d host=%d me=%d players=%d mission=%d missionSeq=%u textSeq=%u inCut=%d cut=%s cutSeq=%u votes=%d/%d passed=%d "
-                          "ended=%u passed=%u here=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u roams=%u watching=%d cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u passesShown=%u hostArea=%u hostPassed=%u triggers=%u triggersHeld=%u specialsReady=%x shareSpecials=%d | sent=%u received=%u votesIn=%u",
+                          "ended=%u passed=%u here=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u walksIn=%u roams=%u watching=%d cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u passesShown=%u hostArea=%u hostPassed=%u triggers=%u triggersHeld=%u specialsReady=%x shareSpecials=%d | sent=%u received=%u votesIn=%u",
                           g_online, g_host, g_myId, playersLocked(), L.mission, L.missionSeq, L.textSeq, L.inCut, L.cutName[0] ? L.cutName : "-", L.cutSeq,
                           g_vote.votes(), votesNeeded(watchingLocked()), g_vote.passed(), L.ended, L.passSeq, L.here, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
-                          H.needed, g_myVoteCut, A.frozenCut, A.roamCut, watchingLocked(), (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_passesShown.load(), H.area, H.passSeq, g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
+                          H.needed, g_myVoteCut, A.watchedCut, A.roamCut, watchingLocked(), (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_passesShown.load(), H.area, H.passSeq, g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
                           g_votesIn);
             std::string more(160, '\0'); // [sa fork]
             more.resize((size_t)std::snprintf(more.data(), more.size(), " maxWanted=%d crime=%.2f maxHere=%d,%d crimeHere=%.2f,%.2f", L.limits.max, L.limits.crime, g_limits.max, g_ownMax.load(), g_limits.crime, g_ownCrime));
             more += " riots=" + std::to_string(span(addr::kRiots, 1) ? ram()[addr::kRiots] : 0) + "," + std::to_string(g_riots.own);
             more += " doors=" + std::to_string(L.doors.open.size()) + " doorsHere=" + std::to_string(g_doorsHere.size());
-            return b + more + hud::report() + props::report() + marks::report() + scene::report() + build::report();
+            return b + more + hud::report() + props::report() + marks::report() + scene::report() + stage::report() + build::report();
         }
     }
 
@@ -1300,9 +1307,10 @@ namespace gtasa::coopstory
         }
     }
 
-    void padFilter(uint16_t &btns, uint16_t crossMask)
+    void padFilter(uint16_t &btns, uint16_t crossMask, uint16_t cameraMask)
     {
         std::lock_guard<std::mutex> lock(g_mu);
+        const uint16_t voteMask = g_online && !g_host ? cameraMask : crossMask; // [sa fork] a friend walks and sprints meanwhile, the camera is the scene's
         if (g_skipCut && (!L.inCut || L.cutSeq != g_skipCut))
             g_skipCut = 0; // that cutscene is over
         if (g_skipCut)
@@ -1313,16 +1321,16 @@ namespace gtasa::coopstory
                 btns &= (uint16_t)~crossMask;
             else
                 btns |= crossMask;
-            g_cross.down = true;
+            g_voteButton.down = true;
             return;
         }
         const bool asked = g_voteRequest.exchange(false);
         if (!sharedCutLocked())
         {
-            g_cross.press(btns, crossMask);
+            g_voteButton.press(btns, voteMask);
             return;
         }
-        if (g_cross.press(btns, crossMask) || asked)
+        if (g_voteButton.press(btns, voteMask) || asked)
         {
             if (g_host)
             {
@@ -1336,7 +1344,7 @@ namespace gtasa::coopstory
                 trainer::showToast("You voted to skip", 3.0f);
             }
         }
-        btns |= crossMask; // the game does not see it: a vote, not a skip
+        btns |= voteMask; // the game does not see it: a vote, not a skip
     }
 
     bool ownMissionFree(bool host) // [sa fork]
@@ -1353,6 +1361,8 @@ namespace gtasa::coopstory
     bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
     bool followsMission() { return g_followsA.load(std::memory_order_relaxed) && g_joinedA.load(std::memory_order_relaxed); }
     bool inScene() { return g_inSceneA.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
+    bool hostIsActor() { return inScene() && g_joinedA.load(std::memory_order_relaxed); }
+    bool cameraIsHosts() { return hostIsActor() || (scene::shows() && g_joinedA.load(std::memory_order_relaxed)); }
     void setWatch(bool on) { g_watch.store(on, std::memory_order_relaxed); }
     bool specialReady(int model)
     {
@@ -1374,7 +1384,7 @@ namespace gtasa::coopstory
         if (online != g_online || host != g_host)
         {
             g_myVoteCut = 0, g_heard = false, L.atValid = false;
-            if (!A.frozenCut && A.cut == Applied::kNone) // else frame() still gives the control back, and forgets then
+            if (!A.watchedCut && A.cut == Applied::kNone) // else frame() still gives the control back, and forgets then
                 A = Applied{}, g_specialReady.store(0);
             A.first = true; // another host's counters, or this one's started anew: nothing in them is news
         }
@@ -1399,7 +1409,7 @@ namespace gtasa::coopstory
                 L.outAt = {};
             }
         }
-        else if (L.atValid && g_heard && (H.flags & kOnMission) && !A.frozenCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM &&
+        else if (L.atValid && g_heard && (H.flags & kOnMission) && !A.watchedCut && area == 0 && L.atArea == 0 && std::hypot(x - L.at[0], y - L.at[1], z - L.at[2]) > kHostJumpM &&
                  std::hypot(x - H.x, y - H.y) > 60.0f && g_fellAt != Clock::time_point{} && Clock::now() - g_fellAt < std::chrono::seconds(30))
             // this player was put somewhere else, away from the host: the hospital or the police station (not "Go to this player"). Back to the group in a moment (frame()'s regroup)
             A.cutEndedAt = Clock::now(), A.regroups = 0, A.fell = true;

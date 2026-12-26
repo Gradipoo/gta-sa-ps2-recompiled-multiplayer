@@ -167,7 +167,7 @@ An entry without systems works on all of them.
 | **[Weather and time](TRAINER.md#world-tools-saved-places-interiors-clear-area-locks-people-ammo-set)** | Pick the weather and the time of day, and keep them. | F5 > World | since 0.1.0 |
 | **[People around you](TRAINER.md#world-tools-saved-places-interiors-clear-area-locks-people-ammo-set)** | Make a person appear, heal, freeze or lead the one you aim at, or clear the area of cars and people. | F5 > World | since 0.1.0 |
 | **[Free camera](TRAINER.md)** | Fly around while CJ stands still, for pictures. | F5 > World | since 0.1.0 |
-| **[Original cheats](TRAINER.md)** | The cheat codes of the PS2 game as a list. Typing them on the controller works too. | F5 > World | since 0.1.0 |
+| **[Original cheats](TRAINER.md)** | All the cheats of the PS2 game as a list. Typing the codes on the controller works too. Online, the host's cheats work for every player. | F5 > Cheats | since 0.1.0 |
 | **[Teleport](TRAINER.md#world-tools-saved-places-interiors-clear-area-locks-people-ammo-set)** | Go to places in every region, into 20 interiors, to your map marker, to a friend in your online game, or to places of your own. | F5 > Teleport | since 0.1.0 |
 | **[Play a mission again](TRAINER.md#missions-replay-mode)** | Starts a mission of the story once more. It can change your progress, so a backup is made first. | F5 > Experimental > Missions | since 0.1.0, experimental |
 

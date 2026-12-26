@@ -3,9 +3,10 @@
 //
 // Dance facing someone within kRangeChallenge for kChallengeFaceMs and the emote key challenges them (a rival gang member may
 // also step up by himself). The person's owner decides: accept or refuse (bums always, Grove 90 %, rival gangs 70 %,
-// civilians 40 %, cops never) and the moves (a seed). Three rounds on the dancer's beat: the person dances 4, 5, 6 moves,
-// then the CJ copies them with the stick, each within kHitWindowMs of its beat. The dancer's own game judges (only it has the
-// exact input timing) and sends each round's score, so lag never costs a point. Between rounds another CJ within 3 m can tag
+// civilians 40 %, cops never) and the moves (a seed). Three rounds in steps of two beats of the dancer's: the person dances 3, 4,
+// 5 moves, then the CJ copies them with the stick, each while its arrow is lit. The dancer's own game judges (only it has the
+// exact input timing) and sends each round's score, so lag never costs a point. What the dancer sees of it, the camera and the
+// arrows, is sa_emotes_stage.inc. Between rounds another CJ within 3 m can tag
 // in. The owner gives the verdict: a win makes the person the CJ's fan for a minute (follows, dances along, fights beside
 // them in a gang war); a loss, a gloat. The people around stand in a ring, split between the sides the same way on every
 // screen, and walk to the winner (or laugh at the loser).
@@ -21,11 +22,10 @@ struct Challenge
     int dancerOf[kChallengeRounds] = {-1, -1, -1};
     int score[kChallengeRounds] = {};
     bool scored[kChallengeRounds] = {};
-    int64_t playedBeat = -100;
+    int playedStep = -100;
     int judged = -1;
     bool resultSent = false, forfeit = false;
-    std::vector<std::pair<int, int64_t>> presses; // the judge's: (move, ms)
-    int64_t hudBeat = -100;
+    std::vector<std::pair<int, int64_t>> stick; // the judge's: every change of the stick (mGroove: let go), ms
 };
 std::map<uint32_t, Challenge> g_chal;
 std::atomic<int> g_testCopy{-1};
@@ -35,6 +35,16 @@ uint32_t g_chalAsked = 0, g_chalStarted = 0, g_chalResults = 0, g_chalWins = 0, 
 int g_lastScore = -1;
 
 uint32_t challengeId(int starter, int owner, uint16_t ped) { return mix((uint32_t)starter + 1u, pedKey(owner, ped)); }
+
+// did this game's CJ copy the person's k-th move of the round (so far)?
+bool copiedMove(const Challenge &c, int round, int k)
+{
+    if (const int t = g_testCopy.load(); t >= 0)
+        return t == 1;
+    const int64_t from = c.beat0 + (int64_t)(copyStart(round) + k) * kChallengeStepMs;
+    return copied(c.stick, challengeMove(c.seed, round, k), from - kCopyEarlyMs, from + kChallengeStepMs);
+}
+#include "game/sa_emotes_stage.inc"
 
 void onChallenge(Snapshot &s, int from, const ChallengeMsg &m, int64_t at);
 void sendChal(Snapshot &s, ChallengeMsg m, int times)
@@ -139,9 +149,9 @@ bool promptKey(Snapshot &s, int64_t now)
         if (it == g_chal.end())
             return true;
         const Challenge &c = it->second;
-        const int64_t b = beatAt(c.beat0, now);
+        const int step = stepAt(c.beat0, now);
         int next = 0;
-        while (next < kChallengeRounds && b >= roundStartBeat(next) + challengeLen(next))
+        while (next < kChallengeRounds && step >= roundStart(next) + challengeLen(next))
             ++next;
         if (next >= kChallengeRounds)
             return true;
@@ -155,12 +165,12 @@ bool promptKey(Snapshot &s, int64_t now)
     return false;
 }
 
-// a stick press of this game's dancer (sa_emotes_dance.inc): the challenges it dances in judge it
-void notePress(int move, int64_t t)
+// a change of this game's dancer's stick (sa_emotes_dance.inc): the challenges it dances in judge it
+void noteStick(int move, int64_t t)
 {
     for (auto &c : g_chal)
-        if (c.second.phase == 2 && c.second.presses.size() < 64)
-            c.second.presses.push_back({move, t});
+        if (c.second.phase == 2 && c.second.stick.size() < 1024)
+            c.second.stick.push_back({move, t});
 }
 
 void ringPeople(Snapshot &s, const Challenge &c, int64_t now)
@@ -241,11 +251,6 @@ void onChallenge(Snapshot &s, int from, const ChallengeMsg &m, int64_t at)
                 g_chal.erase(cid);
                 return;
             }
-            const uint32_t h = personHandle(s, m.owner, m.ped);
-            if (h && m.owner != me)
-            {
-                // a rival who stepped up by himself (or an accepted challenge): say so
-            }
             const int64_t beat0 = nextBeatMs(g_dancers[me].anchor, now + 300);
             ChallengeMsg st = m;
             st.kind = hStart, st.sinceStart = (uint32_t)(int32_t)(now - beat0);
@@ -262,7 +267,7 @@ void onChallenge(Snapshot &s, int from, const ChallengeMsg &m, int64_t at)
         c.beat0 = at - (int64_t)(int32_t)m.sinceStart;
         for (int r = 0; r < kChallengeRounds; ++r)
             c.dancerOf[r] = m.dancer, c.score[r] = 0, c.scored[r] = false;
-        c.playedBeat = -100, c.judged = -1, c.presses.clear();
+        c.playedStep = -100, c.judged = -1, c.stick.clear();
         ++g_chalStarted;
         if (m.owner == me)
             g_rules.setBusy(m.ped, true, now);
@@ -271,12 +276,16 @@ void onChallenge(Snapshot &s, int from, const ChallengeMsg &m, int64_t at)
             g_managed.erase(h);
             float a[3], b[3];
             if (pedPos(pedEntity(h), a) && playerPos(s, m.dancer, b))
+            {
                 faceTo(h, a[0], a[1], b[0], b[1]);
+                if (m.dancer == me)
+                    faceTo(pedHandle(myCj()), b[0], b[1], a[0], a[1]);
+            }
             sayLine(h, say::kDanceLow, say::kEyeingPlayer, 200);
         }
         ringPeople(s, c, now);
         if (m.dancer == me)
-            trainer::showToast("Dance challenge! Watch their moves, then copy them with the stick, on the beat.", 4.0f);
+            clearPrompt(); // the stage tells what to do
         return;
     }
     case hTagIn:
@@ -323,12 +332,10 @@ void onChallenge(Snapshot &s, int from, const ChallengeMsg &m, int64_t at)
             else
                 g_rules.setBusy(m.ped, false, now);
         }
-        for (int r = 0; r < kChallengeRounds; ++r)
-            if (c.dancerOf[r] == me)
-            {
-                clearHud();
-                break;
-            }
+        if (last == me && m.value <= 1)
+            stageResult(s, c, m.value == 1, now);
+        else if (last == me)
+            trainer::showToast("They're gone: nobody won the dance-off.");
         g_chal.erase(it);
         return;
     }
@@ -345,10 +352,10 @@ void forfeitChallenges(Snapshot &s, int64_t now)
         Challenge &c = kv.second;
         if (c.phase != 2 || c.forfeit)
             continue;
-        const int64_t b = beatAt(c.beat0, now);
+        const int step = stepAt(c.beat0, now);
         bool mine = false;
         for (int r = 0; r < kChallengeRounds; ++r)
-            if (c.dancerOf[r] == me && !c.scored[r] && r > c.judged && b < roundStartBeat(r) + roundBeats(r))
+            if (c.dancerOf[r] == me && !c.scored[r] && r > c.judged && step < roundStart(r) + roundSteps(r))
                 mine = true;
         if (!mine)
             continue;
@@ -370,9 +377,8 @@ void endChallenges(Snapshot &s, int64_t now)
     for (auto &kv : g_chal)
         if (kv.second.owner == ownerId(s))
             g_rules.setBusy(kv.second.ped, false, now);
-    if (!g_chal.empty())
-        clearHud();
     g_chal.clear();
+    stageOver();
     g_promptPed = g_tagCid = g_faceHandle = 0;
 }
 
@@ -392,7 +398,7 @@ void challengeFrame(Snapshot &s, int64_t now)
         if (f && now - g_faceSince >= kChallengeFaceMs && !g_invite.id)
         {
             g_promptPed = f;
-            setPrompt(sa_str::fmt<64>("%s: challenge them to a dance", platform::keyName(g_menuKey.load())), now + 700);
+            setPrompt(sa_str::fmt<64>("%s: challenge them to a dance-off", platform::keyName(g_menuKey.load())), now + 700);
         }
         else if (g_promptPed && !f)
             g_promptPed = 0, clearPrompt();
@@ -420,86 +426,40 @@ void challengeFrame(Snapshot &s, int64_t now)
         }
         if (c.phase != 2)
             continue;
-        const int64_t b = beatAt(c.beat0, now);
-        if (b > challengeBeats() + 16)
+        const int step = stepAt(c.beat0, now);
+        if (step > challengeSteps() + 8)
         {
             if (c.owner == me)
                 g_rules.setBusy(c.ped, false, now);
-            for (int r = 0; r < kChallengeRounds; ++r)
-                if (c.dancerOf[r] == me)
-                    clearHud();
             g_chal.erase(cid);
             continue;
         }
         // the person's moves, on the beat, on the person here (this game's own or its copy)
         const uint32_t ph = personHandle(s, c.owner, c.ped);
-        int round = -1;
-        for (int r = 0; r < kChallengeRounds; ++r)
-            if (b >= roundStartBeat(r) && b < roundStartBeat(r) + roundBeats(r))
-                round = r;
-        if (ph && b != c.playedBeat && b >= 0)
+        const Place at = placeAt(step);
+        const int round = at.part == Part::Opening || at.part == Part::Over ? -1 : at.round;
+        if (ph && step != c.playedStep && step >= 0)
         {
-            if (round >= 0)
+            if (at.part == Part::Watch)
             {
-                const int i = (int)(b - roundStartBeat(round)), n = challengeLen(round);
-                if (i < n)
-                {
-                    dropJobsOf(ph);
-                    playAnim(ph, moveAnim(challengeMove(c.seed, round, i), 0), false, 2 * kBeatMs);
-                }
-                else if (i == n)
-                    playAnim(ph, kGrooves[c.ped % kGrooveCount], true, 60000); // the CJ's turn: he grooves
+                dropJobsOf(ph);
+                playAnim(ph, moveAnim(challengeMove(c.seed, round, at.i), 0), false, kChallengeStepMs);
             }
-            else if (b == 0)
-                playAnim(ph, kGrooves[c.ped % kGrooveCount], true, 60000);
-            c.playedBeat = b;
+            else if (at.i == 0 && at.part != Part::Copy && at.part != Part::Score)
+                playAnim(ph, kGrooves[c.ped % kGrooveCount], true, 60000); // before the first round, and the CJ's turn: he grooves
+            c.playedStep = step;
         }
-        // the dancer here: the moves on the HUD, and the judging of their copies
-        if (round >= 0 && c.dancerOf[round] == me && b != c.hudBeat)
-        {
-            c.hudBeat = b;
-            const int i = (int)(b - roundStartBeat(round)), n = challengeLen(round);
-            std::string them, you;
-            for (int k = 0; k < n; ++k)
-                them += std::string(k <= i ? moveArrow(challengeMove(c.seed, round, k)) : ".") + " ";
-            for (int k = 0; k < n; ++k)
-                you += std::string(k < i - n ? "+" : k == i - n ? "!" : ".") + " ";
-            int total = 0;
-            for (int r = 0; r < kChallengeRounds; ++r)
-                total += c.scored[r] ? c.score[r] : 0;
-            showHud(sa_str::fmt<256>("Dance challenge, round %d of %d %s\nThem: %s\nYou:  %s\nScore %d of %d (win at %d)", round + 1, kChallengeRounds,
-                                     b % 2 ? "*" : "o", them.c_str(), i >= n ? you.c_str() : "watch...", total, challengeTotal(), (challengeTotal() * 6 + 9) / 10),
-                    2 * kBeatMs);
-        }
-        // a round over: its dancer's game scores it
+        // the CJ's turn over: its dancer's game scores the round
         for (int r = 0; r < kChallengeRounds; ++r)
         {
-            const int n = challengeLen(r), end = roundStartBeat(r) + 2 * n;
-            if (r <= c.judged || c.dancerOf[r] != me || b < end)
+            if (r <= c.judged || c.dancerOf[r] != me || step < copyEnd(r))
                 continue;
             int score = 0;
-            const int t = g_testCopy.load();
-            if (t >= 0)
-                score = t ? n : 0;
-            else
-            {
-                std::vector<bool> used(c.presses.size(), false);
-                for (int k = 0; k < n; ++k)
-                {
-                    const int64_t tb = c.beat0 + (int64_t)(roundStartBeat(r) + n + k) * kBeatMs;
-                    const int want = challengeMove(c.seed, r, k);
-                    for (size_t q = 0; q < c.presses.size(); ++q)
-                        if (!used[q] && c.presses[q].first == want && std::llabs(c.presses[q].second - tb) <= kHitWindowMs)
-                        {
-                            used[q] = true, ++score;
-                            break;
-                        }
-                }
-            }
-            c.judged = r, c.presses.clear();
+            for (int k = 0; k < challengeLen(r); ++k)
+                score += copiedMove(c, r, k);
+            c.judged = r;
             ChallengeMsg m = chalMsg(c, hScore);
             m.round = (uint8_t)r, m.value = (uint8_t)score;
-            trainer::showToast(sa_str::fmt<48>("Round %d: %d of %d", r + 1, score, n), 2.0f);
             sendChal(s, m, kEmoteRepeats);
         }
         // the dancer here walked off
@@ -510,7 +470,7 @@ void challengeFrame(Snapshot &s, int64_t now)
         {
             float mp[3], dp[3];
             const int dn = c.dancerOf[round];
-            const bool between = b >= roundStartBeat(round) + 2 * challengeLen(round) || b < roundStartBeat(round) + challengeLen(round);
+            const bool between = at.part == Part::Score || at.part == Part::Watch;
             if (between && pedPos(myCj(), mp) && playerPos(s, dn, dp) && dist2(mp[0], mp[1], dp[0], dp[1]) <= 9.0f && !g_invite.id)
             {
                 g_tagCid = cid;
@@ -525,7 +485,7 @@ void challengeFrame(Snapshot &s, int64_t now)
             for (int r = 0; r < kChallengeRounds; ++r)
                 all &= c.scored[r], total += c.score[r];
             const bool gone = !ph || healthOf(pedEntity(ph)) <= 0.0f;
-            if (all || gone || b > challengeBeats() + 8)
+            if (all || gone || step > challengeSteps() + 4)
             {
                 c.resultSent = true;
                 ChallengeMsg m = chalMsg(c, hResult);
@@ -534,6 +494,7 @@ void challengeFrame(Snapshot &s, int64_t now)
             }
         }
     }
+    stageFrame(s, now);
 }
 
 std::string challengeStatus()
@@ -547,5 +508,6 @@ std::string challengeStatus()
     }
     out += sa_str::fmt<128>(" chal_asked=%u chal_started=%u chal_results=%u chal_wins=%u chal_refused=%u last_score=%d", g_chalAsked, g_chalStarted, g_chalResults,
                             g_chalWins, g_chalRefused, g_lastScore);
+    out += stageStatus();
     return out;
 }

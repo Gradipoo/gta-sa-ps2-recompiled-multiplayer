@@ -1,5 +1,6 @@
 // [sa] Co-op story missions: headless check of src/game/sa_coopstory_core.h (the skip vote, the wire, the operand readers).
 // python3 tools/coopstory_check.py
+#include <array>
 #include "game/sa_coopstory_core.h"
 
 #include <cmath>
@@ -64,6 +65,19 @@ int main()
     check(!backFromRoaming(500.0f, false, false, false), "the mission ended with its cutscene: nobody is moved");
     check(!backFromRoaming(500.0f, true, true, false) && !backFromRoaming(500.0f, true, false, true), "nor who is dead or arrested, nor who is in a building");
     VoteMsg vm{};
+    {
+        using At = std::array<float, 3>;
+        check(middleOf({}) == -1 && middleOf({At{5, 5, 5}}) == 0, "nobody in the scene, or one");
+        check(middleOf({At{900, 0, 0}, At{0, 0, 0}, At{1, 0, 0}, At{2, 0, 0}, At{0, 0, -500}}) == 2, "the middle of the scene: those far off do not pull it away");
+        const auto spots = stageSpots(0, 0.0f, 10.0f), other = stageSpots(1, 0.0f, 10.0f), none = stageSpots(-1, 0.0f, 0.0f);
+        bool clear = spots.size() == 8 && none.size() == 8;
+        for (const auto &s : spots)
+            clear = clear && std::fabs(s[0]) >= 1.9f && std::hypot(s[0], s[1]) < 4.0f; // the camera looks along y
+        check(clear, "a friend begins beside the scene's people, not between them and the camera");
+        check(spots[0] != other[0] && spots[1] == other[0], "each player begins with another spot");
+        const auto turned = stageSpots(0, 10.0f, 0.0f);
+        check(std::fabs(turned[0][0]) < 0.01f && std::fabs(turned[0][1]) > 1.9f, "to the side as the camera sees it");
+    }
     check(sizeof vm == 8 && offsetof(VoteMsg, roams) == 1 && offsetof(VoteMsg, cutSeq) == 4, "the message: as long as before");
 
     // pad edges (active low)

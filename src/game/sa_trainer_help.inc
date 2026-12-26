@@ -34,10 +34,12 @@
                 case Lv::Skin: return gt::tagged("Enter makes you the pedestrian {0} (not in a vehicle). Reset to CJ brings him back. Left / Right or Tab change the category.", {r.label});
                 case Lv::Weapons: return gt::tagged("Enter gives you {0} with the ammo set above. Left / Right or Tab change the category.", {r.label});
                 case Lv::TeleportList: return gt::tagged("Enter teleports you to {0}.", {r.label});
-                case Lv::Cheats: return gt::tagged("Enter runs the cheat \"{0}\" as if you had typed it.", {r.label});
+                case Lv::Cheats: return gt::tagged("Runs the cheat \"{0}\" as if you had typed it. When you host an online game, for every player.", {r.label}); // [sa fork]
                 default: break;
                 }
             }
+            if (lv.id == Lv::Cheats && r.kind == Row::Toggle) // [sa fork]
+                return gt::tagged("The cheat \"{0}\" stays on until you switch it off. When you host an online game, it is on for every player.", {r.label});
             switch (r.kind)
             {
             case Row::Sub: return gt::tagged("Enter opens {0}.", {r.label});

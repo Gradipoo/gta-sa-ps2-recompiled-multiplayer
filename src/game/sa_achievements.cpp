@@ -54,6 +54,7 @@ namespace gtasa::achievements
             }
             g_buttonCheats.fetch_add(1, std::memory_order_relaxed);
             ruleHit("button-cheat");
+            trainer::cheatRan(static_cast<int>(I)); // [sa fork]
             g_origCheat[I](rdram, ctx, runtime);
         }
         template <size_t... I>

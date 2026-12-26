@@ -11,6 +11,8 @@
 //     selected, or a tap on its Go button.
 //   - The header has a back and a close button.
 // The mouse follows the same rules (hover selects, so one click runs a selected row); keys and gamepads are unchanged.
+// [sa fork] The F5 menu asks decide() for the mouse's own rules (`mouse`): one click anywhere on a row does what the row is for,
+// whether or not it was highlighted, and an on / off row flips from its label too. Only a finger needs the careful first tap.
 //
 // Two halves: the gesture and the row rules below are plain C++ (tests/touch_menus, tools/touch_menus_check.py); the
 // metrics and the drawing (menu_touch_draw.cpp) use Dear ImGui and the touch controls' screen.
@@ -109,7 +111,8 @@ namespace ui::touchmenu
     RowRects layoutRow(Kind kind, float x0, float y0, float x1, float y1, float fs, float target, float valueW, bool controls, bool go);
     Part hit(const RowRects &r, Kind kind, float x, float y);
     // What a tap on `part` of a row does. `selected`: the row was already selected before this tap.
-    Do decide(Kind kind, Part part, bool selected);
+    // `mouse` [sa fork]: a click, not a finger: it needs no first tap, and the label of an on / off row flips it.
+    Do decide(Kind kind, Part part, bool selected, bool mouse = false);
 
     // ---------------- Dear ImGui side (menu_touch_draw.cpp) ----------------
     // Touch mode: bigger rows, the arrows and switches on every row, Go buttons, header buttons. On while the last
@@ -130,8 +133,13 @@ namespace ui::touchmenu
         bool down = false, touch = false, moved = false;
         float x = 0.0f, y = 0.0f, wheel = 0.0f;
         double t = 0.0;
+        bool here = false; // [sa fork] x and y are a real place in the window (not: no mouse, a hidden run)
     };
     Pointer pointer();
+    // [sa fork] The mouse was used last and is at hoverAt: what is under it shows that it can be clicked (hovered(), read by the shared
+    // drawing). A menu that wants this says so each frame, and says false when it closes or a key is pressed.
+    void hoverAt(bool on, float x = 0.0f, float y = 0.0f);
+    bool hovered(const Rect &r);
     // Feeds `g` with this frame's pointer (the slop scaled for the screen).
     void feed(Gesture &g, const Pointer &p);
 

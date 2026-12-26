@@ -27,7 +27,7 @@ namespace gtasa::coopmods
     enum Mod : int { kEmotes = 0, kTrashTalk = 1, kWingman = 2, kModCount = 3 };
     // Each mod's version: raise a mod's number whenever its co-op messages or their meaning change, so a joiner on another version of
     // the mod sits it out instead of misreading the host's messages. 1 is what every game before the numbers ran.
-    inline constexpr uint8_t kVersions[kModCount] = {1, 1, 1};
+    inline constexpr uint8_t kVersions[kModCount] = {2, 1, 1}; // Emotes 2: the dance challenge's time line
     const char *name(int mod);  // "Emotes", "CJ Trash Talk", "Wingman"
     const char *word(int mod);  // "emotes", "trashtalk", "wingman" (the control channel)
 
