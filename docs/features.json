@@ -135,7 +135,7 @@
 {"name": "Weather and time", "what": "Pick the weather and the time of day, and keep them.", "where": "F5 > World", "since": "0.1.0", "doc": "TRAINER.md#world-tools-saved-places-interiors-clear-area-locks-people-ammo-set"},
 {"name": "People around you", "what": "Make a person appear, heal, freeze or lead the one you aim at, or clear the area of cars and people.", "where": "F5 > World", "since": "0.1.0", "doc": "TRAINER.md#world-tools-saved-places-interiors-clear-area-locks-people-ammo-set"},
 {"name": "Free camera", "what": "Fly around while CJ stands still, for pictures.", "where": "F5 > World", "since": "0.1.0", "doc": "TRAINER.md"},
-{"name": "Original cheats", "what": "The cheat codes of the PS2 game as a list. Typing them on the controller works too.", "where": "F5 > World", "since": "0.1.0", "doc": "TRAINER.md"},
+{"name": "Original cheats", "what": "All the cheats of the PS2 game as a list. Typing the codes on the controller works too. Online, the host's cheats work for every player.", "where": "F5 > Cheats", "since": "0.1.0", "doc": "TRAINER.md"},
 {"name": "Teleport", "what": "Go to places in every region, into 20 interiors, to your map marker, to a friend in your online game, or to places of your own.", "where": "F5 > Teleport", "since": "0.1.0", "doc": "TRAINER.md#world-tools-saved-places-interiors-clear-area-locks-people-ammo-set"},
 {"name": "Play a mission again", "what": "Starts a mission of the story once more. It can change your progress, so a backup is made first.", "where": "F5 > Experimental > Missions", "since": "0.1.0", "new": true, "doc": "TRAINER.md#missions-replay-mode"}
 ]},

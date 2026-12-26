@@ -10,9 +10,10 @@ theme, rows, switches, focus, toasts and touch rules.
 |---|---|---|
 | **Game** | | |
 | Player | god mode, infinite armour, regen, no-clip, health, armour, money, wanted level, unstick, eject, speed, nearest vehicle | F5 / Insert |
+| Cheats | all the original cheats of the game, by kind; a switch shows whether it is on. Online the host's count for every player ([MULTIPLAYER.md](MULTIPLAYER.md)) | |
 | Vehicle | spawn list, driver's seat switch, model id, Tuning garage, Vehicle tools | |
 | Weapons | ammo, ammo set, weapon list | |
-| World | Weather, Pedestrians, People (nearest / aimed), Camera / cheats / debug (free camera, original cheats, status, screen fading), the clock, Clear the area | |
+| World | Weather, Pedestrians, People (nearest / aimed), Camera and debug (free camera, status, screen fading), the clock, Clear the area | |
 | Teleport | your position, save here, saved places, recent places, the map marker, the other players online, places by region, all places, Mod places, mark / return to a spot | |
 | Local 2 players | pads, start / end co-op, controller mode, two-player markers | |
 | Experimental | Missions (replay mode); only when `SA_TRAINER_EXPERIMENTAL` is not 0 | |
@@ -80,7 +81,7 @@ theme, rows, switches, focus, toasts and touch rules.
 Where entries used to live (the audit behind this layout): the old main list's *Pedestrians*, *People*, *Weather* and *Misc /
 Debug* are now on the World tab; *Tuning garage* is only on the Vehicle tab (it was on the main list as well); the *Mod Bay*
 and *CLEO scripts* actions of Misc / Debug became the Mods and CLEO tabs; the trainer's *Settings* page is the Settings tab
-and gained the link to F2; the old *Status* readout and *Original cheats* stay under World > Camera, cheats and debug. F2 has no Mods page any more
+and gained the link to F2; the old *Status* readout stays under World > Camera and debug, and the original cheats have a tab of their own. F2 has no Mods page any more
 (mods live on the Mods tab). Control channel: `trainer open [TAB]`, `trainer tab TAB|rail|content|next|prev`,
 `trainer menu` (tab, focus, layout, the description) for hidden checks; `python3 tools/unified_menu_check.py` is the plain C++ test of the
 tab and key rules, `tools/unified_menu_live.py` the hidden-run check.
@@ -116,8 +117,8 @@ The panel remembers the last category per list in `trainer.ini` next to `sa.ini`
 
 While the panel is open the game does not receive Up, Down, Left, Right, Enter, Backspace or Tab (they would otherwise drive the D-pad and the pause menu); every other key and the mouse still go to the game. The panel hides itself while the pause menu or the F2 settings menu is up. The counter at the bottom right is the position in the list (for example 6 / 34).
 
-Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), People (nearest / aimed ped), Wanted, Weapons (ammo, ammo set, list), Teleport (places by region incl. 20 interiors, all places, saved places, remember / go back to a position), World / Time (clock, freeze, clear area), Weather (lock), Misc / Debug (free camera, original cheats, status, screen fading), Settings (toast messages, panel opacity and size). The world tools are described below.
-Menus: Player (god mode, no-clip, health, armour, money, wanted level and the player options below), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, original cheats, status), Settings (toast messages, panel opacity and size).
+Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), People (nearest / aimed ped), Wanted, Weapons (ammo, ammo set, list), Teleport (places by region incl. 20 interiors, all places, saved places, remember / go back to a position), World / Time (clock, freeze, clear area), Weather (lock), Misc / Debug (free camera, status, screen fading), Settings (toast messages, panel opacity and size). The world tools are described below.
+Menus: Player (god mode, no-clip, health, armour, money, wanted level and the player options below), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id), Pedestrians (spawn list, model id), Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, status), Settings (toast messages, panel opacity and size).
 
 ### Skin (player model)
 
@@ -171,7 +172,7 @@ kill him.
 | Nearest vehicle: drive it / as passenger | the nearest vehicle within 150 m (not trains or trailers; for driving, one with nobody at the wheel), entered at once (WARP_CHAR_INTO_CAR / WARP_CHAR_INTO_CAR_AS_PASSENGER, first free seat); from another vehicle the player leaves it first (`trainer nearveh`, `trainer nearveh pass`) |
 
 `trainer player` shows the state of these options (never wanted, cleared levels, wanted level and chaos points, marker position). `SA_TRAINER_PLAYER=0` hides them (the wanted rows stay): the old behaviour.
-Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id, Tuning garage, Vehicle tools), Tuning garage (see below), Pedestrians (spawn list, model id), Wanted, Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, original cheats, status), Settings (toast messages, panel opacity and size).
+Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id, Tuning garage, Vehicle tools), Tuning garage (see below), Pedestrians (spawn list, model id), Wanted, Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, status), Settings (toast messages, panel opacity and size).
 
 A teleport selects the target interior first (0 = outside, so leaving a house or shop by teleport loads the street again; `SA_TRAINER_TP_INTERIOR=0` leaves the interior untouched, the old behaviour). Leaving an interior also turns off the extra colour set the story switches on inside many of them, as walking out would; otherwise the street stays dim and grey (`SA_TRAINER_TP_EXTRACOLOUR=0` keeps the old behaviour). Entering an interior does not set one: the light there is the street's.
 

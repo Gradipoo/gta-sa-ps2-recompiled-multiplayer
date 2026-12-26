@@ -13,6 +13,7 @@
 #include "game/sa_trainer.h"
 #include "ui/achievement_card_core.h" // sanitizeText: a text cut between letters
 #include "game/sa_modkeymap.h" // [sa] "Choose another key" waits for the next key in the menu (captureGlue)
+#include "game/sa_cheats_core.h" // [sa fork] the original cheats
 #include "game/sa_achievements.h" // [sa] achievements: cheatUsed (the session lock)
 #include "core/input/noclip.h"
 #include "core/input/pad_lock.h" // [sa] ui.menu_locks_input: the pad filter
@@ -760,12 +761,14 @@ namespace gtasa::trainer
             held = forbid;
         }
 
+        void cheatTick(); // sa_trainer_cheats.inc
         void tickPersistent()
         {
             // [sa] achievements: a switch that keeps changing the game (god mode, no-clip, the frozen clock, never wanted, infinite armour,
             // regeneration; also when sa.ini restored it at start) locks the session. Free camera and the menu itself do not count.
             const bool allowed = !g_forbidden.load();
             forbidCheats(!allowed);
+            cheatTick(); // [sa fork]
             if (allowed && (g_p.god.load() || g_p.noclip.load() || g_p.freezeClock.load())) // the player page's switches lock in plTick
                 gtasa::achievements::ruleHit("trainer-switch");
             godTick(playerPed());
@@ -1242,19 +1245,7 @@ namespace gtasa::trainer
                 return done();
             }, std::move(reply));
         }
-        void applyCheat(int index, ps2control::Reply reply = nullptr)
-        {
-            postSteps([index](Game &, uint32_t, int stage) {
-                const uint32_t fn = rdu(addr::kCheatTable + 4u * static_cast<uint32_t>(std::clamp(index, 0, 91)));
-                if (fn < addr::kGuestRamLow || fn >= addr::kCheatFnLimit)
-                    return done("error no such cheat");
-                if (stage == 0)
-                    return call(fn);
-                const char *cn = itemName(lists::cheats(), index);
-                toast(gt::tagged("Cheat activated: {0}", {std::string(cn ? cn : "?")}));
-                return done();
-            }, std::move(reply));
-        }
+#include "game/sa_trainer_cheats.inc" // [sa fork] applyCheat, cheatTick
         uint32_t plPedHandle(uint32_t ped); // sa_trainer_player.inc
         constexpr uint16_t kOpClearTasksNow = 0x0792; // CLEAR_CHAR_TASKS_IMMEDIATELY
         constexpr uint16_t kOpWarpFromCar = 0x0362; // WARP_CHAR_FROM_CAR_TO_COORD
@@ -2568,6 +2559,44 @@ namespace gtasa::trainer
     }
     bool forbidden() { return g_forbidden.load(std::memory_order_relaxed); }
     void setShield(bool on) { g_shield = on; }
+    // [sa fork] the host's cheats for everybody (sa_trainer_cheats.inc)
+    void cheatRan(int slot)
+    {
+        if (slot == cheats::kFast || slot == cheats::kSlow)
+            g_speedAsked = true;
+        if (slot == cheats::kDriveBy)
+            g_driveByCheat = !g_driveByCheat;
+        if (cheats::toldOnce(slot) && g_cheatNews.size() < 16)
+            g_cheatNews.push_back(slot);
+    }
+    int takeCheat()
+    {
+        if (g_cheatNews.empty())
+            return -1;
+        const int id = g_cheatNews.front();
+        g_cheatNews.pop_front();
+        return id;
+    }
+    cheats::State cheatState()
+    {
+        cheats::State s;
+        if (g_forbidden.load() || !playerPed())
+            return s;
+        for (int k = 0; k < cheats::kSlots; ++k)
+            s.set(k, cheats::isSwitch(k) && cheatOn(k) && (k != cheats::kDriveBy || g_driveByCheat));
+        s.speed = static_cast<int8_t>(g_speedPower);
+        return s;
+    }
+    void hostCheats(const cheats::State *is)
+    {
+        g_cheatWant = is ? *is : cheats::State{};
+        g_cheatsOfHost = is != nullptr;
+    }
+    void hostUsedCheat(int id, int player)
+    {
+        if (const cheats::Cheat *c = cheats::find(id); c && cheats::toldOnce(id) && !g_forbidden.load())
+            runCheat(*c, [id] { toast(gt::tagged("The host's cheat: {0}", {cheatName(id)}), true); }, nullptr, player);
+    }
     std::atomic<int64_t> g_hostsWorldNs{0};
     void hostsWorld() { g_hostsWorldNs = sa_clock::nowNs(); }
     bool worldIsTheHosts() { return g_hostsWorldNs.load(std::memory_order_relaxed) && sa_clock::nowNs() - g_hostsWorldNs.load(std::memory_order_relaxed) < 1500000000ll; }
