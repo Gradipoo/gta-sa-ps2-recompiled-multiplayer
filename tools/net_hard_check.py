@@ -29,6 +29,8 @@ from save_probe import parse_save  # noqa: E402
 
 STATS_BLOCK, STATS_OPEN = 16, 82 * 4 + (181 - 120) * 4  # in a save: 82 numbers with a fraction, then the whole ones from stat 120 on
 IPL_BLOCK = 21  # one byte for each group of map objects, from group 1 on
+DRIVER_MODEL = 7
+VEHICLE_DRIVER = 0x468  # kVehDriver, src/game/sa_addr.h
 CAR_MATRIX = 0x14  # kEntMatrix, src/game/sa_addr.h
 ONMISSION = 1636  # the script's "a mission is on"
 PLACE = (1440.0, -1728.0, 13.6)  # the pavement at Pershing Square
@@ -580,6 +582,13 @@ def cars_like_it(g, model, at, within=60.0):
     return n
 
 
+def at_wheel(p, g):
+    """the model of whoever drives the car that player sits in, as their own game has it; 0: nobody"""
+    veh = int(p.status(g, "veh") or "0", 16)
+    who = struct.unpack("<I", guest_bytes(g, veh + VEHICLE_DRIVER, 4))[0] if veh else 0
+    return struct.unpack("<I", guest_bytes(g, who + MODEL_WORD, 4))[0] >> 16 if who else 0
+
+
 def one_car(p):
     """two at one car, the second a little later each time, an empty one and one with a driver: one car is left in both games, one player drives it and the other one sits beside them"""
     model = 560
@@ -588,7 +597,7 @@ def one_car(p):
             first, second = p.games if k % 2 else p.games[::-1]
             name = "%s, %.1f s apart, %s first" % ("somebody drives" if driven else "empty", late, "the host" if first is p.host else "the guest")
             x, y, z = PLACE
-            lua(p.host, "T = world.spawnVehicle(%d, %f, %f, %f, 0) %s" % (model, x, y, z + 0.5, "D = world.spawnPed(7, 4, %f, %f, %f)" % (x + 6, y + 6, z) if driven else ""))
+            lua(p.host, "T = world.spawnVehicle(%d, %f, %f, %f, 0) %s" % (model, x, y, z + 0.5, "D = world.spawnPed(%d, 4, %f, %f, %f)" % (DRIVER_MODEL, x + 6, y + 6, z) if driven else ""))
             if driven:
                 time.sleep(1)
                 lua(p.host, "game.native(0x036A, D, T)")  # at its wheel
@@ -600,10 +609,23 @@ def one_car(p):
             first.send("press F 150")
             time.sleep(late)
             second.send("press F 150")
-            time.sleep(11)
+            seen, end = [], time.time() + 11  # every change of who sits where
+            while time.time() < end:
+                now = [p.how(g) for g in p.games]
+                if not seen or seen[-1][1] != now:
+                    seen.append((round(end - time.time(), 1), now))
+                time.sleep(0.1)
+            both = any(sorted(w) == ["car", "ride"] for _, w in seen)
             ways = sorted(p.how(g) for g in p.games)
+            rider = next((g for g in p.games if p.how(g) == "ride"), None)
+            wheel = at_wheel(p, rider) if rider else 0
+            # a street driver may come back and pull the player out: the game's own doing, both sat in one car before
+            back = driven and both and ways == ["foot", "ride"] and wheel == DRIVER_MODEL
             p.say(before == [1, 1], "%s: one car stands there in both games: %s" % (name, before))
-            p.say(ways == ["car", "ride"], "%s: one drives, the other one rides along: %s" % (name, " / ".join(p.how(g) for g in p.games)))
+            if not p.say(ways == ["car", "ride"] or back, "%s: one drives, the other one rides along: %s%s" % (name, " / ".join(p.how(g) for g in p.games), " (the driver has taken the car back)" if back else "")):
+                print("       at the wheel: %d, seconds left and who sat where: %s" % (wheel, seen))
+                for g in p.games:
+                    print("      ", g.send("net").strip()[:600])
             at = [parse_net(g.send("net"))["me"][1:4] for g in p.games]
             now = [cars_like_it(g, model, w) for g, w in zip(p.games, at)]
             p.say(now == [1, 1], "%s: and it is one car in both games: %s" % (name, now))
