@@ -9,6 +9,8 @@
 // Nothing is shipped and no file is made: four bytes of the script are changed in memory. Control command: `freeroam`.
 #pragma once
 
+#include "net/protocol.h"
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -24,6 +26,8 @@ namespace gtasa::net::freeroam
     // Game thread: the story has not begun in this world, so side jobs, minigames and save houses may stay open while connected: there is
     // no story mission to hold back (sa_net.cpp, lockMissions). Never true without freeroamChosen().
     bool noStory();
-    // [sa fork] puts this player (script handle) on the path next to `at`; `done` hears "", or why not: indoors, in the air or at sea there is none near
-    void placeBeside(int32_t ped, const float at[3], std::function<void(const std::string &why)> done);
+    // [sa fork] puts this player (script handle, on foot and outside) beside `who`, who is outside too, however far away: on the next path, or right
+    // there; below somebody in the air, in the water beside somebody at sea. Takes until the ground there is loaded; `done` hears "", or why not
+    void placeBeside(int32_t ped, const sa_net::PlayerState &who, std::function<void(const std::string &why)> done);
+    void onTheWay(); // every frame, whatever became of the session
 }

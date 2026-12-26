@@ -2497,7 +2497,7 @@ empty	vide
 not found	introuvable
 wearing	porté
 Go to this player	Rejoindre ce joueur
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Te place sur le chemin le plus proche à côté de lui. Pas pendant une mission, ni quand il est dans un bâtiment, en l'air ou en mer.
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	Te place à côté de ce joueur, même très loin. Pas depuis un véhicule, pas pendant une mission, ni tant qu'il est dans un bâtiment.
 Go there, kick, block	Rejoindre, exclure, bloquer
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Appuie pour rejoindre, exclure ou bloquer. Les quatre signes après le nom distinguent deux joueurs du même nom.
 Go there, vote to kick	Rejoindre, voter l'exclusion
@@ -2510,10 +2510,9 @@ Paused	En pause
 You can't go to {0} right now	Tu ne peux pas rejoindre {0} maintenant
 {0} is in a building	{0} est dans un bâtiment
 {0} is right here	{0} est juste ici
-There is no way to {0}: in the air, at sea or too far off	Aucun chemin vers {0} : en l'air, en mer ou trop loin
+There is no ground to stand on near {0}	Il n'y a pas de sol où se tenir près de {0}
 Teleport to a player	Se téléporter vers un joueur
 offline	hors ligne
 The others in your online game. Pick one and Enter puts you beside them.	Les autres joueurs de ta partie en ligne. Choisis-en un et Entrée te place à côté de lui.
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Te place sur le chemin le plus proche de ce joueur. Pas depuis un véhicule, pas pendant une mission, ni tant qu'il est dans un bâtiment, en l'air ou en mer.
 Nobody else is in your game yet.	Personne d'autre n'est encore dans ta partie.
 You are not in an online game. Host or join one under Multiplayer.	Tu n'es pas dans une partie en ligne. Crée-en une ou rejoins-en une dans Multijoueur.

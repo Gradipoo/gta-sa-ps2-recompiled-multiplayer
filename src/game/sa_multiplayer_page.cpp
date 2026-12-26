@@ -315,7 +315,7 @@ namespace ui::mppage
                 r.push_back({Row::Action, TR_NOOP("Vote to kick"), "", TR_NOOP("Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes."),
                              [p, name = g_playerName] { net::startVote(p, name), g_view = View::Usual; }, {}});
             };
-            r.push_back({Row::Action, TR_NOOP("Go to this player"), "", TR_NOOP("Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea."),
+            r.push_back({Row::Action, TR_NOOP("Go to this player"), "", TR_NOOP("Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building."),
                          [p, name = g_playerName] { g_page.leaveToGame(), net::goToPlayer(p, name), g_view = View::Usual; }, {}}); // [sa fork]
             if (!host)
             {

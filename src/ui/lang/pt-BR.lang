@@ -2497,7 +2497,7 @@ empty	vazio
 not found	não encontrado
 wearing	vestido
 Go to this player	Ir até este jogador
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Coloca você no caminho mais próximo ao lado dele. Não durante uma missão, nem enquanto ele estiver em um prédio, no ar ou no mar.
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	Coloca você ao lado desse jogador, por mais longe que ele esteja. Não de dentro de um veículo, nem durante uma missão, nem enquanto ele estiver em um prédio.
 Go there, kick, block	Ir até lá, expulsar, bloquear
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Pressione para ir até lá, expulsar ou bloquear. Os quatro sinais depois do nome distinguem dois jogadores de mesmo nome.
 Go there, vote to kick	Ir até lá, votar para expulsar
@@ -2510,10 +2510,9 @@ Paused	Em pausa
 You can't go to {0} right now	Você não pode ir até {0} agora
 {0} is in a building	{0} está em um prédio
 {0} is right here	{0} está bem aqui
-There is no way to {0}: in the air, at sea or too far off	Não há caminho até {0}: no ar, no mar ou longe demais
+There is no ground to stand on near {0}	Não há chão onde ficar perto de {0}
 Teleport to a player	Teleportar até um jogador
 offline	offline
 The others in your online game. Pick one and Enter puts you beside them.	Os outros do seu jogo online. Escolha um e Enter coloca você ao lado dele.
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Coloca você no caminho mais próximo desse jogador. Não de dentro de um veículo, nem durante uma missão, nem enquanto ele estiver em um prédio, no ar ou no mar.
 Nobody else is in your game yet.	Ainda não há mais ninguém no seu jogo.
 You are not in an online game. Host or join one under Multiplayer.	Você não está em um jogo online. Crie um ou entre em um em Multijogador.

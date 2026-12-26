@@ -2497,7 +2497,7 @@ empty	boş
 not found	bulunamadı
 wearing	giyili
 Go to this player	Bu oyuncunun yanına git
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Seni onun yanındaki en yakın yola koyar. Görev sırasında ve o bir binada, havada ya da denizdeyken olmaz.
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	Ne kadar uzakta olursa olsun seni o oyuncunun yanına koyar. Araçtayken, görev sırasında ya da o bir binadayken olmaz.
 Go there, kick, block	Yanına git, çıkar, engelle
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Yanına gitmek, çıkarmak ya da engellemek için bas. Adın arkasındaki dört işaret, aynı addaki iki oyuncuyu ayırır.
 Go there, vote to kick	Yanına git, çıkarma oylaması
@@ -2510,10 +2510,9 @@ Paused	Duraklatıldı
 You can't go to {0} right now	Şu anda {0} adlı oyuncuya gidemezsin
 {0} is in a building	{0} bir binada
 {0} is right here	{0} hemen burada
-There is no way to {0}: in the air, at sea or too far off	{0} için yol yok: havada, denizde ya da çok uzakta
+There is no ground to stand on near {0}	{0} yakınında basacak zemin yok
 Teleport to a player	Bir oyuncunun yanına ışınlan
 offline	çevrimdışı
 The others in your online game. Pick one and Enter puts you beside them.	Çevrimiçi oyunundaki diğerleri. Birini seç, Enter seni onun yanına koyar.
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Seni o oyuncunun yanındaki en yakın yola koyar. Araçtayken, görev sırasında ya da o bir binada, havada veya denizdeyken olmaz.
 Nobody else is in your game yet.	Oyununda henüz başka kimse yok.
 You are not in an online game. Host or join one under Multiplayer.	Çevrimiçi bir oyunda değilsin. Çok oyunculu altından bir oyun kur ya da birine katıl.
