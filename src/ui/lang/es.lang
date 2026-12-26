@@ -189,7 +189,6 @@ Camera centres behind CJ	La cámara se centra tras CJ
 Camera follows the player	La cámara sigue al jugador
 Camera sensitivity	Sensibilidad de la cámara
 Camera smoothing	Suavizado de la cámara
-Camera, cheats and debug	Cámara, trucos y depuración
 Can't reach RetroAchievements. Check your connection.	No se puede conectar con RetroAchievements. Revisa tu conexión.
 Cancel	Cancelar
 Cancels what CJ is doing: use it when he is stuck in an animation.	Cancela lo que hace CJ: úsalo cuando se quede atascado en una animación.
@@ -213,7 +212,6 @@ Cheat activated: {0}	Truco activado: {0}
 Cheats	Trucos
 Cheats turn achievements off until the game is started again.	Los trucos desactivan los logros hasta que vuelvas a iniciar el juego.
 Cheats used: achievements are off until you restart the game	Has usado trucos: logros desactivados hasta que reinicies el juego
-Cheats, status and tools for testing.	Trucos, estado y herramientas para probar.
 Choices: {0}	Opciones: {0}
 Choose	Elegir
 Choose Lossless.dll...	Elegir Lossless.dll...
@@ -429,7 +427,6 @@ Frames after the press	Fotogramas después de pulsar
 Frames before the press	Fotogramas antes de pulsar
 Frames per second of the video. 60 costs the game a little more and makes larger files.	Fotogramas por segundo del video. 60 cuesta un poco más al juego y hace archivos más grandes.
 Free camera	Cámara libre
-Free camera, the game's original cheats, the status readout and the screen-fade switch.	Cámara libre, los trucos originales del juego, el indicador de estado y el interruptor del fundido de pantalla.
 Free drive-by aiming	Apuntado libre desde el coche
 Free mod texture memory once the graphics card has it. Applies after a restart.	Libera la memoria de las texturas de mods cuando la tarjeta gráfica ya las tiene. Se aplica tras reiniciar.
 Freeze in place	Congelar en el sitio
@@ -862,7 +859,6 @@ Opens the two-player page: start and end the second player and choose who plays 
 Opens the weather list: pick a weather and it starts at once.	Abre la lista de climas: elige uno y empieza al instante.
 Opens the {0} settings.	Abre los ajustes de {0}.
 Original (PS2) look	Aspecto original (PS2)
-Original cheats	Trucos originales
 Other	Otros
 Other files	Otros archivos
 Outline	Contorno
@@ -1310,7 +1306,6 @@ The button that then opens the F5 menu.	El botón que luego abre el menú F5.
 The button you hold first.	El botón que mantienes primero.
 The buttons' size (100 % is the same size under the thumb on every screen).	El tamaño de los botones (100 % es el mismo tamaño bajo el pulgar en cada pantalla).
 The camera swings behind you while walking, as on the PS2.	La cámara gira detrás de ti al caminar, como en la PS2.
-The cheat codes of the PS2 game, one entry each.	Los códigos de trucos del juego de PS2, uno por entrada.
 The clock: set the hour and minute, freeze it, or let it run.	El reloj: pon la hora y el minuto, congélalo o déjalo correr.
 The copy the game keeps in its own folder; shaders found means it can be used.	La copia que el juego guarda en su propia carpeta; shaders encontrados significa que se puede usar.
 The factory paintjobs this vehicle has: pick one, or None for the plain paint.	Los acabados de fábrica de este vehículo: elige uno, o Ninguno para la pintura lisa.
@@ -1324,7 +1319,6 @@ The game downloads nothing.	El juego no descarga nada.
 The game keeps the last 20 sets of switches, so a change can be undone.	El juego guarda los últimos 20 estados, así que un cambio se puede deshacer.
 The game's frames per second in a corner of the screen (the debug overlay shows the full performance page).	Los fotogramas por segundo del juego en una esquina de la pantalla (la superposición de depuración muestra la página completa de rendimiento).
 The game's main memory (Game memory setting) in use, models and pools included.	Memoria principal del juego en uso (ajuste Memoria del juego), con modelos y pools.
-The game's own cheat codes, one Enter each (money, weapons, vehicles, weather ...).	Los trucos propios del juego, un Enter por cada uno (dinero, armas, vehículos, clima ...).
 The game's own keys	Las teclas propias del juego
 The graphics API the game draws with. D3D11 is the reference on Windows; Vulkan is the one on Linux. Takes effect at the next start: the window's device and everything made on it (the textures, shaders, the picture's targets, this menu) belong to one API.	La API gráfica con la que dibuja el juego. D3D11 es la de referencia en Windows; Vulkan es la de Linux. Se aplica en el próximo inicio: el dispositivo de la ventana y todo lo creado en él (las texturas, shaders, los destinos de la imagen, este menú) pertenecen a una sola API.
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	En el heap caben hasta {0} MB de streaming (+{1} MB), con {2} MB libres.
@@ -1395,7 +1389,6 @@ This version of the game isn't supported by RetroAchievements.	RetroAchievements
 Thrown	Arrojadizas
 Throws CJ out of the vehicle he is in.	Saca a CJ del vehículo en que está.
 Time set: {0}:{1}	Hora fijada: {0}:{1}
-Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	Hora, clima, peatones, la cámara libre, los trucos propios del juego y el indicador de estado.
 Toast messages	Avisos
 Toggle	Alternar
 Too many tries. Wait a few minutes and try again.	Demasiados intentos. Espera unos minutos e inténtalo de nuevo.
@@ -1602,7 +1595,6 @@ page	página
 ped	peatón
 peds	peatones
 pick	elegir
-player	jugador
 press a key...	pulsa una tecla...
 press the new key	pulsa la nueva tecla
 readme: {0}	readme: {0}
@@ -1643,10 +1635,8 @@ vehicle	vehículo
 vehicles	vehículos
 version {0}	versión {0}
 view	ver
-wanted	búsqueda
 weapon	arma
 weapons	armas
-weather	clima
 wheel, Up / Down, stick: scroll	rueda, Arriba / Abajo, stick: desplazar
 wins	gana
 wins over {0}	gana a {0}
@@ -1951,7 +1941,6 @@ Enter or a tap on the row closes the group.	Enter o un toque en la fila cierra e
 Enter or a tap on the row opens the group.	Enter o un toque en la fila abre el grupo.
 Enter restores the switches and order of that moment.	Enter restaura los interruptores y el orden de ese momento.
 Enter runs "{0}" ({1}).	Enter ejecuta "{0}" ({1}).
-Enter runs the cheat "{0}" as if you had typed it.	Enter activa el truco "{0}" como si lo hubieras escrito.
 Fire / attack	Disparar / atacar
 Fire when targeting (L1)	Disparar al fijar objetivo (L1)
 Fixed memory for mod models, in MB. Applies after a restart.	Memoria fija para modelos de mods, en MB. Se aplica tras reiniciar.
