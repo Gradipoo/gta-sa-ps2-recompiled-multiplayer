@@ -1825,6 +1825,7 @@ namespace gtasa::controls
         bool g_dbSetFlag = false;                         // the byte is set by us (not by the cheat)
         std::atomic<int> g_dbState{0};                    // diagnostics: 0 off, 1 the byte held by us, 2 the cheat's own
         std::atomic<int> g_dbStarts{0}, g_dbEnds{0};
+        std::atomic<bool> g_riderAim{false};              // [sa fork] a passenger holds the aim button (kept from the game, see mapper)
         bool driveByOptionOn() { return settings::value("controls.mouse_driveby") != 0; }
         // the player drives (not a passenger) and the SMG slot has a weapon with ammo: what the game's path asks for
         bool driveBySmgReady()
@@ -1833,6 +1834,13 @@ namespace gtasa::controls
             return rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + kPedVehicle, veh) && inRam(veh, 0x800) &&
                    rd32(veh + kVehDriver, drv) && drv == ped && rd32(ped + 0x650u, type) && type != 0 && rd32(ped + 0x65Cu, ammo) &&
                    static_cast<int32_t>(ammo) > 0;
+        }
+        // [sa fork] the player sits in somebody else's vehicle (a friend's online, a mission's)
+        bool ridesAlong()
+        {
+            uint32_t ped = 0, veh = 0, drv = 0;
+            return rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + kPedVehicle, veh) && inRam(veh, 0x800) &&
+                   rd32(veh + kVehDriver, drv) && drv != ped;
         }
         // [sa] free drive-by with the equipped weapon: the pistols (slot 2: 9mm, silenced, Desert Eagle) and the SMGs (slot 4:
         // Micro SMG, MP5, Tec-9) are the one-handed weapons of the game's drive-by (the game's own gang drive-bys use them);
@@ -2210,8 +2218,11 @@ namespace gtasa::controls
             // game's own L1 is held back while it runs (L1 itself fires the old fixed drive-by). With the aim held the D-pad's left /
             // right change the weapon (PC: aim + wheel), up / down stay the radio. SA_PAD_DRIVEBY=0: L1 stays the game's
             static const bool padDriveBy = sa_env::defaultOn("SA_PAD_DRIVEBY");
+            // [sa fork] A passenger's aim button is kept from the game too: while CJ leans out, L1 is a second fire button to the game
+            // (0x249B60 adds L1 to Circle as long as the drive-by task runs), so aiming shot at once. sa_net's leanOut asks driveByHeld().
+            const bool rider = ctx != Context::OnFoot && ctx != Context::Menu && !remoteVehicle() && ridesAlong();
             bool padAim = false;
-            if (carOrBike && padDriveBy && !blocked)
+            if ((carOrBike || rider) && padDriveBy && !blocked)
             {
                 const input::VirtualPad vp = input::virtualPad();
                 padAim = (btns & PAD_L1) == 0 || (vp.on && (vp.buttons & (1u << platform::GAMEPAD_LEFT_SHOULDER)) != 0);
@@ -2230,6 +2241,8 @@ namespace gtasa::controls
             radioWheel(ctx != Context::OnFoot && ctx != Context::Menu && !carWeaponWheel, wheelUp, wheelDown, radioNext, radioPrev);
             const bool driveByAim = driveBy(carOrBike && (a[A_AIM] || padAim) && !blocked &&
                                             driveByOptionOn() && driveByWeaponKind() != 0);
+            const bool riderAim = rider && !blocked && (a[A_AIM] || padAim);
+            g_riderAim.store(riderAim, std::memory_order_relaxed);
             if (driveByAim)
             {
                 const input::VirtualPad vp = input::virtualPad(); // [sa] CARAIM3: not a pad's L1
@@ -2306,7 +2319,7 @@ namespace gtasa::controls
                 press(a[A_USE], PAD_TRIANGLE);    // exit
                 const bool toyGuns = (a[A_FIRE] || ctrl) && remoteBaronFlies();
                 press((a[A_FIRE] || ctrl) && !toyGuns, PAD_CIRCLE);
-                press((a[A_AIM] && !driveByAim) || toyGuns, PAD_L1); // held for the mouse drive-by: the game's L1 stays up
+                press((a[A_AIM] && !driveByAim && !riderAim) || toyGuns, PAD_L1); // held for the mouse drive-by: the game's L1 stays up
                 press(a[A_LOOKL] || a[A_BEHIND] || mmb, PAD_L2);
                 press(a[A_LOOKR] || a[A_BEHIND] || mmb, PAD_R2);
                 press(a[A_CAMERA], PAD_SELECT);
@@ -2323,7 +2336,7 @@ namespace gtasa::controls
                 }
                 press(left, PAD_LEFT);
                 press(right, PAD_RIGHT);
-                if (padAim && driveByAim) // the aim is the host's: L1 stays up for the game, the D-pad's sides are the weapon change
+                if (padAim && (driveByAim || riderAim)) // the aim is the host's: L1 stays up for the game, the D-pad's sides are the weapon change
                     btns = static_cast<uint16_t>(btns | PAD_L1 | (padWeapon ? (PAD_LEFT | PAD_RIGHT) : 0));
                 break;
             }
@@ -2598,7 +2611,7 @@ namespace gtasa::controls
             return input::virtualPad().on; // nothing used yet: the touch controls are shown = a touch device
         return pad > kbm;
     }
-    bool driveByHeld() { return g_dbState.load(std::memory_order_relaxed) != 0; }
+    bool driveByHeld() { return g_dbState.load(std::memory_order_relaxed) != 0 || g_riderAim.load(std::memory_order_relaxed); }
     bool driveByRunning() { return driveByTaskRunning(); }
     bool freeAimActive() { return g_clearLock.load(std::memory_order_relaxed) && g_freeAimFirearm.load(std::memory_order_relaxed); }
     bool legacyKeymap()
@@ -2991,7 +3004,8 @@ namespace gtasa::controls
                   " cut=" + std::to_string(g_camCut.load()) + " cut_mouse=" + std::to_string(g_camCutMine.load()));
         });
         // driveby [on|off] -> ok state=<0 off|1 held by the aim button|2 the cheat's own> starts=<n> ends=<n> task=<0|1> cam=<mode>
-        // radio=<next> <previous> opt=<0|1> kind=<0 none|1 gate met|2 placeholder> slot=<active slot> fakes=<n>: the free drive-by
+        // radio=<next> <previous> opt=<0|1> kind=<0 none|1 gate met|2 placeholder> slot=<active slot> fakes=<n>
+        // rider=<1: a passenger holds the aim button>: the free drive-by
         // (on / off = the "Free drive-by aiming" setting, live) and the wheel radio steps (diagnostics)
         ps2control::addCommand("driveby", [](const std::string &args, ps2control::Reply reply) {
             if (args.find("off") != std::string::npos)
@@ -3014,9 +3028,9 @@ namespace gtasa::controls
             int slot = -1;
             if (rd32(kPlayersPed, ped) && inRam(ped, 0x800))
                 slot = g_ram[ped + kPedActiveSlot];
-            std::snprintf(buf, sizeof(buf), "ok state=%d starts=%d ends=%d task=%d cam=%d radio=%d %d opt=%d kind=%d slot=%d fakes=%d wsteps=%d",
+            std::snprintf(buf, sizeof(buf), "ok state=%d starts=%d ends=%d task=%d cam=%d radio=%d %d opt=%d kind=%d slot=%d fakes=%d wsteps=%d rider=%d",
                           g_dbState.load(), g_dbStarts.load(), g_dbEnds.load(), task, mode, g_radioSteps[0].load(), g_radioSteps[1].load(),
-                          driveByOptionOn() ? 1 : 0, driveByWeaponKind(), slot, g_dbFakes.load(), g_carWeaponSteps.load());
+                          driveByOptionOn() ? 1 : 0, driveByWeaponKind(), slot, g_dbFakes.load(), g_carWeaponSteps.load(), g_riderAim.load() ? 1 : 0);
             reply(buf);
         });
         // padhold <hex mask of report bits, 0 = release> -> ok: those buttons stay pressed (R1 0800, L1 0400, Circle 2000 ...)

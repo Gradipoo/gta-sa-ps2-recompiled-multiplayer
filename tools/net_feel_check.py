@@ -217,12 +217,34 @@ def same_shots(p, name, shooter, watcher, player, late_ms=LATE_MS):
             ((name, n, len(own)) + ((late[n // 2], late[int(n * 0.9)], apart[n // 2], apart[int(n * 0.9)]) if n else (0, 0, 0, 0))))
 
 
+def aim_only(p, name, aims, fires):
+    """the aim button alone leans out and shoots nothing; the fire button on top of it shoots; with the aim let go the guest sits back"""
+    leans = lambda: " task=1" in p.guest.send("driveby")  # noqa: E731
+    p.record("only_" + name)
+    aims(True)
+    out = waitFor(leans, 4)
+    time.sleep(2.5)
+    shot = len(new_shots(p.recorded()[1], 1))
+    p.check(out and leans() and shot == 0, "%s: aiming alone leans out and does not shoot (%d shots)" % (name, shot))
+    p.record("then_" + name)
+    fires(True)
+    time.sleep(2.0)
+    fires(False)
+    shot = len(new_shots(p.recorded()[1], 1))
+    p.check(shot > 3, "%s: the fire button shoots (%d shots)" % (name, shot))
+    aims(False)
+    p.check(waitFor(lambda: not leans(), 4), "%s: the aim let go, back in the seat" % name)
+    time.sleep(1.0)
+
+
 def aim(p):
     if not p.check(board(p, 567), "the guest sits in the host's car"):
         return
     p.guest.send("trainer weapon 28 9000")
     time.sleep(1.5)
 
+    aim_only(p, "mouse", lambda on: p.guest.send("key MouseRight " + ("down" if on else "up")),
+             lambda on: p.guest.send("key MouseLeft " + ("down" if on else "up")))
     circle(p, "mouse", mouse_turn(p), 14, mouse_fire(p))
     circle(p, "mouse, driving", mouse_turn(p), 14, mouse_fire(p), drive=True)
 
@@ -233,6 +255,7 @@ def aim(p):
 
     def pad(on):
         p.guest.send("pad2 hold %x" % (0x102 if on else 0))  # L1 and Circle
+    aim_only(p, "controller", lambda on: p.guest.send("pad2 hold %x" % (0x100 if on else 0)), lambda on: p.guest.send("pad2 hold %x" % (0x102 if on else 0x100)))
     circle(p, "controller", stick, 14, pad)
     p.guest.send("pad2 off")
     p.guest.send("press F 200")

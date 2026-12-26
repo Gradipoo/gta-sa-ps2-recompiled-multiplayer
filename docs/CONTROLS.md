@@ -210,10 +210,13 @@ with a pad the game's own behaviour stays. `SA_CARAIM_RETURN=0` (live command `c
 How it works and the limits: the PS2 game's own driver drive-by is the fixed one and is unchanged and still works. The
 free (aimed) drive-by is the game's gang drive-by, which the game gives the driver only while its "full weapon aiming while
 driving" cheat is on; holding the aim button switches that cheat on and letting go switches it off and ends the drive-by (a
-cheat typed in by the player is left on). The game's rules stay: the driver's seat only (not passengers), and only vehicles
+cheat typed in by the player is left on). The game's rules stay: the driver's seat only (a passenger: below), and only vehicles
 the game allows (not helicopters, planes, boats or trains; there the button stays L1). The game's gate only looks at the
 SMG slot, so with a pistol equipped and nothing in that slot, a placeholder sits there for the moment the drive-by starts
 and is put back byte for byte. Aim with Toggle set still holds in vehicles.
+
+As a passenger (a friend's car online, or a mission that seats CJ beside the driver) the aim button only aims too: CJ leans out, and
+the fire button shoots. The game itself takes L1 as a second fire button while CJ leans out, so the aim button never reaches it as L1.
 
 ## Map screen
 
