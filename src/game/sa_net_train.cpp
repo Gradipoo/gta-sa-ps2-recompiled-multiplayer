@@ -217,7 +217,10 @@ namespace gtasa::net::train
             const float metres = metresOf(c.is.track);
             if (!(metres > 100.0f))
                 return;
-            if (sa_guest::rd8(car + kTrack) != c.is.track) // it was made on the nearest track, and another one runs close by here
+            bool elsewhere = false;
+            for (uint32_t each = car, k = 0; each && k < 16; each = inFront(each, kBehind), ++k)
+                elsewhere = elsewhere || sa_guest::rd8(each + kTrack) != c.is.track;
+            if (elsewhere) // it was made on the nearest track, and another one runs close by here
             {
                 for (uint32_t each = car, k = 0; each && k < 16; each = inFront(each, kBehind), ++k)
                     sa_guest::wr8(each + kTrack, c.is.track);
