@@ -130,6 +130,7 @@ namespace gtasa::net::crowd
             swing::Heard hit; // [sa fork] as a player's ghost in sa_net.cpp: its swings, off its feet, burning
             uint8_t swings = 0;
             bool lies = false, burns = false, crouched = false, cowers = false;
+            flinch::Lying lying;
             double cowerAgain = 0;
             int32_t flames = 0; // the effect, 0: none
             double layAgain = 0, burnAgain = 0;
@@ -503,7 +504,7 @@ namespace gtasa::net::crowd
                 hits.clear();
             Hits &h = hits[ped];
             if (swing::began(h.w, ped))
-                h.combo = static_cast<uint8_t>(h.w.combo), h.move = static_cast<uint8_t>(h.w.move), ++h.count;
+                h.combo = static_cast<uint8_t>(h.w.combo), h.move = static_cast<uint8_t>(h.w.shown), ++h.count;
             else if (const int k = flinch::began(h.f, ped); k >= 0 && k < flinch::kOfPed)
                 h.combo = static_cast<uint8_t>(k / 8), h.move = static_cast<uint8_t>(k % 8), ++h.count;
             e.combo = h.combo, e.move = h.move, e.swings = h.count & 15;
@@ -1169,7 +1170,7 @@ namespace gtasa::net::crowd
             c.driverDead = 0;
             if (c.is.flags & CrowdOne::DriverDead)
                 return protect(who, false), killPerson(c.ped);
-            if (!c.is.driver) // it got out over there: it walks about as a copy of its own
+            if (!c.is.driver || c.is.driver != sa_guest::rd16(who + a::kEntModelIndex)) // it got out over there: it walks about as a copy of its own. [sa fork] Or somebody else took the wheel
             {
                 if (tryRun(kDeleteChar, {i(c.ped)}))
                     c.ped = 0;
@@ -1364,13 +1365,19 @@ namespace gtasa::net::crowd
             const auto play = [&c](const char *name, bool stay) {
                 run(kPlayAnim, {i(c.ped), Arg::text(name), Arg::text("PED"), f(8.0f), i(0), i(0), i(0), i(stay), i(-1)});
             };
+            if (const int told = c.is.swings != c.swings ? flinch::whichOf(c.is.combo, c.is.move) : -1; told >= 0 && flinch::ofLying(told)) // hit on the ground
+            {
+                c.swings = c.is.swings;
+                if (c.lying.told(told, c.ped, lies && c.lies && !falls, now))
+                    c.layAgain = now + 250.0;
+            }
             if (lies != c.lies)
             {
                 c.lies = lies, c.aims = false;
                 c.gait.now = -1, c.gait.until = now + 1100.0; // whatever comes after it is a new task
                 c.layAgain = now + 250.0;
                 if (!falls)
-                    play(lies ? "KO_skid_front" : "getup", lies);
+                    lies ? c.lying.begins(c.ped, now) : play(c.lying.getsUp(), false);
             }
             if (!c.lies)
                 return false;

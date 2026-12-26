@@ -77,6 +77,7 @@ namespace gtasa::net::coop
             uint32_t version = 0; // +1 per change heard
         };
         Look g_looks[sa_net::kMaxPlayers];
+        double g_dressAgain[sa_net::kMaxPlayers] = {}; // when the look is tried again, 0: it is on
         int32_t g_dressedPed[sa_net::kMaxPlayers] = {};
         uint32_t g_dressedVersion[sa_net::kMaxPlayers] = {};
         // ---- a driver's visible car damage on its car's copies (tyres, doors, lights, panels: sa_puppet.h NetCar) ----
@@ -411,7 +412,7 @@ namespace gtasa::net::coop
             if (g_hintsHeld) // left during a cutscene: held hints still wait for its end, then go on
                 holdHospitalHints(false);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
-                g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
+                g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0, g_dressAgain[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_damage[p] = {}, g_matching[p] = {}, marks::forget(p), modnames::g_theirs[p] = {};
@@ -492,14 +493,19 @@ namespace gtasa::net::coop
                 const int32_t ped = p == own ? 0 : seats[p].body;
                 if (!ped || !g_looks[p].known)
                 {
-                    if (!ped && g_dressedPed[p])
+                    if (!ped && g_dressedPed[p] && !world::pedOf(g_dressedPed[p])) // one that lies there dead keeps its look until it goes
                         puppet::undressPed(g_dressedPed[p]), g_dressedPed[p] = 0;
                     continue;
                 }
-                if (g_dressedPed[p] == ped && g_dressedVersion[p] == g_looks[p].version)
+                if (g_dressedPed[p] == ped && g_dressedVersion[p] == g_looks[p].version && !(g_dressAgain[p] && t >= g_dressAgain[p]))
                     continue;
-                g_dressedPed[p] = ped, g_dressedVersion[p] = g_looks[p].version;
-                puppet::dressPed(ped, g_looks[p].clothes, g_looks[p].character); // a ghost with a skin stays as it is (tried again when remade)
+                g_dressedPed[p] = ped, g_dressedVersion[p] = g_looks[p].version, g_dressAgain[p] = 0;
+                const auto done = [p, ped, t](bool ok) { // no: a skin, or a newer look came between
+                    if (!ok && g_dressedPed[p] == ped)
+                        g_dressAgain[p] = t + 2000.0;
+                };
+                if (!puppet::dressPed(ped, g_looks[p].clothes, g_looks[p].character, done))
+                    done(false);
             }
         }
         { // car damage: a driver's (or of the car in which the game's own people drive this player) to everybody (on a change, and every 2 s while driving); the others' on their cars' copies here

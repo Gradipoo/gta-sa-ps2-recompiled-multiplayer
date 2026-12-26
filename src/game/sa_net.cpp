@@ -143,6 +143,7 @@ namespace gtasa::net
             double turnAgain = 0;
             bool inAir = false, dead = false, crouched = false;
             bool lies = false, burns = false; // [sa fork] PlayerState::How
+            flinch::Lying lying;
             double fellAt = 0; // [sa fork] calm::standUp
             int32_t flames = 0; // the effect, 0: none
             double burnAgain = 0, layAgain = 0;
@@ -670,13 +671,15 @@ namespace gtasa::net
             const auto play = [&g](const char *name, bool stay) {
                 run(kPlayAnim, {i(g.ped), Arg::text(name), Arg::text("PED"), f(8.0f), i(0), i(0), i(0), i(stay), i(-1)});
             };
+            if (g.lying.told(flinch::lyingOf(static_cast<int>(&g - g_ghosts), now), g.ped, g.lies && s.how & PlayerState::Lying, now)) // [sa fork]
+                g.layAgain = now + 250.0;
             lying::g_peds[&g - g_ghosts] = s.how & (PlayerState::Lying | PlayerState::Posed) ? pedOf(g.ped) : 0;
             if (const bool lies = s.how & PlayerState::Lying; lies != g.lies)
             {
                 g.lies = lies;
                 g.gait.now = -1, g.gait.until = now + 1100.0; // whatever comes after it is a new task
                 g.layAgain = now + 250.0;
-                play(lies ? "KO_skid_front" : "getup", lies);
+                lies ? g.lying.begins(g.ped, now) : play(g.lying.getsUp(), false);
             }
             if (const uint32_t ped = pedOf(g.ped); g.lies && ped)
             {

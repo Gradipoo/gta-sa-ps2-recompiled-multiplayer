@@ -29,11 +29,16 @@ namespace gtasa::net::flinch
         {"DAM_stomach_frmBK", "PED"}, {"DAM_stomach_frmFT", "PED"}, {"DAM_stomach_frmLT", "PED"}, {"DAM_stomach_frmRT", "PED"},
         {"HIT_back", "PED"}, {"HIT_behind", "PED"}, {"HIT_front", "PED"}, {"HIT_GUN_BUTT", "PED"}, {"HIT_L", "PED"}, {"HIT_R", "PED"}, {"HIT_walk", "PED"}, {"HIT_wall", "PED"},
         {"SHOT_leftP", "PED"}, {"SHOT_partial", "PED"}, {"SHOT_partial_B", "PED"}, {"SHOT_rightP", "PED"},
-        {"HitA_1", "PED"}, {"HitA_2", "PED"}, {"HitA_3", "PED"}, {"HitB_1", "FIGHT_B"}, {"HitB_2", "FIGHT_B"}, {"HitB_3", "FIGHT_B"}, {"HitC_1", "FIGHT_C"}, {"HitC_2", "FIGHT_C"}, {"HitC_3", "FIGHT_C"},
+        {"FLOOR_hit", "PED"}, {"FLOOR_hit_f", "PED"}, // hit while they lie there: on the back, on the face
+        {"HitA_1", "PED"}, {"HitA_2", "PED"}, {"HitA_3", "PED"},
+        {"KO_skid_front", "PED"}, {"KO_skid_back", "PED"}, {"KO_shot_front", "PED"}, {"KO_shot_face", "PED"}, {"KO_shot_stom", "PED"}, {"KO_spin_L", "PED"}, {"KO_spin_R", "PED"}, // the falls
+        {"HitB_1", "FIGHT_B"}, {"HitB_2", "FIGHT_B"}, {"HitB_3", "FIGHT_B"}, {"HitC_1", "FIGHT_C"}, {"HitC_2", "FIGHT_C"}, {"HitC_3", "FIGHT_C"},
         {"HitD_1", "FIGHT_D"}, {"HitD_2", "FIGHT_D"}, {"HitD_3", "FIGHT_D"}, {"Bat_Hit_1", "BASEBALL"}, {"Bat_Hit_2", "BASEBALL"}, {"Bat_Hit_3", "BASEBALL"},
         {"knife_hit_1", "KNIFE"}, {"knife_hit_2", "KNIFE"}, {"knife_hit_3", "KNIFE"}, {"Sword_Hit_1", "SWORD"}, {"Sword_Hit_2", "SWORD"}, {"Sword_Hit_3", "SWORD"},
         {"csaw_Hit_1", "CHAINSAW"}, {"csaw_Hit_2", "CHAINSAW"}, {"csaw_Hit_3", "CHAINSAW"}, {"Dildo_Hit_1", "DILDO"}, {"Dildo_Hit_2", "DILDO"}, {"Dildo_Hit_3", "DILDO"}, {"Flower_Hit", "FLOWERS"}};
     constexpr uint8_t kCount = static_cast<uint8_t>(std::size(kHits));
+    constexpr int kFloor = 28, kFalls = 33, kFallsEnd = 40; // places in kHits
+    inline bool ofLying(int k) { return (k >= kFloor && k < kFloor + 2) || (k >= kFalls && k < kFallsEnd); }
     constexpr uint8_t kMark = 0xF1; // the body's first byte
 
     struct Heard
@@ -127,8 +132,9 @@ namespace gtasa::net::flinch
         const int block = acts::blockOf(a.block);
         if (block < 0 || !acts::has(block, a.name))
             return false;
-        const bool part = busy || a.name[0] == 'D' || a.name[0] == 'S'; // DAM_, SHOT_: made for it
-        world::run(part ? kPlaySecondary : world::kPlayAnim, {Arg::integer(ped), Arg::text(a.name), Arg::text(a.block), Arg::real(8.0f), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(-1)});
+        const bool stays = ofLying(which); // the last picture is somebody who lies there
+        const bool part = !stays && (busy || a.name[0] == 'D' || a.name[0] == 'S'); // DAM_, SHOT_: made for it
+        world::run(part ? kPlaySecondary : world::kPlayAnim, {Arg::integer(ped), Arg::text(a.name), Arg::text(a.block), Arg::real(8.0f), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(stays), Arg::integer(-1)});
         return !part;
     }
     // whether one of them runs on somebody already
@@ -160,7 +166,7 @@ namespace gtasa::net::flinch
         Heard &h = g_heard[player];
         if (!h.which)
             return false;
-        if (now - h.at > kLateMs || now < h.at)
+        if (now - h.at > kLateMs || now < h.at || ofLying(h.which - 1)) // it stands here
             return h.which = 0, false;
         if (!swing::ready(kHits[h.which - 1].block, now))
             return false;
@@ -170,7 +176,49 @@ namespace gtasa::net::flinch
     }
 
     // [sa fork] The people of the streets: their last swing's place (net/protocol.h CrowdOne) tells of a flinch as well, with the combos that no blow has
-    constexpr int kOfPed = 28; // the first ones of kHits, which every game has at hand
-    static_assert(kOfPed <= 4 * 8 && kCount >= kOfPed);
-    inline int whichOf(uint8_t combo, uint8_t move) { return combo < 4 && combo * 8 + move < kOfPed ? combo * 8 + move : -1; }
+    constexpr int kOfPed = kFallsEnd; // the first ones of kHits, which every game has at hand
+    constexpr uint8_t kCombos[] = {0, 1, 2, 3, 15};
+    static_assert(kOfPed <= 8 * static_cast<int>(std::size(kCombos)) && kCount >= kOfPed);
+    inline int whichOf(uint8_t combo, uint8_t move)
+    {
+        for (int k = 0; k < static_cast<int>(std::size(kCombos)); ++k)
+            if (kCombos[k] == combo && k * 8 + move < kOfPed)
+                return k * 8 + move;
+        return -1;
+    }
+
+    // [sa fork] Somebody who lies there in their own game: how they fell, and each hit they take on the ground
+    struct Lying
+    {
+        int fell = -1;
+        double at = 0;
+        void begins(int32_t ped, double now) const
+        {
+            if (fell < 0 || now - at > 1500.0 || now < at || !play(fell, ped, false))
+                play(kFalls, ped, false);
+        }
+        // `k`: what has just been told of them, -1: nothing. True: it plays now
+        bool told(int k, int32_t ped, bool lies, double now)
+        {
+            if (k >= kFalls && k < kFallsEnd)
+                fell = k, at = now;
+            return lies && k >= 0 && ofLying(k) && play(k, ped, false);
+        }
+        // on the face after a push from behind
+        const char *getsUp() const
+        {
+            const int block = fell == kFalls + 1 ? acts::blockOf("PED") : -1;
+            return block >= 0 && acts::has(block, "getup_front") ? "getup_front" : "getup";
+        }
+    };
+    // what a player's game has told of them lying there, once; -1: nothing
+    inline int lyingOf(int player, double now)
+    {
+        Heard &h = g_heard[player];
+        if (!h.which || !ofLying(h.which - 1))
+            return -1;
+        const int k = h.which - 1;
+        const bool late = now - h.at > kLateMs || now < h.at;
+        return h.which = 0, late ? -1 : k;
+    }
 }

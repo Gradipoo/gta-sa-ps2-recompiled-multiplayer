@@ -201,7 +201,7 @@ namespace sa_net
         // 4) are theirs together. They travel in the bits that the type and the driver's model leave free
         uint8_t shooters = 0;
         // [sa fork] a person's: knocked off the feet; burning; crouched; cowering; the last swing of a fist or a held weapon (game/sa_net_swing.h): its combo, which move
-        // of it, how many there were, modulo 16. Combos 0 to 3, which no blow has: the last flinch (sa_net_flinch.h)
+        // of it, how many there were, modulo 16. Combos 0 to 3 and 15, which no blow has: the last flinch (sa_net_flinch.h)
         enum : uint8_t { Down = 1, Burning = 2, Crouched = 4, Cowers = 8, AllActs = 15 };
         uint8_t acts = 0, combo = 0, move = 0, swings = 0;
         uint16_t packActs() const { return static_cast<uint16_t>((acts & 3) | (combo & 15) << 2 | (move & 7) << 6 | (swings & 15) << 9 | (acts >> 2 & 3) << 13); }
