@@ -148,11 +148,11 @@ def story(g):
 
 def frontdoor_coop(d, marks):
     """The host's story is the group's (sa_coopstory.h): a joiner on CJ's front-door marker is held back; the host on it starts Big
-    Smoke for everyone. The joiners walk around while the host's cutscenes play, their Cross stays the game's own and the host's press
-    skips; once the cutscenes are over who is far off is put beside the host. With SA_COOP_WATCH=1 (the setting "Watch the host's
-    cutscenes") they lose control and see them, and their Cross presses are skip votes (more than half of those who watch skip)."""
+    Smoke for everyone. The joiners see the host's cutscenes and walk about in them; their camera button (V) is a skip vote (more than half of
+    those who watch skip). With SA_COOP_WATCH=0 (the setting "Watch the host's cutscenes") they walk around without seeing them, and the
+    host's press skips. Once the cutscenes are over who is far off is put beside the host."""
     bad = []
-    watch = os.environ.get("SA_COOP_WATCH", "0") not in ("", "0")
+    watch = os.environ.get("SA_COOP_WATCH", "1") not in ("", "0")
     time.sleep(13)
     held = log_since(d, JOINED_AT.get(d, 0), "[coopstory] a story mission marker held back")  # once a session
     if not held:
@@ -175,8 +175,15 @@ def frontdoor_coop(d, marks):
     for o in others:
         st = story(games[o])
         log("frontdoor: mid-cutscene c%d" % o, st, "ctx", (games[o].send("ctx", 10) or "").strip()[:40])
+        if watch and st.get("cutHere") == "2":  # put beside the scene's people first
+            for _ in range(10):
+                if story(games[o]).get("stage", "").split(",")[1:2] == ["2"]:
+                    break
+                time.sleep(1)
+            else:
+                bad.append("c%d was not let into the host's cutscene (stage %s)" % (o, story(games[o]).get("stage")))
         games[o].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % o), 20)
-        if not watch and story(games[h]).get("inCut") == "1":
+        if story(games[h]).get("inCut") == "1":
             p0 = own_pos(games[o])
             games[o].send("press W 4000", 10)
             time.sleep(5)
@@ -186,7 +193,7 @@ def frontdoor_coop(d, marks):
             if still and (walked is None or walked < 0.5):
                 bad.append("c%d cannot walk while the host's cutscene plays (moved %s m)" % (o, walked))
     games[h].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % h), 20)
-    # the joiners vote (Shift = Cross) while a host cutscene runs, until none has run for 75 s; when they walk around the host's press skips
+    # everybody votes (Shift = Cross on the host, V = Select on a joiner) while a host cutscene runs, until none has run for 75 s; when they walk around the host's press skips
     end, calm, votes_cast, passed_at, slow = time.time() + 420, None, 0, {}, []
     while time.time() < end:
         st = story(games[h])
@@ -199,8 +206,8 @@ def frontdoor_coop(d, marks):
         if st.get("inCut") == "1" or overlay(games[h]) == "cutscene.nm":
             calm = None
             if st.get("inCut") == "1":
-                for o in others if watch else [h]:
-                    games[o].send("press Shift 400", 5)
+                for o in [h] + (others if watch else []):
+                    games[o].send("press Shift 400" if o == h else "press V 400", 5)
                     votes_cast += 1
             else:
                 games[h].send("press Shift 400", 5)  # the host's own cutscene.nm left over: what settle_intro does
@@ -236,19 +243,19 @@ def frontdoor_coop(d, marks):
         ol = lambda needle: log_since(o, marks[o], needle)  # noqa: E731
         octx = (games[o].send("ctx", 10) or "").strip()[:60]
         log("frontdoor: after c%d" % o, st, "ctx", octx, "started", ol("[coopstory] the host started mission"), "held",
-            ol("controls held"), "back", ol("control back"), "pos", own_pos(games[o]))
+            ol("this player walks through it"), "back", ol("the host's cutscene ended"), "pos", own_pos(games[o]))
         if not ol("[coopstory] the host started mission 11"):
             bad.append("c%d never heard that the host started Big Smoke" % o)
-        if watch and not ol("controls held"):
-            bad.append("c%d kept its controls during the host's cutscene" % o)
-        if not watch and (ol("controls held") or cuts.get(o, 0)):
-            bad.append("c%d was held by the host's cutscene, or loaded one, although it does not watch" % o)
+        if watch and not ol("this player walks through it"):
+            bad.append("c%d did not follow the host into its cutscene" % o)
+        if not watch and (ol("this player walks through it") or cuts.get(o, 0)):
+            bad.append("c%d was taken into the host's cutscene, or loaded one, although it does not watch" % o)
         if not watch and not (ol("walks around meanwhile") and ol("the host's cutscene is over")):
             bad.append("c%d did not walk around during the host's cutscene from its beginning to its end" % o)
         if not watch and hl("[coopstory] player %d votes" % int(st.get("me", "-1"))):
-            bad.append("c%d walked around, but its Cross counted as a vote" % o)
-        if st.get("frozen", "0") != "0" or st.get("roams", "0") != "0" or (watch and not ol("control back")):
-            bad.append("c%d did not get its controls back after the host's cutscenes (%s)" % (o, st.get("frozen")))
+            bad.append("c%d walked around, but it voted on skipping" % o)
+        if st.get("walksIn", "0") != "0" or st.get("roams", "0") != "0" or (watch and not ol("the host's cutscene ended")):
+            bad.append("c%d is still in the host's cutscene after it was over (%s)" % (o, st.get("walksIn")))
         EXPECTED_CUTS[o] = EXPECTED_CUTS.get(o, 0) + cuts.get(o, 0)  # who watches plays the host's cutscenes too
         if watch and story_cuts and int(st.get("cutsPlayed", "0")) < 1:
             bad.append("c%d never played the host's cutscene (cutsPlayed %s, cutsCleared %s)" % (o, st.get("cutsPlayed"), st.get("cutsCleared")))

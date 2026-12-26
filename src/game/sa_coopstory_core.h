@@ -5,6 +5,7 @@
 // when it changes; a joiner sends its vote while a shared cutscene runs. Whole state each time, so a lost packet is replaced by
 // the next one.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
@@ -362,6 +363,37 @@ namespace gtasa::coopstory
         const float *d = kDir[(seat < 0 ? 0 : seat) % 8];
         x = hx + 2.0f * d[0];
         y = hy + 2.0f * d[1];
+    }
+
+    // [sa fork] The host's cutscene, for a friend who walks in it: the one of its people and things (`all`: where they stand) with the least way to the others.
+    // Counted up to 100 m each, so that one who waits far off for their turn does not pull it away. -1: there are none.
+    inline int middleOf(const std::vector<std::array<float, 3>> &all)
+    {
+        int best = -1;
+        float least = 0.0f;
+        for (size_t k = 0; k < all.size(); ++k)
+        {
+            float way = 0.0f;
+            for (const auto &o : all)
+                way += std::min(100.0f, std::hypot(o[0] - all[k][0], o[1] - all[k][1], o[2] - all[k][2]));
+            if (best < 0 || way < least)
+                best = static_cast<int>(k), least = way;
+        }
+        return best;
+    }
+    // Where they are put first, from that middle: beside it as the camera sees it (`toX`, `toY`: from the middle to the camera), not in front of it. Each seat
+    // begins at another spot; the first one with a floor is taken.
+    inline std::vector<std::array<float, 2>> stageSpots(int seat, float toX, float toY)
+    {
+        const float len = std::hypot(toX, toY), cx = len > 0.01f ? toX / len : 0.0f, cy = len > 0.01f ? toY / len : 1.0f;
+        constexpr float kSpots[8][2] = {{2.0f, 0.0f}, {-2.0f, 0.0f}, {2.0f, 1.5f}, {-2.0f, 1.5f}, {2.0f, -1.5f}, {-2.0f, -1.5f}, {3.2f, 0.0f}, {-3.2f, 0.0f}}; // to the side, toward the camera
+        std::vector<std::array<float, 2>> out;
+        for (int k = 0; k < 8; ++k)
+        {
+            const float *s = kSpots[(std::max(0, seat) + k) % 8];
+            out.push_back({s[0] * cy + s[1] * cx, -s[0] * cx + s[1] * cy});
+        }
+        return out;
     }
 
     // [sa fork] Where a joiner's car is put when the mission starts or moves the host: `nodes` are the road's points around the host, as the game gave
