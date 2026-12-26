@@ -829,7 +829,7 @@ Import profile files
 In a car: all turn signals on / off.	
 In a car: left turn signal on / off (cancels itself after the turn).	
 In a car: right turn signal on / off (cancels itself after the turn).	
-In a friend's story missions. On: you see the cutscenes too. Off: you walk around until they are over.	
+In a friend's story missions. On: you see the cutscenes and can walk about in them. Off: you only walk around until they are over.	
 In another network	
 In hand	
 In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	
@@ -2322,7 +2322,7 @@ Wheel changes radio in vehicles
 Wheels	
 When unfocused	
 When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.	
-When you play a friend's story missions. On: you see the mission's cutscenes with them, and have a vote on skipping. Off: you walk around meanwhile, and are put beside them when it is over. Counts from the next cutscene.	
+When you play a friend's story missions. On: you see the mission's cutscenes through the host's camera and can walk about in them, where everybody sees you; the camera button is your vote to skip. Off: you walk around without seeing them. Counts from the next cutscene.	
 Where	
 Where the radar and HUD go. Auto uses Mobile while touch controls are shown.	
 Where: {0}	

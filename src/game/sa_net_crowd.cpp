@@ -1114,13 +1114,13 @@ namespace gtasa::net::crowd
             return is;
         }
         // [sa fork] the one just made does not look like who was asked for: it goes, and the next one is made as a civilian
-        bool otherLook(Copy &c, int model)
+        bool otherLook(Copy &c, int32_t &ped, int model)
         {
-            const uint32_t who = pedOf(c.ped);
+            const uint32_t who = pedOf(ped);
             if (c.plain || !who || static_cast<int>(sa_guest::rd16(who + a::kEntModelIndex)) == model)
                 return false;
             takeLog(fmt<96>("model %u instead of %d", sa_guest::rd16(who + a::kEntModelIndex), model).c_str(), 0, 0);
-            return run(kDeleteChar, {i(c.ped)}), c.ped = 0, c.plain = true;
+            return run(kDeleteChar, {i(ped)}), ped = 0, c.plain = true;
         }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
@@ -1140,7 +1140,7 @@ namespace gtasa::net::crowd
                 if (!(e.flags & CrowdOne::Car))
                     return copyStep(key, kCreateChar, {i(plain ? kPedTypeCivilian : typeFor(e.type)), i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
                         c2.ped = r2.out[0].asInt();
-                        if (otherLook(c2, e.model)) // [sa fork]
+                        if (otherLook(c2, c2.ped, e.model)) // [sa fork]
                             return doneWith(e.model);
                         c2.made = true, c2.written = 0, c2.gait = {}, c2.crouched = c2.cowers = false;
                         calm::g_people.insert(pedOf(c2.ped));
@@ -1170,7 +1170,7 @@ namespace gtasa::net::crowd
                 if (r.cond == 1 && carOf(c2.car))
                     copyStep(key, kCreateCharInCar, {i(c2.car), i(type), i(model), Arg::out()}, [model](Copy &c3, const script::Result &r2) {
                         c3.ped = r2.out[0].asInt(), c3.wheel = static_cast<uint16_t>(model);
-                        otherLook(c3, model); // [sa fork]
+                        otherLook(c3, c3.ped, model); // [sa fork]
                         doneWith(model);
                     });
             });
@@ -1279,9 +1279,10 @@ namespace gtasa::net::crowd
                 copyStep(key, kModelLoaded, {i(want.model)}, [key, s, want](Copy &c2, const script::Result &r2) {
                     const uint32_t at = r2.cond == 1 ? carOf(c2.car) : 0;
                     if (at && !rd32(at + n::kVehDriver + 4 * (s + 1)))
-                        copyStep(key, kCreatePassenger, {i(c2.car), i(typeFor(want.type)), i(want.model), i(static_cast<int32_t>(s)), Arg::out()}, [s, want](Copy &c3, const script::Result &r3) {
+                        copyStep(key, kCreatePassenger, {i(c2.car), i(c2.plain ? kPedTypeCivilian : typeFor(want.type)), i(want.model), i(static_cast<int32_t>(s)), Arg::out()}, [s, want](Copy &c3, const script::Result &r3) {
                             c3.rider[s] = r3.out[0].asInt();
                             c3.riders[s] = {want.model};
+                            otherLook(c3, c3.rider[s], want.model); // [sa fork]
                             doneWith(want.model);
                         });
                 });
