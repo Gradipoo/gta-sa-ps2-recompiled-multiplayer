@@ -601,7 +601,7 @@
                 for (const OtherPlayer &o : others)
                 {
                     Row r = action(o.name, [o] { net::goToPlayer(o.player, o.name); }, o.where);
-                    r.help = TR_NOOP("Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.");
+                    r.help = TR_NOOP("Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.");
                     rows.push_back(std::move(r));
                 }
                 if (others.empty())

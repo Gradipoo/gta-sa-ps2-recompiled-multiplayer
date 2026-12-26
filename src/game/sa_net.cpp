@@ -1088,9 +1088,9 @@ namespace gtasa::net
                 return trainer::showToast(ui::gametext::trf("{0} is in a building", {who}));
             if (std::hypot(s->pos[0] - me.pos[0], s->pos[1] - me.pos[1], s->pos[2] - me.pos[2]) < kThere)
                 return trainer::showToast(ui::gametext::trf("{0} is right here", {who}));
-            freeroam::placeBeside(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ownPed()), s->pos, [who](const std::string &why) {
+            freeroam::placeBeside(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ownPed()), *s, [who](const std::string &why) {
                 if (!why.empty())
-                    trainer::showToast(ui::gametext::trf("There is no way to {0}: in the air, at sea or too far off", {who})), netLog("go to " + who + ": " + why);
+                    trainer::showToast(ui::gametext::trf("There is no ground to stand on near {0}", {who})), netLog("go to " + who + ": " + why);
             });
         }
         // tells everybody when a hit was the last one
@@ -2162,6 +2162,7 @@ namespace gtasa::net
             if (g_waiting.load(std::memory_order_relaxed))
                 g_lastGameFrame = sa_clock::nowMsF();
             const bool here = trainer::playerReady();
+            freeroam::onTheWay(); // [sa fork]
             if (!g_on.load(std::memory_order_relaxed))
             {
                 { // [sa fork] our co-op's offline tidy-up (the normal card back, held hints): also once the network is off

@@ -2497,7 +2497,7 @@ empty	leer
 not found	nicht gefunden
 wearing	an
 Go to this player	Zu diesem Spieler
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	Setzt dich auf den nächsten Weg neben ihm. Nicht während einer Mission und nicht, solange er in einem Gebäude, in der Luft oder auf See ist.
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	Setzt dich neben ihn, egal wie weit er weg ist. Nicht aus einem Fahrzeug, nicht während einer Mission und nicht, solange er in einem Gebäude ist.
 Go there, kick, block	Hingehen, hinauswerfen, sperren
 Press to go there, kick or block. The four signs behind the name tell two players with the same name apart.	Drücken, um hinzugehen, hinauszuwerfen oder zu sperren. Die vier Zeichen hinter dem Namen unterscheiden zwei Spieler mit gleichem Namen.
 Go there, vote to kick	Hingehen, abstimmen: rauswerfen
@@ -2510,10 +2510,9 @@ Paused	Pausiert
 You can't go to {0} right now	Du kannst gerade nicht zu {0}
 {0} is in a building	{0} ist in einem Gebäude
 {0} is right here	{0} ist gleich hier
-There is no way to {0}: in the air, at sea or too far off	Kein Weg zu {0}: in der Luft, auf See oder zu weit weg
+There is no ground to stand on near {0}	Bei {0} ist kein Boden zum Stehen
 Teleport to a player	Zu einem Spieler teleportieren
 offline	offline
 The others in your online game. Pick one and Enter puts you beside them.	Die anderen in deinem Online-Spiel. Wähle einen aus, Enter setzt dich neben ihn.
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	Setzt dich auf den nächsten Weg neben ihm. Nicht aus einem Fahrzeug, nicht während einer Mission und nicht, solange er in einem Gebäude, in der Luft oder auf See ist.
 Nobody else is in your game yet.	Noch ist niemand sonst in deinem Spiel.
 You are not in an online game. Host or join one under Multiplayer.	Du bist in keinem Online-Spiel. Starte eins oder tritt einem bei, unter Mehrspieler.

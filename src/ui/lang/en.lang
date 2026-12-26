@@ -1412,10 +1412,9 @@ Puts every setting of this page back to its default (buttons and presets are not
 Puts it on CJ now. It stays in the game's save like clothes bought in a shop.	
 Puts on the clothes, haircut and tattoos kept in this outfit.	
 Puts the garage camera back to its first view.	
+Puts you beside them, however far away they are. Not from a vehicle, not during a mission, and not while they are in a building.	
 Puts you in a passenger seat of the closest vehicle.	
 Puts you in the driver's seat of the closest vehicle.	
-Puts you on the next path beside them. Not during a mission, and not while they are in a building, in the air or at sea.	
-Puts you on the next path beside them. Not from a vehicle, not during a mission, and not while they are in a building, in the air or at sea.	
 Quality	
 Quick emotes (dance, wave, flip off, talk, crew emotes...) that people around react to, shared with your co-op friends. G opens the list, N talks.	
 Quick load	
@@ -2009,10 +2008,10 @@ The wingman combo ended.
 There are only PC plug-ins in it. They can't run here.	
 There is a newer autosave ({0}): menu, Saves.	
 There is a newer quick save ({0}): menu, Saves.	
+There is no ground to stand on near {0}	
 There is no meeting point in this version.	
 There is no mods folder to keep profiles for.	
 There is no quick save yet.	
-There is no way to {0}: in the air, at sea or too far off	
 There is only a readme or pictures in it.	
 There was a vote about this player. Wait five minutes.	
 These clothes are CJ's. They show when you are CJ again (Player > Skin > Reset to CJ).	
