@@ -22,6 +22,7 @@ namespace gtasa::net::voice
     constexpr uint32_t kSounds = 400u, kBanks = 1024u; // more than any bank or the game has
     constexpr float kHeard = 40.0f; // metres: the game's own limit
     constexpr double kLateMs = 1500.0;
+    constexpr float kLoud = -3.0f; // decibels: what the game gives its own player's lines
 
     struct Line
     {
@@ -64,7 +65,7 @@ namespace gtasa::net::voice
             if (slot < 0 || slot > 4)
                 return step.done = true, step;
             sa_guest::wr16(speech + kSound, line.sound), sa_guest::wr16(speech + kBank, line.bank), sa_guest::wr16(speech + kContext, line.context);
-            sa_guest::wr16(speech + kSlot, static_cast<uint16_t>(slot)), world::wrf(speech + kVolume, 0.0f), sa_guest::wr8(speech + kTalks, 1);
+            sa_guest::wr16(speech + kSlot, static_cast<uint16_t>(slot)), world::wrf(speech + kVolume, kLoud), sa_guest::wr8(speech + kTalks, 1);
             step.addr = kFnPlay, step.a[0] = speech, step.a[1] = 0, ++g_played;
             return step;
         });
