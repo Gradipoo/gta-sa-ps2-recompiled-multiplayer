@@ -290,7 +290,7 @@ python3 tools/package_appimage.py build --deps /scratch/deps
 
 **On GitHub Actions.** `.github/workflows/linux-appimage.yml` makes the x86-64 image, tries it in a bare container
 (`tools/appimage_check.py`) and attaches it with its `.sha256` to the release of a `v*` tag. For a release that is already out:
-Actions > Linux AppImage > Run workflow, with the tag. It does not build or start the game (that needs a disc).
+Actions > Linux AppImage > Run workflow, with the tag (the source is the branch chosen there; its VERSION must match). It does not build or start the game (that needs a disc).
 
 The ARM64 image is made the same way on an ARM64 Linux machine or container (Docker on an Apple Silicon Mac runs one at full
 speed), with that machine's own libraries and lock file, `tools/appimage/lock-aarch64.json`:
