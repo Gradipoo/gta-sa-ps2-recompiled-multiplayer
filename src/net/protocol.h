@@ -61,7 +61,7 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 113; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots; 112: CrowdOne::Crouched, Cowers, flinches, PlayerState::view; 113: story markers with their entrance
+    constexpr uint16_t kProtocol = 114; // [sa fork] ours count from 110 (upstream's is 9): the two never play together. 110: CrowdOne::Mission; 111: CrowdOne::DriverDead, type, weapon, target, shots; 112: CrowdOne::Crouched, Cowers, flinches, PlayerState::view; 113: story markers with their entrance; 114: falls and hits on the ground among the flinches
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 70;

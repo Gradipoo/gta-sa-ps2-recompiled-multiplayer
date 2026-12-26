@@ -5,6 +5,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "game/sa_net.h"
+#include "game/sa_net_freeroam.h"
 #include "game/sa_net_world.h"
 #include "game/sa_script.h"
 #include "game/sa_storybuild.h"
@@ -281,11 +282,15 @@ namespace gtasa::coopstory
         std::atomic<int> g_ownMax{-1};
         float g_ownCrime = 1.0f;
         bool g_ownAsked = false;
-        void limitsLocked(bool follow)
+        // `open`: between missions while others are here, and in free roam: all six stars. The main script allows four from the start (free roam runs that
+        // part of it as well), a phone call of the story five, the missions of Las Venturas six.
+        void limitsLocked(bool follow, bool open)
         {
             static Clock::time_point again{};
-            const Limits want = follow ? limitsOf(H) : Limits{};
-            if (!follow && g_limits.max < 0 && g_limits.crime < 0 && !g_ownAsked)
+            Limits want = follow ? limitsOf(H) : Limits{};
+            if (open && !follow)
+                want.max = 6;
+            if (!follow && !open && g_limits.max < 0 && g_limits.crime < 0 && !g_ownAsked)
                 return;
             if (!trainer::playerReady())
                 return;
@@ -297,7 +302,7 @@ namespace gtasa::coopstory
             if (want.max >= 0 && g_ownMax.load() >= 0 && (want.max != g_limits.max || due) && trainer::setMaxWanted(want.max))
             {
                 if (want.max != g_limits.max)
-                    std::fprintf(stderr, "[coopstory] the host's mission: at most %d stars (own: %d)\n", want.max, g_ownMax.load());
+                    std::fprintf(stderr, "[coopstory] %s: at most %d stars (own: %d)\n", follow ? "the host's mission" : "online", want.max, g_ownMax.load());
                 g_limits.max = want.max;
             }
             else if (want.max < 0 && g_ownAsked && (g_limits.max < 0 || trainer::setMaxWanted(std::max(0, g_ownMax.load()))))
@@ -692,7 +697,7 @@ namespace gtasa::coopstory
             const bool watches = g_watch.load(std::memory_order_relaxed);
             const bool hears = g_online && !g_host && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
             const bool follows = hears && (H.flags & kOnMission) && L.mission < 0;
-            limitsLocked(follows), doorsLocked(follows), riotsLocked(hears);
+            limitsLocked(follows, (g_online || net::freeroam::freeroamChosen()) && L.mission < 0), doorsLocked(follows), riotsLocked(hears);
             build::frame(follows); // [sa fork]
             if (!g_online || g_host)
                 hud::frame(false), props::frame(false), marks::frame(false), scene::frame(scene::Host::Gone, g_pos, H.area, watches);

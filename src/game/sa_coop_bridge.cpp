@@ -20,6 +20,8 @@
 #include "game/sa_net_sprayfee.h"
 #include "game/sa_net_swing.h"
 #include "game/sa_net_flinch.h"
+#include "game/sa_net_train.h"
+#include "game/sa_net_voice.h"
 #include "game/sa_net_walk.h"
 #include "util/clock.h"
 #include "game/sa_net_crowd.h"
@@ -58,7 +60,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31, kSong = 32; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31, kSong = 32, kVoice = 33, kTrain = 34; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -285,6 +287,8 @@ namespace gtasa::net::coop
             case kDensity: densityHeard(from, body); break;
             case kModNames: modnames::heard(from, body); break;
             case kGear: gearHeard(from, body); break;
+            case kVoice: voice::heard(body, g_seats[from].body, sa_clock::nowMsF()); break;
+            case kTrain: train::heard(from, body, sa_clock::nowMsF()); break;
             case kSong: radio::songHeard(from, body, sa_clock::nowMsF()); break;
             case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0, g_siren[from] = (body[0] & 2) != 0; break;
             default: break;
@@ -386,7 +390,7 @@ namespace gtasa::net::coop
                 forgetPlayer(p);
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             if (g_seats[p].member && !seats[p].member) // the marker and the clothes stay until they leave: whoever sits there next starts clean
-                marks::forget(p), g_looks[p] = {};
+                marks::forget(p), train::forget(p), g_looks[p] = {};
         std::copy(std::begin(seats), std::end(seats), g_seats);
         if (!in)
         {
@@ -416,7 +420,7 @@ namespace gtasa::net::coop
             g_myLook = {}, g_lookSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_damage[p] = {}, g_matching[p] = {}, marks::forget(p), modnames::g_theirs[p] = {};
-            carlook::forget(-1), tow::forget(-1), moves::forget(-1), riders::forget(-1), radio::forget(-1);
+            carlook::forget(-1), tow::forget(-1), moves::forget(-1), riders::forget(-1), radio::forget(-1), train::forget(-1);
             g_myDamage = {}, g_damageSentAt = -1e9;
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0, acts::forget(p);
@@ -547,6 +551,16 @@ namespace gtasa::net::coop
                 put(kRiders, b, toAll, send);
         }
         put(kSwing, flinch::tell(own >= 0 && seats[own].here && !seats[own].inVehicle && !seats[own].down ? sa_guest::rd32(a::kPlayersPed) : 0), toAll, send);
+        put(kVoice, voice::tell(own >= 0 && seats[own].here ? sa_guest::rd32(a::kPlayersPed) : 0), toAll, send);
+        {
+            train::Player who[sa_net::kMaxPlayers];
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                who[p] = {seats[p].here, seats[p].still, {seats[p].x, seats[p].y, seats[p].z}, seats[p].area};
+            std::vector<train::Body> trains;
+            train::frame(own, who, sa_clock::nowMsF(), trains);
+            for (const auto &b : trains)
+                put(kTrain, b, toAll, send);
+        }
         put(kSwing, swing::tell(), toAll, send), put(kSwing, walk::tell(sa_clock::nowMsF()), toAll, send);
         {
             std::vector<sa_net::things::Fire> others;

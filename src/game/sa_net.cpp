@@ -47,6 +47,8 @@
 #include "game/sa_net_spray.h"
 #include "game/sa_net_moves.h"
 #include "game/sa_net_tow.h"
+#include "game/sa_net_train.h"
+#include "game/sa_net_voice.h"
 #include "game/sa_net_watch.h"
 #include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
@@ -1981,7 +1983,7 @@ namespace gtasa::net
             int32_t cars[sa_net::kMaxPlayers] = {};
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 cars[p] = g_ghosts[p].body == Body::Car ? g_ghosts[p].car : 0;
-            return t + crowd::report() + moves::report(cars) + tow::report();
+            return t + crowd::report() + moves::report(cars) + tow::report() + train::report() + voice::report();
         }
 
         std::string playerName(int p)
