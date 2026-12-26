@@ -1796,6 +1796,47 @@ namespace gtasa::net::crowd
                 if (const Copy &c = it->second; c.car == h)
                     return c.busy || c.dead || shut(c.is) ? void() : takeCopy(it, at.now);
         }
+        // [sa fork] Whom this player has pulled out of a car. The game now and then lets them come back and pull the player out in turn: with a friend who
+        // is getting into the same car, one of the two then stood outside. With a friend near they run away instead. Not the police, the gangs or
+        // anybody during this player's own mission.
+        struct Robbed
+        {
+            int32_t ped = 0, car = 0;
+            double until = 0, outAt = 0;
+            bool sent = false;
+        };
+        std::vector<Robbed> g_robbed;
+        void sendRobbedOff(const Around &at)
+        {
+            constexpr double kComesBack = 15000.0, kStandsUp = 1500.0;
+            const uint32_t me = rd32(a::kPlayersPed), in = vehicleOf(me), task = in ? 0 : taskOf(me, n::kEnterAsDriverVtbl), to = task ? rd32(task + n::kEnterVehicle) : 0;
+            const uint32_t driver = to ? rd32(to + n::kVehDriver) : 0;
+            if (const int32_t h = sa_guest::inRam(driver, n::kPedPoolStride) && driver != me ? scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, driver) : 0; h && !g_foreignPeds.count(h) && !onJob())
+                if (const uint32_t type = rd32(driver + n::kPedType); (type < 6 || type > 16) && std::any_of(g_friends.begin(), g_friends.end(), [&](const auto &f) { return metresApart(f.data(), at.me.pos) < 40.0f; }))
+                {
+                    const int32_t car = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, to);
+                    const auto known = std::find_if(g_robbed.begin(), g_robbed.end(), [h](const Robbed &r) { return r.ped == h; });
+                    if (known == g_robbed.end())
+                        g_robbed.push_back({h, car, at.now + kComesBack});
+                    else if (!known->outAt)
+                        known->car = car, known->until = at.now + kComesBack;
+                }
+            std::erase_if(g_robbed, [&](Robbed &r) {
+                const uint32_t who = pedOf(r.ped), car = who ? vehicleOf(who) : 0;
+                if (!who || !(rdf(who + n::kPedHealth) > 0.0f) || at.now > r.until || r.until - at.now > kComesBack + 1000.0 || onJob())
+                    return true;
+                if (car)
+                    return car != carOf(r.car); // still at the wheel: the player may have thought better of it
+                if (!r.outAt)
+                    r.outAt = at.now;
+                calm::g_people.insert(who); // nothing else crosses its mind (sa_net_calm.h)
+                float pos[3];
+                entityPosition(who, pos);
+                if (!r.sent && at.now - r.outAt > kStandsUp && !offFeet(who) && tryRun(kClearTasks, {i(r.ped)}))
+                    r.sent = true, takeLog("runs from the car", 0, r.ped), run(kFleePoint, {i(r.ped), f(at.me.pos[0]), f(at.me.pos[1]), f(at.me.pos[2]), f(60.0f), i(15000)});
+                return false;
+            });
+        }
         // [sa fork] into this player's group; `then` (may be null) hears whether they are in it
         void joinGroup(int32_t ped, std::function<void(bool)> then)
         {
@@ -2034,6 +2075,10 @@ namespace gtasa::net::crowd
             }
         for (const auto &[ped, w] : g_pulled)
             calm::g_people.insert(pedOf(ped));
+        if (at.connected)
+            sendRobbedOff(at);
+        else
+            g_robbed.clear();
         if (!g_copies.empty())
         {
             const bool many = 1 + std::count(at.seen, at.seen + sa_net::kMaxPlayers, true) >= kManyPlayers;
@@ -2455,7 +2500,7 @@ namespace gtasa::net::crowd
         ++g_world;
         std::fill(std::begin(g_behind), std::end(g_behind), Behind{});
         g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_answers.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
-        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear(), g_walks.clear(), g_pulled.clear(), g_lostTo = -1;
+        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear(), g_walks.clear(), g_pulled.clear(), g_robbed.clear(), g_lostTo = -1;
         std::fill(std::begin(g_pulls), std::end(g_pulls), Pulls{});
         g_making = 0, g_told = 0, lying::g_people.clear(), calm::g_people.clear();
         g_makesOwn = true;
