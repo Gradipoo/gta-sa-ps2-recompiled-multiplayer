@@ -1208,6 +1208,8 @@ namespace gtasa::emotes
                 if (!car && ((!loaded && age < kLoadMs) || (!stands && age < kStandMs)))
                     continue;
                 w.on = false;
+                if (!loaded)
+                    std::fprintf(stderr, "[emotes] player %d's emote %d: its animation did not load in %d ms, a stand-in is shown (interior %u)\n", p, w.emote, kLoadMs, sa_guest::rd32(::gtasa::addr::kCurrArea));
                 playEmote(p, ped, w.emote, w.variant, car);
                 if (!car)
                     keepLook(p, 500, def(w.emote).ms + 1500);
