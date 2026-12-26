@@ -38,7 +38,7 @@ namespace gtasa::cheats
         Kind kind;
     };
     inline constexpr int kFast = 12, kSlow = 13, kDriveBy = 73;
-    // dup-ok: a data table
+    // dup-ok: a table of the game's cheat slots, not code
     inline constexpr Cheat kCheats[] = {
         {0, 0, Kind::Once}, {1, 1, Kind::Once}, {2, 2, Kind::Once}, {3, 3, Kind::Once}, {4, 4, Kind::Once}, {5, 5, Kind::Once},
         {6, 6, Kind::Sky}, {7, 7, Kind::Sky}, {8, 8, Kind::Sky}, {9, 9, Kind::Sky}, {10, 10, Kind::Sky},
