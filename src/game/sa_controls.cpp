@@ -1400,7 +1400,7 @@ namespace gtasa::controls
             }
             // [sa] STEADYCAM: holds the follow camera when neither mouse nor touch does
             bool steady = false, synth = false, freeA = false, freeB = false;
-            if (isActive && steadyCameraOn() && !controlsDisabledByGame() && !gtasa::trainer::freecamActive() && !gtasa::tuning::inputActive())
+            if (isActive && steadyCameraOn() && !controlsDisabledByGame() && !gtasa::coopstory::cameraIsHosts() && !gtasa::trainer::freecamActive() && !gtasa::tuning::inputActive())
             {
                 int16_t m = 0;
                 std::memcpy(&m, g_ram + cam + kCamMode, 2);
@@ -2348,7 +2348,7 @@ namespace gtasa::controls
             if (injActive)
                 g_injHold.fetch_sub(1, std::memory_order_relaxed);
             // [sa] cutscene / scripted scene: no mouse camera (the trainer's free camera keeps the mouse)
-            const bool gameLocked = controlsDisabledByGame() && !gtasa::trainer::freecamActive();
+            const bool gameLocked = (controlsDisabledByGame() || gtasa::coopstory::cameraIsHosts()) && !gtasa::trainer::freecamActive();
             if (gameLocked)
                 g_ho.on = false; // and no hand-over turning the game's scripted view back to where the mouse left it
             // [sa] GYRO: the pad's / the phone's gyroscope as mouse counts (gyro_aim.h), taken every poll so none piles up; the
@@ -2537,7 +2537,7 @@ namespace gtasa::controls
                 lx = ly = rx = ry = 0.0f;
             }
             btns &= static_cast<uint16_t>(~g_forceBtns.load(std::memory_order_relaxed));
-            gtasa::coopstory::padFilter(btns, PAD_CROSS); // [sa fork] online: skipping a shared cutscene is a vote (sa_coopstory.h)
+            gtasa::coopstory::padFilter(btns, PAD_CROSS, PAD_SELECT); // [sa fork] online: skipping a shared cutscene is a vote (sa_coopstory.h)
 #if SA_FORK_COOP
             if (ctx != Context::OnFoot && ctx != Context::Menu && ctx != Context::Aircraft)
                 gtasa::net::padFilter(btns, PAD_UP, PAD_DOWN); // [sa fork] online: a passenger of another player's car has the driver's radio

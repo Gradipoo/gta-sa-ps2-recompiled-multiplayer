@@ -18,7 +18,7 @@ namespace gtasa::coopstory::scene
     namespace
     {
         constexpr uint16_t kFixedCamera = 0x015F, kLookAtPoint = 0x0160, kLookAtCar = 0x0158, kLookAtChar = 0x0159, kRestore = 0x015A, kRestoreCut = 0x02EB;
-        constexpr uint16_t kCameraMoves = 0x0936, kFade = 0x016A, kBars = 0x02A3, kControl = 0x01B4;
+        constexpr uint16_t kCameraMoves = 0x0936, kFade = 0x016A, kBars = 0x02A3;
         constexpr uint16_t kSelectArea = 0x04BB, kCharArea = 0x0860, kNeedGround = 0x04E4, kLoadScene = 0x03CB, kPutChar = 0x00A1, kFreeze = 0x04D7, kGroundAt = 0x02CE;
         constexpr double kEveryMs = 66.0, kAgainMs = 1000.0, kSilentMs = 2500.0, kDarkMs = 8000.0;
         constexpr float kSeenWithin = 220.0f; // of this player: further away nothing is loaded here
@@ -34,7 +34,7 @@ namespace gtasa::coopstory::scene
         bool g_have = false, g_first = true;
         double g_heardAt = -1e9;
         uint8_t g_fadesHere = 0;
-        bool g_darkHere = false, g_barsHere = false, g_held = false;
+        bool g_darkHere = false, g_barsHere = false;
         double g_darkAt = 0;
         std::mutex g_viewMu; // the camera's
         struct View
@@ -56,27 +56,19 @@ namespace gtasa::coopstory::scene
 
         int32_t me() { return scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, rd32(a::kPlayersPed)); }
         float across(const float x[3], const float y[3]) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; }
-        void hold(bool on)
-        {
-            if (on != g_held)
-                g_held = on, run(kControl, {i(0), i(on ? 0 : 1)});
-        }
-        // A scene may begin while a cutscene is still being cleared away, which gives the controls back and takes the bars off.
-        void holdAgain(double now)
+        // A scene may begin while a cutscene is still being cleared away, which takes the bars off.
+        void barsAgain(double now)
         {
             static double next = 0;
             if (now < next && next - now < 1000.0)
                 return;
             next = now + 200.0;
-            if (g_held && !sa_guest::rd16(a::kPad0DisableControls))
-                run(kControl, {i(0), i(0)});
             if (g_barsHere && !sa_guest::rd8(a::kTheCamera + 0x3Du))
                 run(kBars, {i(1)});
         }
         void stop()
         {
             g_showing = false;
-            hold(false);
             if (g_barsHere)
                 g_barsHere = false, run(kBars, {i(0)});
         }
@@ -269,8 +261,6 @@ namespace gtasa::coopstory::scene
     {
         const double now = sa_clock::nowMsF();
         const bool follows = host == Host::Mission;
-        if (host == Host::Cutscene && watches)
-            g_held = false; // held by the cutscene from now on, which gives the controls back
         if (!follows || !g_have || now - g_heardAt > kSilentMs)
         {
             stop(), lightAgain();
@@ -299,10 +289,9 @@ namespace gtasa::coopstory::scene
             g_showing = shows, g_scenes += shows;
             std::fprintf(stderr, "[coopstory] the mission's camera scene %s here\n", shows ? "shows" : "ends");
         }
-        hold(shows);
         if (const bool bars = shows && g_is.flags & Bars; bars != g_barsHere)
             g_barsHere = bars, run(kBars, {i(bars)});
-        holdAgain(now);
+        barsAgain(now);
         return follow(at, area, now);
     }
     bool camera(float src[3], float front[3], float up[3], float &fov)
@@ -321,9 +310,10 @@ namespace gtasa::coopstory::scene
         fov = g_from.fov + (g_to.fov - g_from.fov) * t;
         return true;
     }
+    bool shows() { return g_showing.load(std::memory_order_relaxed); }
     void worldGone()
     {
-        g_showing = false, g_held = g_darkHere = g_barsHere = false, g_have = false, g_first = true, g_way = Way::Out, g_outAt = -1e9, g_arrives = -1e9, g_silentFrom = g_hostOut = 0;
+        g_showing = false, g_darkHere = g_barsHere = false, g_have = false, g_first = true, g_way = Way::Out, g_outAt = -1e9, g_arrives = -1e9, g_silentFrom = g_hostOut = 0;
     }
     std::string report()
     {

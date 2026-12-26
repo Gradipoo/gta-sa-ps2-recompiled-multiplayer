@@ -154,6 +154,7 @@ namespace gtasa::net
             walk::Shown walks;
             spray::Stream stream;
             bool two = false; // it was told to carry two guns
+            bool unseen = false; // [sa fork] the host's, while an actor plays CJ in their cutscene here
             bool thin = false; // nothing touches it: the own player stands inside it
             bool wreck = false; // its car has exploded
             bool through = true; // nothing between it and this player touches or hurts: one of them has finished a race, or they were in one another when that ended (or it was made)
@@ -1395,6 +1396,11 @@ namespace gtasa::net
             turnPerson(ped, s->heading);
             placeEntity(ped, to.pos, to.vel), touch::wasPlaced(g.soft, ped);
             letOut(g, *s);
+            if (const bool unseen = p == 0 && coopstory::hostIsActor(); unseen || g.unseen) // [sa fork]
+            {
+                const uint8_t is = static_cast<uint8_t>(sa_guest::rd8(ped + n::kEntFlags)), bit = a::cutscene::kEntVisible;
+                g.unseen = unseen, sa_guest::wr8(ped + n::kEntFlags, static_cast<uint8_t>(unseen ? is & ~bit : is | bit));
+            }
             if (std::hypot(s->vel[0], s->vel[1]) > 0.5f)
                 g.facing = s->heading;
             else if ((std::fabs(sa_net::Interpolator::wrapAngle(s->heading - g.facing)) > 0.03f || (sa_net::acts::rides(acts::g_heard[p].is.is) && now >= g.turnAgain + 100.0)) && now >= g.turnAgain) // again and again at a car's door: turned wrong they get in beside it
@@ -2288,7 +2294,7 @@ namespace gtasa::net
             {
                 touch::lookAtPlayer(now);
                 for (const sa_net::ModEvent &e : hits)
-                    if (coopstory::inScene()) // [sa fork] this CJ stands in a cutscene while the others walk around
+                    if (coopstory::inScene()) // [sa fork] nobody is hurt or pushed in a cutscene
                         continue;
                     else if (e.id == crowd::kEventPush)
                         takePush(e, me, now);
@@ -2462,7 +2468,7 @@ namespace gtasa::net
                 t.away = std::hypot(others[p].pos[0] - here.pos[0], others[p].pos[1] - here.pos[1], others[p].pos[2] - here.pos[2]);
                 t.riding = g.body == Body::Ride ? g.car == carOfPlayer(own, own) : g_rideCar && g.car == g_rideCar;
                 t.entity = g.body == Body::Foot ? pedOf(g.ped) : carOf(g.car);
-                t.on = t.entity != 0 && !(g.body == Body::Ride && t.riding);
+                t.on = t.entity != 0 && !(g.body == Body::Ride && t.riding) && !g.unseen;
                 t.foot = g.body == Body::Foot;
                 t.health = std::clamp(static_cast<float>(others[p].health) / static_cast<float>(others[p].fullHealth ? others[p].fullHealth : 100), 0.0f, 1.0f);
                 t.is = others[p].flags & PlayerState::Dead ? TR_NOOP("Dead") : others[p].flags & PlayerState::Paused ? TR_NOOP("Paused") : others[p].flags & PlayerState::Wanted ? TR_NOOP("Wanted") : "";

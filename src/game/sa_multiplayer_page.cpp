@@ -513,7 +513,7 @@ namespace ui::mppage
                 const bool watch = settings::value("coop.watch_cutscenes") != 0;
                 const auto flip = [watch](int) { settings::set("coop.watch_cutscenes", watch ? 0 : 1); };
                 r.push_back({Row::Choice, TR_NOOP("Watch the host's cutscenes"), watch ? TR_NOOP("On") : TR_NOOP("Off"),
-                             TR_NOOP("In a friend's story missions. On: you see the cutscenes too. Off: you walk around until they are over."), [flip] { flip(1); }, flip});
+                             TR_NOOP("In a friend's story missions. On: you see the cutscenes and can walk about in them. Off: you only walk around until they are over."), [flip] { flip(1); }, flip});
             }
             r.push_back({Row::Info, TR_NOOP("Co-op mods"), TR_NOOP("F5 > Add-ons > Mods"),
                          TR_NOOP("Emotes, CJ Trash Talk and Wingman. When you host, your switches there count for everyone in the game."), {}, {}});
