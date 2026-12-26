@@ -173,8 +173,14 @@ namespace ui::touchmenu
         return Part::Row;
     }
 
-    Do decide(Kind kind, Part part, bool selected)
+    Do decide(Kind kind, Part part, bool selected, bool mouse)
     {
+        if (mouse) // [sa fork]
+        {
+            selected = true;
+            if (kind == Kind::Toggle && part == Part::Row)
+                return Do::Toggle;
+        }
         switch (part)
         {
         case Part::None: return Do::Nothing;

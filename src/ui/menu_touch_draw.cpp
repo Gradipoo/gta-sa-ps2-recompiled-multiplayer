@@ -97,8 +97,17 @@ namespace ui::touchmenu
         p.down = io.MouseDown[0];
         p.wheel = io.MouseWheel;
         p.moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
+        p.here = true;
         return p;
     }
+
+    namespace
+    {
+        bool g_hoverOn = false;
+        float g_hoverX = 0.0f, g_hoverY = 0.0f;
+    }
+    void hoverAt(bool on, float x, float y) { g_hoverOn = on, g_hoverX = x, g_hoverY = y; }
+    bool hovered(const Rect &r) { return g_hoverOn && r.contains(g_hoverX, g_hoverY); }
 
     void feed(Gesture &g, const Pointer &p)
     {
@@ -112,7 +121,7 @@ namespace ui::touchmenu
         const float s = std::min(r.x1 - r.x0, r.y1 - r.y0) * 0.8f;
         const ImVec2 c(r.cx(), r.cy());
         const ImVec2 a(c.x - s * 0.5f, c.y - s * 0.5f), b(c.x + s * 0.5f, c.y + s * 0.5f);
-        dl->AddRectFilled(a, b, selected ? alpha(accent, 0.22f) : P().control, s * 0.26f);
+        dl->AddRectFilled(a, b, selected ? alpha(accent, enabled && hovered(r) ? 0.5f : 0.22f) : P().control, s * 0.26f);
         dl->AddRect(a, b, selected ? alpha(accent, 0.8f) : P().controlLine, s * 0.26f, 0, std::max(1.0f, theme::metrics().px));
         const float t = s * 0.2f, d = right ? 1.0f : -1.0f;
         const ImU32 ink = enabled ? (selected ? accent : P().text) : alpha(P().dim, 0.5f);
@@ -137,8 +146,8 @@ namespace ui::touchmenu
         const float h = std::min(r.y1 - r.y0, (r.x1 - r.x0)) * 0.78f;
         const Rect b{r.x0 + 2.0f, r.cy() - h * 0.5f, r.x1 - 2.0f, r.cy() + h * 0.5f};
         dl->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), accent, h * 0.3f);
-        const std::string &word = gametext::tr(label); // another language's word may be longer than "Go"
-        const float size = h * 0.48f, w = theme::font()->CalcTextSizeA(size, 1e9f, 0.0f, word.c_str()).x, room = b.x1 - b.x0 - 4.0f;
+        const std::string &word = gametext::tr(label); // another language's word may be longer than "Go"; [sa fork] the mouse's rows are low: a larger share, else it cannot be read
+        const float size = h * (touchMode() ? 0.48f : 0.66f), w = theme::font()->CalcTextSizeA(size, 1e9f, 0.0f, word.c_str()).x, room = b.x1 - b.x0 - 4.0f;
         text(dl, w > room ? size * room / w : size, b, P().onAccent, word.c_str(), 0.5f);
     }
 
@@ -182,8 +191,15 @@ namespace ui::touchmenu
             static int lastFrame = -100;
             static unsigned padWas = 0;
             const int frame = ImGui::GetFrameCount();
-            if (frame == lastFrame)
+            const auto tapDir = [&] {
+                return !gesture.tapped() ? 0 : minus.contains(gesture.downX(), gesture.downY()) ? -1 : plus.contains(gesture.downX(), gesture.downY()) ? 1 : 0;
+            };
+            if (frame == lastFrame) // [sa fork] another panel's header in the same frame (pages side by side): its buttons work too
+            {
+                if (const int d = tapDir())
+                    stepMenuSize(d);
                 return;
+            }
             const bool fresh = frame - lastFrame > 1; // the menu just opened: nothing held counts
             lastFrame = frame;
             const unsigned buttons = padnav::readPlatform().buttons;
@@ -196,8 +212,8 @@ namespace ui::touchmenu
                 gesture.reset();
             feed(gesture, pointer());
             int dir = 0;
-            if (!fresh && gesture.tapped())
-                dir = minus.contains(gesture.downX(), gesture.downY()) ? -1 : plus.contains(gesture.downX(), gesture.downY()) ? 1 : 0;
+            if (!fresh)
+                dir = tapDir();
             if (edge)
                 dir = edge & padnav::pbit(platform::GAMEPAD_RIGHT_STICK) ? 1 : -1;
             if (dir)
@@ -214,7 +230,7 @@ namespace ui::touchmenu
         g_lastCloseFrame = ImGui::GetFrameCount();
         const float s = closeRect.x1 - closeRect.x0;
         auto key = [&](const Rect &r) {
-            dl->AddRectFilled(ImVec2(r.x0 + 3.0f, r.y0 + 3.0f), ImVec2(r.x1 - 3.0f, r.y1 - 3.0f), P().control, s * 0.22f);
+            dl->AddRectFilled(ImVec2(r.x0 + 3.0f, r.y0 + 3.0f), ImVec2(r.x1 - 3.0f, r.y1 - 3.0f), hovered(r) ? alpha(accent, 0.35f) : P().control, s * 0.22f);
             dl->AddRect(ImVec2(r.x0 + 3.0f, r.y0 + 3.0f), ImVec2(r.x1 - 3.0f, r.y1 - 3.0f), P().controlLine, s * 0.22f, 0, std::max(1.0f, theme::metrics().px));
         };
         const float k = s * 0.17f, th = std::max(2.0f, s * 0.06f);
