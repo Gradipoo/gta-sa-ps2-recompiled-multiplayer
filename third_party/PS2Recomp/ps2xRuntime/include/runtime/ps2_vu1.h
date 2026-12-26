@@ -2,6 +2,7 @@
 #define PS2_VU1_H
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 

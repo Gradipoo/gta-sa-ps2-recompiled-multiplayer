@@ -1,0 +1,106 @@
+# The Linux AppImage (x86-64), built on GitHub's Linux machines: the launcher with the compiler, the libraries and the source,
+# for the Steam Deck and any Linux without a compiler (docs/LINUX.md "AppImage"). The game is built on the player's own computer
+# from their own disc; tools/package_appimage.py refuses to pack anything that looks like game data.
+#
+# A tag v*: the image and its .sha256 are attached to the release of that tag (a draft one when there is none yet).
+# Run by hand with a tag (Actions > Linux AppImage > Run workflow): the same for a release that is already out. The source is
+# the branch or tag chosen there, so a fix the image needs can come after the tag; its VERSION has to be the release's.
+# A pull request that changes the packaging: the image is an artifact of the run (Actions > the run > Artifacts).
+name: Linux AppImage
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/linux-appimage.yml"
+      - "tools/package_appimage.py"
+      - "tools/appimage_check.py"
+      - "tools/appimage/**"
+      - "tools/deps.py"
+      - "tools/toolchain.py"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to attach the image to (v0.7.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-appimage-${{ inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: The source is the release's version
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [ "$TAG" = "v$(tr -d '[:space:]' < VERSION)" ] || { echo "::error::VERSION is $(cat VERSION), the release is $TAG"; exit 1; }
+
+      - name: Packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends patchelf squashfs-tools zstd
+
+      # Pinned, and checked against the SHA-256 in tools/appimage/lock.json on every run
+      - name: Cache the downloads
+        uses: actions/cache@v4
+        with:
+          path: build/appimage-cache
+          key: appimage-x64-${{ hashFiles('tools/appimage/lock.json', 'tools/toolchain.py') }}
+
+      - name: Library sources
+        run: python3 tools/deps.py fetch "$RUNNER_TEMP/deps" --platform appimage
+
+      - name: Build the AppImage
+        env:
+          SA_NO_SLOT: "1"
+        run: python3 tools/package_appimage.py build --arch x86_64 --deps "$RUNNER_TEMP/deps"
+
+      - name: The checksum fits
+        run: cd build/appimage && sha256sum -c ./*.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: |
+            build/appimage/*.AppImage
+            build/appimage/*.AppImage.sha256
+          compression-level: 0
+          if-no-files-found: error
+
+      # After the upload, so a failing image can be looked at; the release job waits for it. In a bare Arch container (the Steam Deck's stand-in) with no compiler: the tools, the launcher and its self-test,
+      # the recompiler, the shaders and SDL3 are built with only what the image brings
+      - name: Try the AppImage in a bare container
+        run: python3 tools/appimage_check.py build/appimage/*.AppImage --work "$RUNNER_TEMP/appimage-check"
+
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-appimage
+          path: dist
+      - name: Attach to the release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --verify-tag --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --notes "Built by CI. Publish by hand (docs/RELEASING.md)."
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
