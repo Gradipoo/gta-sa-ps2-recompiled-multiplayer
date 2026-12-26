@@ -122,6 +122,7 @@ namespace gtasa::net::crowd
             double nextDriver = 0, driverDead = 0;
             uint8_t weapon = 0, shots = 0; // [sa fork] in its hand here; how many of its owner's shots were seen here
             bool aims = false, counted = false;
+            double emptyUntil = 0; // [sa fork] somebody is being pulled out of it: nobody new is put into it (pullOut)
             int taker = -1;     // [sa fork] the player who has taken it from its owner, and when that was heard
             double takenAt = 0;
             bool wreck = false; // [sa fork] a car that had blown up before this game had a copy of it
@@ -185,6 +186,28 @@ namespace gtasa::net::crowd
         int g_myNumber = -1; // [sa fork] this player's, as of this frame
         int32_t g_reachFor = 0;
         double g_reachUntil = 0;
+        int g_lostTo = -1; // lostTo()
+        // [sa fork] Somebody whom another player pulls out of a car (pullOut): out of the copy of it, beside its door, until their own game tells of
+        // them on foot; then that copy is this very person. By the person's script handle
+        struct Pulled
+        {
+            int from = 0;
+            uint16_t model = 0;
+            float at[3] = {}, heading = 0;
+            double since = 0;
+            acts::Heard does;
+            acts::Shown shown;
+        };
+        std::unordered_map<int32_t, Pulled> g_pulled;
+        constexpr double kPulledMs = 4000.0; // nobody tells of them: gone
+        struct Pulls // by player: the last pull seen, and until when its car is looked for
+        {
+            uint8_t count = 0;
+            bool known = false;
+            uint8_t act = 0;
+            double until = 0;
+        };
+        Pulls g_pulls[sa_net::kMaxPlayers];
         std::vector<Adopted> g_adopted; // ours now: the game's own care of them begins a little later
         struct Mine
         {
@@ -519,6 +542,8 @@ namespace gtasa::net::crowd
                 g_foreignPeds.insert(c.ped), g_foreignPeds.insert(c.rider.begin(), c.rider.end()), g_foreignCars.insert(c.car);
             for (const Behind &b : g_behind)
                 g_foreignCars.insert(b.car);
+            for (const auto &[ped, w] : g_pulled)
+                g_foreignPeds.insert(ped);
             std::erase_if(g_foreignPeds, [](int32_t h) { return !pedOf(h); });
             std::erase_if(g_foreignCars, [](int32_t h) { return !carOf(h); });
         }
@@ -735,11 +760,11 @@ namespace gtasa::net::crowd
             g_answers.push_back(e);
             g_gone[key] = now + 5000.0;
         }
-        void refuse(const ModEvent &e)
+        void refuse(const ModEvent &e, int has = -1) // has: whose it is, -1: this player's
         {
             ModEvent r;
-            r.to = e.from, r.id = kEventRefused, r.count = 1, r.whole = 1;
-            r.value[0] = e.value[0];
+            r.to = e.from, r.id = kEventRefused, r.count = 2, r.whole = 3;
+            r.value[0] = e.value[0], r.value[1] = static_cast<uint32_t>(has < 0 ? g_myNumber : has);
             g_answers.push_back(r);
             takeLog("said no", e.value[0], 0, e.from);
         }
@@ -809,7 +834,12 @@ namespace gtasa::net::crowd
             if (e.count < 1 || e.from >= sa_net::kMaxPlayers || !at.seen[e.from])
                 return;
             if (e.id == kEventRefused)
-                return giveUp(static_cast<uint32_t>(e.from) << 16 | (e.value[0] & 0xFFFFu));
+            {
+                const uint32_t key = static_cast<uint32_t>(e.from) << 16 | (e.value[0] & 0xFFFFu);
+                if (const auto t = g_took.find(key); t != g_took.end() && t->second.car && e.count == 2 && e.value[1] < static_cast<uint32_t>(sa_net::kMaxPlayers) && static_cast<int>(e.value[1]) != at.own)
+                    g_lostTo = static_cast<int>(e.value[1]); // [sa fork] beside them, then
+                return giveUp(key);
+            }
             if (e.id == kEventTaken && e.count == 2) // [sa fork] from somebody else than this player
             {
                 if (const auto c = g_copies.find((e.value[1] & 0xFFFFu) << 16 | (e.value[0] & 0xFFFFu)); c != g_copies.end() && e.value[1] != e.from)
@@ -820,7 +850,7 @@ namespace gtasa::net::crowd
             if (it == g_mine.end())
             {
                 if (const auto h = g_handed.find(e.value[0]); e.id == kEventTaken && h != g_handed.end() && h->second.to != e.from)
-                    refuse(e);
+                    refuse(e, h->second.to);
                 return;
             }
             const bool isCar = it->first & kCarBit;
@@ -1432,6 +1462,96 @@ namespace gtasa::net::crowd
             run(kPlayAnim, {i(c.ped), Arg::text(m.name), Arg::text(m.block), f(8.0f), i(0), i(0), i(0), i(0), i(-1)});
             c.gait.now = -1, c.gait.until = now + 700.0;
         }
+        // [sa fork] Another player's picture pulls somebody out of the copy of a car: they come out by the same door. Their own game tells only that
+        // the seat is empty, and later of somebody on foot: they were gone at once, and stood in the street a moment later.
+        void pullOut(const Around &at)
+        {
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                Pulls &u = g_pulls[p];
+                const acts::Heard &h = acts::g_heard[p];
+                if (p == at.own || !at.seen[p])
+                {
+                    u = {};
+                    continue;
+                }
+                if (std::exchange(u.known, true) ? u.count != h.is.count : false)
+                    u.act = h.is.is, u.until = at.now - h.at < 1000.0 ? at.now + 500.0 : 0.0;
+                u.count = h.is.count;
+                bool right = false;
+                const uint8_t does = at.now < u.until ? sa_net::acts::pulledBy(u.act, right) : uint8_t{0};
+                const uint32_t who = does && 2 * static_cast<size_t>(p) < at.ghostCount ? pedOf(at.ghosts[2 * p]) : 0;
+                if (!who || vehicleOf(who))
+                    continue;
+                float stands[3], near = 5.0f;
+                entityPosition(who, stands);
+                Copy *from = nullptr;
+                for (auto &[key, c] : g_copies)
+                    if (const uint32_t car = c.is.flags & CrowdOne::Car && !c.busy && !c.dead ? carOf(c.car) : 0)
+                    {
+                        float pos[3];
+                        entityPosition(car, pos);
+                        if (const float d = metresApart(pos, stands); d < near)
+                            near = d, from = &c;
+                    }
+                if (!from)
+                    continue;
+                const uint32_t car = carOf(from->car);
+                int32_t &seat = right && pedOf(from->rider[0]) ? from->rider[0] : from->ped; // a bike has no doors
+                const uint32_t out = pedOf(seat);
+                if (!out || vehicleOf(out) != car || !(rdf(out + n::kPedHealth) > 0.0f))
+                    continue;
+                if (!tryRun(kWarpOut, {i(seat), f(stands[0]), f(stands[1]), f(stands[2])}))
+                    continue; // the command list is full
+                run(kCharCollision, {i(seat), i(0)}); // it stands in the one who pulls
+                Pulled w;
+                w.from = p, w.model = sa_guest::rd16(out + a::kEntModelIndex), w.since = at.now;
+                std::copy(stands, stands + 3, w.at), w.heading = facingOf(car);
+                w.does.is = {does, 1}, w.does.at = at.now, w.does.known = true;
+                g_pulled[seat] = w;
+                takeLog("pulled out", 0, seat, p);
+                seat = 0, from->emptyUntil = at.now + 3000.0, u.until = 0;
+            }
+        }
+        void showPulled(double now)
+        {
+            for (auto it = g_pulled.begin(); it != g_pulled.end();)
+            {
+                Pulled &w = it->second;
+                const int32_t ped = it->first;
+                const uint32_t who = pedOf(ped);
+                if (!who || ((now - w.since > kPulledMs || now < w.since) && tryRun(kDeleteChar, {i(ped)})))
+                {
+                    it = g_pulled.erase(it);
+                    continue;
+                }
+                ++it;
+                if (vehicleOf(who)) // the command that takes them out is on its way
+                    continue;
+                const float still[3] = {};
+                turnPerson(who, w.heading), placeEntity(who, w.at, still);
+                acts::show(w.shown, w.does, ped, now, [ped, world = g_world]() -> acts::Shown * {
+                    const auto p = world == g_world ? g_pulled.find(ped) : g_pulled.end();
+                    return p == g_pulled.end() ? nullptr : &p->second.shown;
+                });
+            }
+        }
+        // their own game tells of them on foot now
+        bool takePulled(uint32_t key, Copy &c, const PlayerState &s, double now)
+        {
+            for (auto it = g_pulled.begin(); it != g_pulled.end(); ++it)
+                if (Pulled &w = it->second; w.from == static_cast<int>(key >> 16) && w.model == c.is.model && metresApart(w.at, s.pos) < 6.0f && pedOf(it->first) && !vehicleOf(pedOf(it->first)))
+                {
+                    c.ped = it->first, c.made = true, c.written = 0, c.crouched = c.cowers = false;
+                    c.weapon = 0, c.aims = c.counted = false, c.swings = c.is.swings;
+                    c.gait = {}, c.gait.now = -1, c.gait.until = std::max(now, w.since + 1200.0); // the last of it plays on
+                    run(kCharCollision, {i(c.ped), i(1)});
+                    takeLog("on foot", key, c.ped);
+                    g_pulled.erase(it);
+                    return true;
+                }
+            return false;
+        }
         void showCopy(uint32_t key, Copy &c, const Around &at, std::vector<ModEvent> &out)
         {
             PlayerState s;
@@ -1458,6 +1578,8 @@ namespace gtasa::net::crowd
                             return;
                         }
                     }
+                if (!isCar && !dead && takePulled(key, c, s, at.now)) // [sa fork]
+                    return;
                 if (near && metresApart(s.pos, at.me.pos) < reachFor(c.is) && !(isCar && comesByHand(key, c)))
                     makeCopy(key, c, s, at.now);
                 return;
@@ -1523,6 +1645,10 @@ namespace gtasa::net::crowd
                     sa_guest::wr8(entity + kVehConsidered, static_cast<uint8_t>(sa_guest::rd8(entity + kVehConsidered) ^ kConsidered));
                 if (const bool siren = c.is.flags & CrowdOne::Siren; siren != sirenOn(entity) && at.now >= c.nextSiren)
                     c.nextSiren = at.now + 1000.0, run(kSiren, {i(c.car), i(siren)});
+                if (!c.is.driver || at.now > c.emptyUntil || at.now + 3000.0 < c.emptyUntil)
+                    c.emptyUntil = 0;
+                if (c.emptyUntil) // [sa fork]
+                    return;
                 if (!c.is.driver || pedOf(c.ped))
                     seatRiders(key, c, entity, at.now, out);
                 if (!c.busy)
@@ -1550,6 +1676,38 @@ namespace gtasa::net::crowd
             armCopy(key, c, s, heading, at);
         }
 
+        // [sa fork] As below, and the other player already sits in theirs: this game's own of the same parking place stood there on, for anybody to get
+        // into. Also while this player is on the way to its door: they lose it to the other one.
+        void clearDriven(const Around &at)
+        {
+            constexpr float kInside = 1.2f;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const size_t k = 2 * static_cast<size_t>(p) + 1;
+                const uint32_t theirs = p != at.own && at.seen[p] && !(at.others[p].flags & PlayerState::Through) && k < at.ghostCount ? carOf(at.ghosts[k]) : 0;
+                if (!theirs)
+                    continue;
+                float pos[3];
+                entityPosition(theirs, pos);
+                const uint32_t me = rd32(a::kPlayersPed);
+                eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
+                    if (car == theirs || g_foreignCars.count(h) || sa_guest::rd8(car + a::kVehMadeBy) != kMadeByParking || garage::keeps(car) || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end() || shownCar(car) != static_cast<int>(sa_guest::rd16(theirs + a::kEntModelIndex)))
+                        return;
+                    float at_[3];
+                    entityPosition(car, at_);
+                    if (metresApart(pos, at_) >= kInside)
+                        return;
+                    for (uint32_t s = 0; s < 9; ++s)
+                        if (rd32(car + n::kVehDriver + 4 * s))
+                            return;
+                    if (const uint32_t task = taskOf(me, n::kEnterAsDriverVtbl); task && rd32(task + n::kEnterVehicle) == car)
+                        run(kClearTasks, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, me))}), g_lostTo = p;
+                    if (tryRun(kDeleteCar, {i(h)}))
+                        takeLog("a double of a driven car", 0, h, p), g_foreignCars.insert(h);
+                });
+            }
+        }
+
         // Two players come near each other: the same parking places are full in both games. The one who follows clears their own car away where a copy
         // of the leader's stands: empty, that no player has driven. [sa fork] Only one that a parking place made, and only the same model: what else
         // stands there may be a player's own, out of a garage, and would be gone for good.
@@ -1557,9 +1715,12 @@ namespace gtasa::net::crowd
         {
             constexpr float kSamePlace = 2.5f, kInEachOther = 1.8f; // another model: only when they stand in each other
             static double next = 0;
-            if (makesOwn() || g_copies.empty() || (at.now < next && next < at.now + 1000.0))
+            if (at.now < next && next < at.now + 1000.0)
                 return;
             next = at.now + 300.0;
+            clearDriven(at);
+            if (makesOwn() || g_copies.empty())
+                return;
             const int leader = g_with[at.own];
             const uint32_t mine = vehicleOf(rd32(a::kPlayersPed));
             eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
@@ -1613,6 +1774,26 @@ namespace gtasa::net::crowd
             if (best == g_copies.end())
                 return;
             takeCopy(best, at.now);
+        }
+        // [sa fork] The button only tells that this player wants a car, and the game picks which one, within ten metres and not always the nearest. The
+        // one it really goes to, or sits in at the wheel, is what counts: another game's becomes this game's own, and nobody else gets this
+        // game's own while its player is on the way, however long that takes.
+        void holdEntered(const Around &at)
+        {
+            const uint32_t me = rd32(a::kPlayersPed), in = vehicleOf(me), task = in ? 0 : taskOf(me, n::kEnterAsDriverVtbl);
+            const uint32_t to = in ? (rd32(in + n::kVehDriver) == me ? in : 0) : task ? rd32(task + n::kEnterVehicle) : 0;
+            const int32_t h = to ? scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, to) : 0;
+            if (!h)
+                return;
+            if (!g_foreignCars.count(h))
+            {
+                if (!in)
+                    g_reachUntil = g_reachFor == h ? std::max(g_reachUntil, at.now + 500.0) : at.now + 500.0, g_reachFor = h;
+                return;
+            }
+            for (auto it = g_copies.begin(); it != g_copies.end(); ++it)
+                if (const Copy &c = it->second; c.car == h)
+                    return c.busy || c.dead || shut(c.is) ? void() : takeCopy(it, at.now);
         }
         // [sa fork] into this player's group; `then` (may be null) hears whether they are in it
         void joinGroup(int32_t ped, std::function<void(bool)> then)
@@ -1798,7 +1979,7 @@ namespace gtasa::net::crowd
             if (const uint32_t car = b.car && at.now > b.until ? carOf(b.car) : 0; car && garage::keeps(car, true)) // [sa fork] its driver has put it away: not this player's as well
                 tryRun(kDeleteCar, {i(b.car)}) ? void(b = {}) : void();
             else if (b.car && (!carOf(b.car) || at.now > b.until))
-                carOf(b.car) && !b.empty ? claim(b.car, at.now) : (carOf(b.car) && vehicleOf(rd32(a::kPlayersPed)) != carOf(b.car) ? run(kDeleteCar, {i(b.car)}) : void(), void(b = {}));
+                carOf(b.car) && (!b.empty || rd32(carOf(b.car) + n::kVehDriver) == rd32(a::kPlayersPed)) ? claim(b.car, at.now) : (carOf(b.car) && vehicleOf(rd32(a::kPlayersPed)) != carOf(b.car) ? run(kDeleteCar, {i(b.car)}) : void(), void(b = {}));
         out.insert(out.end(), g_answers.begin(), g_answers.end()), g_answers.clear();
         for (auto it = g_gone.begin(); it != g_gone.end();)
             it = at.now > it->second ? g_gone.erase(it) : std::next(it);
@@ -1836,7 +2017,8 @@ namespace gtasa::net::crowd
                 c.is = e, c.heard = at.now, c.area = at.me.area;
             }
         if (at.connected)
-            takeOver(at), takeRecruit(at), clearDoubles(at);
+            takeOver(at), holdEntered(at), takeRecruit(at), clearDoubles(at), pullOut(at);
+        showPulled(at.connected ? at.now : 1e300);
         lying::g_people.clear(); // [sa fork] they fly there with the real ones
         for (const auto &[key, c] : g_copies)
             if (const uint32_t ped = c.lies || c.is.acts & CrowdOne::Down ? pedOf(c.ped) : 0)
@@ -1849,6 +2031,8 @@ namespace gtasa::net::crowd
                 for (const int32_t r : c.rider)
                     calm::g_people.insert(pedOf(r));
             }
+        for (const auto &[ped, w] : g_pulled)
+            calm::g_people.insert(pedOf(ped));
         if (!g_copies.empty())
         {
             const bool many = 1 + std::count(at.seen, at.seen + sa_net::kMaxPlayers, true) >= kManyPlayers;
@@ -1983,6 +2167,27 @@ namespace gtasa::net::crowd
                 return car;
             }
         return 0;
+    }
+    int lostTo() { return std::exchange(g_lostTo, -1); }
+    void letGo(int32_t car)
+    {
+        const uint32_t entity = carOf(car), me = rd32(a::kPlayersPed);
+        if (!entity)
+            return;
+        takeLog("another player's too: given up", 0, car);
+        if (vehicleOf(me) == entity)
+        {
+            float pos[3];
+            entityPosition(me, pos);
+            run(kWarpOut, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, me)), f(pos[0]), f(pos[1]), f(pos[2] + 1.0f)});
+        }
+        for (Behind &b : g_behind)
+            if (b.car == car)
+                b = {};
+        std::erase_if(g_adopted, [car](const Adopted &w) { return w.car == car; });
+        std::erase_if(g_took, [car](const auto &t) { return t.second.car == car; });
+        std::replace(g_drove.begin(), g_drove.end(), car, 0);
+        run(kDeleteCar, {i(car)}), g_foreignCars.insert(car); // not told of while it goes
     }
     bool keeps(int32_t car)
     {
@@ -2249,7 +2454,8 @@ namespace gtasa::net::crowd
         ++g_world;
         std::fill(std::begin(g_behind), std::end(g_behind), Behind{});
         g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_handed.clear(), g_took.clear(), g_answers.clear(), g_reachFor = 0, g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear(), g_inherited.clear(), g_lastSent.clear();
-        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear(), g_walks.clear();
+        g_ridersSaid.clear(), g_ridersHeard.clear(), g_riderNews.clear(), g_staying.clear(), g_hurtBy.clear(), g_walks.clear(), g_pulled.clear(), g_lostTo = -1;
+        std::fill(std::begin(g_pulls), std::end(g_pulls), Pulls{});
         g_making = 0, g_told = 0, lying::g_people.clear(), calm::g_people.clear();
         g_makesOwn = true;
     }

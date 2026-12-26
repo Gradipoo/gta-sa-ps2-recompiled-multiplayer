@@ -111,6 +111,18 @@ namespace sa_net::acts
         return 0;
     }
 
+    // Who opens a taken car's door pulls the one inside out: the number of what that person does meanwhile, 0: `act` is not such a pull.
+    // `right`: through the right door
+    inline uint8_t pulledBy(uint8_t act, bool &right)
+    {
+        right = false;
+        if (!rides(act) || !std::strstr(kActs[act].name, "_pullout"))
+            return 0;
+        right = std::strstr(kActs[act].name, "_RHS") != nullptr;
+        const char *block = kActs[act].block;
+        return numberOf(std::strcmp(block, "TRUCK") == 0 ? right ? "TRUCK_jackedRHS" : "TRUCK_jackedLHS" : std::strcmp(block, "BUS") == 0 ? "BUS_jacked_LHS" : right ? "CAR_jackedRHS" : "CAR_jackedLHS");
+    }
+
     struct Now // what somebody does; `count` goes on with every beginning, so that the same one twice is seen twice
     {
         uint8_t is = 0, count = 0;
