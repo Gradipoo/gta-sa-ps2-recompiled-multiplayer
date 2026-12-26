@@ -3,6 +3,7 @@
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402  (tools/mp/paths.py: repo, exe, iso, runs, ports)
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else paths.repo()
 paths.gamectl(REPO)
@@ -31,16 +32,16 @@ try:
         g.skip_cutscenes(240)
     time.sleep(3)
     tp(host, 2495.0, -1686.0, 13.4); tp(j, 2497.0, -1682.0, 13.4); time.sleep(4)
-    print("host:", host.send("net host %d " % paths.port(7796)+"buff", 20)); time.sleep(3)
-    print("join:", j.send("net join 127.0.0.1:%d " % paths.port(7796)+"stubby", 20)); time.sleep(12)
-    print("before: host list:", host.send("puppet list", 20)); print("joiner own:", own(j))
+    print("host:", host.send("net host %d %s" % (paths.port(7796), netview.CODE), 20)); time.sleep(3)
+    print("join:", j.send("net join 127.0.0.1:%d %s" % (paths.port(7796), netview.CODE), 20)); time.sleep(12)
+    print("before: host list:", netview.puppets(host)); print("joiner own:", own(j))
     host.send("screenshot " + os.path.join(shots, "before.png"), 120)
     t0 = time.time()
     j.send("native 0223 %s 0" % handle(j), 10)
     for s in range(1, 16):
         while time.time() - t0 < s:
             time.sleep(0.05)
-        L = host.send("puppet list", 20) or ""
+        L = netview.puppets(host) or ""
         host.send("screenshot " + os.path.join(shots, "dead_%02ds.png" % s), 120)
         m = re.search(r"pos=\S+ hp=\S+ .*?state=\d+ kills=\d+ revives=\d+", L)
         print("+%2ds t=%.1f host puppet: %s | joiner own: %s" % (s, time.time() - t0, m.group(0) if m else L[:300], own(j)), flush=True)

@@ -9,6 +9,7 @@ Exit 0 pass / 1 fail / 2 harness error."""
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else paths.repo()
 paths.gamectl(REPO)
@@ -18,7 +19,6 @@ iso = paths.iso(REPO)
 PORT = paths.port(48650)
 NET = paths.port(7850)
 GX, GY, GZ = 2495.0, -1682.0, 13.4
-NAMES = ["buff", "stubby", "giraffe"]
 run = os.path.join(paths.runs(), time.strftime("%Y%m%d-%H%M%S") + "-vehexitprobe")
 os.makedirs(run)
 
@@ -61,7 +61,7 @@ def dist(a, b):
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 def seat_for(g, pid):
-    st = g.send("net status", 20) or ""
+    st = netview.status(g) or ""
     for m in re.finditer(r"\| player (\d+) active=(\d) puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) veh=(-?\d+)", st):
         if int(m.group(1)) == pid:
             return {"active": int(m.group(2)), "puppet": int(m.group(3)),
@@ -69,11 +69,11 @@ def seat_for(g, pid):
     return None
 
 def puppet_row(g, idx):
-    r = g.send("puppet list", 20) or ""
-    segs = r.split(" | ")[1:]
-    if idx < 0 or idx >= len(segs):
+    r = netview.puppets(g) or ""
+    row = next((seg for seg in r.split(" | ")[1:] if seg.split(" ", 1)[0] == str(idx)), None)
+    if row is None:
         return None
-    d = dict(tok.split("=", 1) for tok in segs[idx].split() if "=" in tok)
+    d = dict(tok.split("=", 1) for tok in row.split() if "=" in tok)
     if "pos" in d:
         d["pos_t"] = tuple(float(x) for x in d["pos"].split(","))
     if "carpos" in d:
@@ -138,9 +138,9 @@ try:
     for i, g in enumerate(games):
         nat(g, "00A1 %s %.2ff %.2ff %.2ff" % (handle(g), GX + 2 * i, GY, GZ))
     time.sleep(2)
-    log("host:", games[0].send("net host %d %s" % (NET, NAMES[0]), 20).strip())
+    log("host:", games[0].send("net host %d %s" % (NET, netview.CODE), 20).strip())
     for i in (1, 2):
-        log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, NAMES[i]), 20).strip())
+        log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20).strip())
     # wait until all 3 see each other with puppets
     t0 = time.time()
     while time.time() - t0 < 45:

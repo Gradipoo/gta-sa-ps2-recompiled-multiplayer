@@ -32,7 +32,7 @@ TYPE_LEN = {1: 4, 2: 2, 3: 2, 4: 1, 5: 2, 6: 4, 7: 6, 8: 6, 9: 8, 0x0A: 2, 0x0B:
 # commands whose handler reads the instruction stream itself ("special" in the arity table): operand count, and whether a
 # list of values ending in a 00 byte follows. Counts were found by decoding the disc's own main.scm to the end.
 SPECIAL = {0x004F: (0, True), 0x0913: (0, True), 0x0180: (1, False), 0x0050: (1, False), 0x03C3: (3, False),
-           0x04F7: (1, False), 0x0151: (1, False), 0x014F: (1, False)}
+           0x04F7: (4, False), 0x0151: (1, False), 0x014F: (1, False), 0x004D: (1, False)}
 
 
 class Bad(Exception):

@@ -7,6 +7,7 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 LATE = "--late" in sys.argv
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402  (tools/mp/paths.py: repo, exe, iso, runs, ports)
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = paths.repo()
 paths.gamectl(REPO)
@@ -32,7 +33,7 @@ def hp(g):
     except Exception as e:  # noqa: BLE001
         return "err " + type(e).__name__
 def pl(g):
-    r = g.send("puppet list", 20) or ""
+    r = netview.puppets(g) or ""
     return re.findall(r"hp=(-?[\d.]+)", r), (re.findall(r"veh=(\w+)", r) or [None])[0]
 def snap(tag, host, j):
     dead = [h for h in pl(j)[0] + pl(host)[0] if float(h) <= 0]
@@ -51,7 +52,7 @@ try:
     assert host.wait(900) and host.wait_player(900), "host boot"
     host.skip_cutscenes(240)
     time.sleep(3)
-    print("host:", host.send("net host %d " % paths.port(7780)+"buff", 20), flush=True)
+    print("host:", host.send("net host %d %s" % (paths.port(7780), netview.CODE), 20), flush=True)
     assert j.wait(900), "joiner boot"
     if LATE:
         assert j.wait_player(900)
@@ -62,7 +63,7 @@ try:
         while ovl(j) != "cutscene.nm" and time.time() - t0 < 600:
             time.sleep(1)
     snap("before join", host, j)
-    print("join:", j.send("net join 127.0.0.1:%d " % paths.port(7780)+"buff", 20), flush=True)
+    print("join:", j.send("net join 127.0.0.1:%d %s" % (paths.port(7780), netview.CODE), 20), flush=True)
     time.sleep(10)
     snap("join+10s", host, j)
     if not LATE:

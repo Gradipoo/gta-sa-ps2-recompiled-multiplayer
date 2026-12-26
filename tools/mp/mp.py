@@ -24,7 +24,8 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOOKS = ["buff", "stubby", "giraffe", "bighead", "weak", "pinhead", "gorilla", "elongated", "shortneck", "normal"]
+sys.path.insert(0, os.path.dirname(HERE))
+import netview  # noqa: E402  (tools/netview.py)
 
 
 def iso_from_ini(repo):
@@ -220,11 +221,11 @@ def main():
             safe(stage, c.g, x0 + dx, y0 + dy, z0)
 
         host = clients[0]
-        host.join_reply = safe(host.g.send, "net host %d %s" % (a.net_port, LOOKS[0]), 30)
+        host.join_reply = safe(host.g.send, "net host %d %s" % (a.net_port, netview.CODE), 30)
         log("host:", host.join_reply)
         time.sleep(3)
         for c in clients[1:]:
-            c.join_reply = safe(c.g.send, "net join 127.0.0.1:%d %s" % (a.net_port, LOOKS[c.i % len(LOOKS)]), 30)
+            c.join_reply = safe(c.g.send, "net join 127.0.0.1:%d %s" % (a.net_port, netview.CODE), 30)
             log("client", c.i, "join:", c.join_reply)
             time.sleep(3)
 
@@ -233,7 +234,7 @@ def main():
         while time.time() - t_join < a.join_timeout:
             ok = True
             for c in clients:
-                st = safe(c.g.send, "net status", 20)
+                st = safe(netview.status, c.g, 20)
                 act = [p for p in net_view(st) if p["active"]]
                 if len(act) != n - 1:
                     ok = False
@@ -262,8 +263,8 @@ def main():
             m1, m2 = re.match(r"ok (\d+)", t1 or ""), re.match(r"ok (\d+)", t2 or "")
             r["game_frames_per_s"] = (int(m2.group(1)) - int(m1.group(1))) / 2.0 if m1 and m2 else None
             r["frames_advancing"] = bool(m1 and m2 and int(m2.group(1)) > int(m1.group(1)))
-            r["net_status"] = safe(c.g.send, "net status", 20)
-            r["puppet_list"] = safe(c.g.send, "puppet list", 20)
+            r["net_status"] = safe(netview.status, c.g, 20)
+            r["puppet_list"] = safe(netview.puppets, c.g, 20)
             r["networld"] = safe(c.g.send, "networld", 20)
             r["trainer_status"] = safe(c.g.send, "trainer status", 20)
             fps, host_fps, frame_ms, audio_ms = [], [], [], []
@@ -336,7 +337,7 @@ def main():
                 time.sleep(8)
                 for d in clients:
                     if d.result.get("alive"):
-                        hps = re.findall(r"hp=(-?[\d.]+)", safe(d.g.send, "puppet list", 20) or "")
+                        hps = re.findall(r"hp=(-?[\d.]+)", safe(netview.puppets, d.g, 20) or "")
                         if any(float(h) <= 0 for h in hps):
                             summary["failures"].append("c%d sees a dead puppet (hp %s) after c%d's cutscene" % (d.i, hps, c.i))
     except BaseException as e:  # noqa: BLE001
@@ -350,7 +351,7 @@ def main():
             safe(c.g.stop)
         # anything still running from this run dir (the copied binaries live there)
         try:
-            out = subprocess.run(["pgrep", "-f", run], capture_output=True, text=True).stdout.split()
+            out = [] if os.name == "nt" else subprocess.run(["pgrep", "-f", run], capture_output=True, text=True).stdout.split()
             for pid in out:
                 if int(pid) != os.getpid():
                     os.kill(int(pid), signal.SIGKILL)

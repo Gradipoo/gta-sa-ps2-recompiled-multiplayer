@@ -3,6 +3,7 @@
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402  (tools/mp/paths.py: repo, exe, iso, runs, ports)
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else paths.repo()
 paths.gamectl(REPO)
@@ -26,7 +27,7 @@ def hpof(o):
     m = re.search(r"(-?\d+)", o[1].split(" ", 1)[1] if " " in o[1] else "")
     return float(m.group(1)) if m else None
 def lst(g):
-    L = g.send("puppet list", 20) or ""
+    L = netview.puppets(g) or ""
     return L[5:520]
 games = []
 try:
@@ -37,8 +38,8 @@ try:
         g.skip_cutscenes(240)
     time.sleep(3)
     tp(host, 2495.0, -1686.0, 13.4); tp(j, 2497.0, -1682.0, 13.4); time.sleep(4)
-    print("host:", host.send("net host %d buff" % paths.port(7797), 20)); time.sleep(3)
-    print("join:", j.send("net join 127.0.0.1:%d stubby" % paths.port(7797), 20)); time.sleep(12)
+    print("host:", host.send("net host %d %s" % (paths.port(7797), netview.CODE), 20)); time.sleep(3)
+    print("join:", j.send("net join 127.0.0.1:%d %s" % (paths.port(7797), netview.CODE), 20)); time.sleep(12)
     print("veh:", j.send("trainer veh 400 drive", 20)); time.sleep(6)
     print("joiner incar:", j.send("native 00DF %s" % handle(j), 10), "ctx:", j.send("ctx", 10))
     o = own(j)[0].split()

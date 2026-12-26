@@ -16,6 +16,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
+import netview  # noqa: E402
 import sa_paths  # noqa: E402
 
 # Pershing Square: busy (a full street of people) and away from Grove Street, whose arrival cutscene the opening mission still
@@ -80,12 +81,12 @@ def main():
         host.send("trainer tp %.1f %.1f %.1f 0" % (x, y, z))
         join.send("trainer tp %.1f %.1f %.1f 0" % (x + 3.0, y, z))
         time.sleep(4)
-        check(host.send("net host").startswith("ok"), "host")
-        check(join.send("net join local").startswith("ok"), "join on this computer")
+        check(host.send("net host 7788 " + netview.CODE).startswith("ok"), "host")
+        check(join.send("net join 127.0.0.1:7788 " + netview.CODE).startswith("ok"), "join on this computer")
         t0 = time.time()
-        while time.time() - t0 < 60 and field(join.send("net status"), "me") in (None, "-1"):
+        while time.time() - t0 < 60 and field(netview.status(join), "me") in (None, "-1"):
             time.sleep(1)
-        check(field(join.send("net status"), "me") == "1", "joined as player 1")
+        check(field(netview.status(join), "me") == "1", "joined as player 1")
         time.sleep(8)  # the puppets appear, the settings are read
         hs = host.send("trashtalk")
         check(field(hs, "mine") == "1" and field(hs, "session") == "1", "host: the mod's Enabled setting is read and on: " + hs[:120])

@@ -6,6 +6,7 @@ Exit 0 pass / 1 fail / 2 error."""
 import os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402  (tools/mp/paths.py: repo, exe, iso, runs, ports)
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else paths.repo()
 paths.gamectl(REPO)
@@ -33,7 +34,7 @@ try:
     assert host.wait(900) and host.wait_player(900), "host boot"
     host.skip_cutscenes(240)
     time.sleep(3)
-    print("host:", host.send("net host %d " % paths.port(7780)+"buff", 20), flush=True)
+    print("host:", host.send("net host %d %s" % (paths.port(7780), netview.CODE), 20), flush=True)
     assert joiner.wait(900), "joiner boot"
     t0 = time.time()
     while ovl(joiner) != "cutscene.nm" and time.time() - t0 < 600:
@@ -41,7 +42,7 @@ try:
     print("joiner overlay:", repr(ovl(joiner)), flush=True)
     if ovl(joiner) != "cutscene.nm":
         raise RuntimeError("the joiner never had cutscene.nm loaded")
-    print("join:", joiner.send("net join 127.0.0.1:%d " % paths.port(7780)+"buff", 20), flush=True)
+    print("join:", joiner.send("net join 127.0.0.1:%d %s" % (paths.port(7780), netview.CODE), 20), flush=True)
     t0 = time.time()
     while "held back while cutscene.nm" not in text(joiner) and time.time() - t0 < 60:
         time.sleep(1)
@@ -57,12 +58,12 @@ try:
         time.sleep(1)
     time.sleep(5)
     t = text(joiner)
-    print("posted again:", t.count("held-back look(s) posted again"), "puppets:", (joiner.send("puppet list", 20) or "")[:60], flush=True)
+    print("posted again:", t.count("held-back look(s) posted again"), "puppets:", (netview.puppets(joiner) or "")[:60], flush=True)
     if "held-back look(s) posted again" not in t:
         fails.append("the held-back looks were never posted again")
     time.sleep(10)  # puppet hp=0 regression (12/15): a puppet that fell with no collision died on the first ground after the cutscene
     for g, name in ((host, "host"), (joiner, "joiner")):
-        hps = re.findall(r"hp=(-?[\d.]+)", g.send("puppet list", 20) or "")
+        hps = re.findall(r"hp=(-?[\d.]+)", netview.puppets(g) or "")
         print(name, "sees puppet hp:", hps, flush=True)
         if not hps or any(float(h) <= 0 for h in hps):
             fails.append("%s sees a dead puppet (hp %s) while its player is alive" % (name, hps))

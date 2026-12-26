@@ -13,6 +13,7 @@ Exit 0 pass / 1 fail / 2 harness error."""
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 REPO = paths.repo()
 paths.gamectl(REPO)
@@ -55,20 +56,20 @@ def own_pos(g):
     return None
 
 def seat(g, pid):
-    st = g.send("net status", 20) or ""
+    st = netview.status(g) or ""
     m = re.search(r"\| player %d active=(\d) puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+).*?states=(\d+)" % pid, st)
     if not m:
         return None
     return {"active": int(m.group(1)), "puppet": int(m.group(2)), "pos": tuple(float(m.group(k)) for k in (3, 4, 5)), "states": int(m.group(6))}
 
 def pup_pos(g, idx):
-    r = g.send("puppet list", 20) or ""
+    r = netview.puppets(g) or ""
     m = re.search(r"\| %d ped=\S+ pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)" % idx, r)
     return tuple(float(v) for v in m.groups()) if m else None
 
 def find_id(host, mover):
     wp = own_pos(mover)
-    st = host.send("net status", 20) or ""
+    st = netview.status(host) or ""
     for m in re.finditer(r"\| player (\d+) active=1 puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+)", st):
         if wp and math.hypot(float(m.group(3)) - wp[0], float(m.group(4)) - wp[1]) < 1.5 and int(m.group(1)) != 0:
             return int(m.group(1))
@@ -86,9 +87,9 @@ try:
     for i, g in enumerate(games):
         g.send("native 00A1 %s %.2ff %.2ff 13.4f" % (handle(g), 2495.0 + 2 * i, -1682.0), 10)
     time.sleep(3)
-    print("host:", host.send("net host %d buff" % NET, 20), flush=True); time.sleep(3)
-    print("mover join:", mv.send("net join 127.0.0.1:%d stubby" % NET, 20), flush=True); time.sleep(3)
-    print("observer join:", ob.send("net join 127.0.0.1:%d giraffe" % NET, 20), flush=True); time.sleep(12)
+    print("host:", host.send("net host %d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(3)
+    print("mover join:", mv.send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(3)
+    print("observer join:", ob.send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(12)
     print("drop bye:", DROPBYE, flush=True)
     rc = 0
     mh = handle(mv)
@@ -100,7 +101,7 @@ try:
         print(tag, "seat before leave:", pid_before, "host:", seat(host, pid_before) if pid_before else None, flush=True)
         print(tag, "leave:", mv.send("net leave", 20), flush=True)
         time.sleep(2)
-        print(tag, "rejoin:", mv.send("net join 127.0.0.1:%d stubby" % NET, 20), flush=True)
+        print(tag, "rejoin:", mv.send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20), flush=True)
         time.sleep(4)
         mv.send("native 00A1 %s %.2ff %.2ff %.2ff" % (mh, RX0, RY, RZ), 10)
         time.sleep(2)
@@ -111,7 +112,7 @@ try:
             # states count is lowest (it started again from 0).
             wp = own_pos(mv)
             cands = []
-            for m in re.finditer(r"\| player (\d+) active=1 puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+)", host.send("net status", 20) or ""):
+            for m in re.finditer(r"\| player (\d+) active=1 puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+)", netview.status(host) or ""):
                 i = int(m.group(1))
                 if i != 0 and wp and math.hypot(float(m.group(3)) - wp[0], float(m.group(4)) - wp[1]) < 1.5:
                     s = seat(host, i)
@@ -120,8 +121,8 @@ try:
             if cands:
                 pid = min(cands)[1]
         print(tag, "seat after rejoin:", pid, flush=True)
-        print(tag, "host status after rejoin:", host.send("net status", 20), flush=True)
-        print(tag, "obs status after rejoin:", ob.send("net status", 20), flush=True)
+        print(tag, "host status after rejoin:", netview.status(host), flush=True)
+        print(tag, "obs status after rejoin:", netview.status(ob), flush=True)
         if pid is None:
             fails.append("%s: host does not see the mover after rejoin" % tag)
             continue

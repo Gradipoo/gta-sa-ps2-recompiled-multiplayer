@@ -10,6 +10,7 @@ Exit 0 pass (no snapbacks) / 1 fail / 2 harness error."""
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths  # noqa: E402
+import netview  # noqa: E402  (tools/netview.py)
 paths.no_portmap()
 if os.environ.get("REORDER", "1") == "1":
     os.environ["SA_NET_TEST_REORDER"] = "1"
@@ -47,14 +48,14 @@ def own_pos(g):
     return tuple(float(x) for x in v[:3]) if len(v) >= 3 else None
 
 def net_pos(g, pid):
-    st = g.send("net status", 20) or ""
+    st = netview.status(g) or ""
     m = re.search(r"\| player %d active=1 puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)" % pid, st)
     if not m:
         return None, None
     return int(m.group(1)), (float(m.group(2)), float(m.group(3)), float(m.group(4)))
 
 def pup_pos(g, idx):
-    r = g.send("puppet list", 20) or ""
+    r = netview.puppets(g) or ""
     m = re.search(r"\| %d ped=\S+ pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)" % idx, r)
     return tuple(float(v) for v in m.groups()) if m else None
 
@@ -105,13 +106,13 @@ try:
     for i, g in enumerate(games):
         g.send("native 00A1 %s %.2ff %.2ff 13.4f" % (handle(g), 2495.0 + 2 * i, -1682.0), 10)
     time.sleep(3)
-    print("host:", host.send("net host %d buff" % NET, 20), flush=True); time.sleep(3)
-    print("walker join:", w.send("net join 127.0.0.1:%d stubby" % NET, 20), flush=True); time.sleep(3)
-    print("observer join:", o.send("net join 127.0.0.1:%d giraffe" % NET, 20), flush=True); time.sleep(12)
+    print("host:", host.send("net host %d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(3)
+    print("walker join:", w.send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(3)
+    print("observer join:", o.send("net join 127.0.0.1:%d %s" % (NET, netview.CODE), 20), flush=True); time.sleep(12)
     # which player id is the walker? the one whose net pos matches the walker's own pos
     wp = own_pos(w)
     wid = None
-    st = host.send("net status", 20) or ""
+    st = netview.status(host) or ""
     for m in re.finditer(r"\| player (\d+) active=1 puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+)", st):
         if wp and math.hypot(float(m.group(3)) - wp[0], float(m.group(4)) - wp[1]) < 1.5:
             wid = int(m.group(1))

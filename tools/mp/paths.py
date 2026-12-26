@@ -8,9 +8,11 @@
 """
 import os
 import re
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(1, os.path.join(REPO_ROOT, "tools"))  # the shared modules: netview, gamectl
 
 
 def repo():

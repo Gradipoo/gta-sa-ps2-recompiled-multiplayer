@@ -8,8 +8,8 @@ description: Drive and prove the GTA San Andreas PS2-recompiled multiplayer fork
 The app is a native game (build/sa) that friends play together: one player hosts, the others join. The verification
 surface is the hidden multi-client harness in `tools/mp/`: 1 host + N-1 joiners, all hidden (`PS2X_HIDDEN=1`, set by
 `gamectl.HiddenGame`), each with its own control port (the harness uses 47800+ and per-probe ranges, not the
-single-game default 47615), driven through `tools/gamectl.py` commands (`net host`, `net join`, `net status`,
-`puppet list`, `trainer ticks`, `native ...`, `screenshot`). Everything runs on Sean's Mac, where the game files live.
+single-game default 47615), driven through `tools/gamectl.py` commands (`net host`, `net join`, `net`,
+`coopstory`, `trainer ticks`, `native ...`, `screenshot`). Everything runs on Sean's Mac, where the game files live.
 Feature recipes: [features/README.md](features/README.md).
 
 ## Rules (read first)
@@ -30,7 +30,8 @@ Feature recipes: [features/README.md](features/README.md).
 
 ## Launch
 
-There is no server to keep alive: each drive boots its own hidden clients and shuts them down. Launch = get a built
+For more than one look at a build, keep one set of games open with `tools/mp/stage.py` (tools/mp/README.md). The drives below each
+boot their own hidden clients and shut them down. Launch = get a built
 binary and a disc image for this checkout.
 
 ```bash

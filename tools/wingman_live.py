@@ -36,10 +36,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
+import netview  # noqa: E402
 import sa_paths  # noqa: E402
 
 SPOT = (1479.0, -1672.0, 14.1)  # Pershing Square (the emotes live test's spot)
-LOOKS = ["buff", "stubby", "giraffe", "bighead", "weak", "pinhead", "gorilla", "elongated", "shortneck", "normal"]
 ANIMS = [("Pointup_shout", "ON_LOOKERS"), ("lkup_loop", "ON_LOOKERS"), ("wave_loop", "ON_LOOKERS"), ("riot_chant", "RIOT"), ("riot_angry", "RIOT"),
          ("bd_clap", "DANCING"), ("DAN_Left_A", "DANCING"), ("Laugh_01", "RAPPING"), ("endchat_03", "PED"), ("FightA_1", "PED"), ("HIT_front", "PED"),
          ("EV_step", "PED"), ("IDLE_chat", "PED")]
@@ -135,7 +135,7 @@ def main():
         return fn()
 
     def everyone_sees(k):
-        return all(len(re.findall(r"\| player \d+ active=1", g.send("net status", 20))) == k - 1 for g in games[:k])
+        return all(len(re.findall(r"\| player \d+ active=1", netview.status(g))) == k - 1 for g in games[:k])
 
     spawned = []
 
@@ -226,13 +226,13 @@ def main():
         for i, g in enumerate(games):
             g.send("trainer tp %.1f %.1f %.1f 0" % (SPOT[0] + (i % 3) * 2.0, SPOT[1] - 4.0 - (i // 3) * 2.0, SPOT[2]))
         time.sleep(3)
-        check(games[0].send("net host %d %s" % (a.net_port, LOOKS[0]), 30).startswith("ok"), "host")
+        check(games[0].send("net host %d %s" % (a.net_port, netview.CODE), 30).startswith("ok"), "host")
         time.sleep(3)
         late = games[-1] if a.n >= 3 else None
         for i, g in enumerate(games[1:], 1):
             if g is late:
                 continue
-            check(g.send("net join 127.0.0.1:%d %s" % (a.net_port, LOOKS[i]), 30).startswith("ok"), "game %d joins" % i)
+            check(g.send("net join 127.0.0.1:%d %s" % (a.net_port, netview.CODE), 30).startswith("ok"), "game %d joins" % i)
             time.sleep(3)
         k = a.n - 1 if late else a.n
         check(wait_for(lambda: everyone_sees(k), 90, 2), "the first %d games see each other" % k)
@@ -266,7 +266,7 @@ def main():
               "switch: Emotes on for the joiners too, without their own switch (%s)" % [field(g.send("emotes"), "on") for g in joiners])
         check(wait_for(lambda: all(field(g.send("trashtalk"), "session") == "1" for g in joiners), 4, 0.5), "switch: Trash Talk on for the joiners")
         if late:
-            check(late.send("net join 127.0.0.1:%d %s" % (a.net_port, LOOKS[a.n - 1]), 30).startswith("ok"), "the last game joins after the switch")
+            check(late.send("net join 127.0.0.1:%d %s" % (a.net_port, netview.CODE), 30).startswith("ok"), "the last game joins after the switch")
             check(wait_for(lambda: everyone_sees(a.n), 90, 2), "everyone sees everyone")
             check(wait_for(lambda: field(late.send("wingman"), "on") == "1" and field(late.send("emotes"), "on") == "1", 6, 0.5),
                   "switch: the late joiner gets Wingman and Emotes on")
