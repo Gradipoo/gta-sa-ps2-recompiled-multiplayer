@@ -1,9 +1,9 @@
-// [sa] Shared by both trainer UIs (Field Kit panel and the legacy window): the vehicle / ped / weapon lists with category chips
+// [sa] Shared by both trainer UIs (Field Kit panel and the legacy window): the vehicle / ped / weapon / cheat lists with category chips
 // (All, then the categories) and the small ini that remembers the last category (trainer.ini next to sa.ini, SA_TRAINER_INI
 // overrides; keys from older versions are ignored). Included by sa_trainer.cpp inside its anonymous namespace, before the pick list and the menu.
 
-        enum PickKind { PK_Veh = 0, PK_Ped = 1, PK_Wep = 2, PK_Count = 3 };
-        const char *const kPickName[PK_Count] = {"vehicles", "peds", "weapons"};
+        enum PickKind { PK_Veh = 0, PK_Ped = 1, PK_Wep = 2, PK_Cheat = 3, PK_Count = 4 };
+        const char *const kPickName[PK_Count] = {"vehicles", "peds", "weapons", "cheats"};
         constexpr int kChipAll = 0, kChipFirstCat = 1; // chips: All, then the categories
         // [sa] the unified menu's Mods tab has category chips too (sa_modmgr_view.h): not a trainer list, so no prefs entry; its chips
         // are the mod categories that exist, asked from sa_menu_tabs.cpp
@@ -15,11 +15,11 @@
 
         const std::vector<lists::Item> &pkItems(int k)
         {
-            return k == PK_Veh ? lists::vehicles() : k == PK_Ped ? lists::peds() : lists::weapons();
+            return k == PK_Veh ? lists::vehicles() : k == PK_Ped ? lists::peds() : k == PK_Cheat ? lists::cheats() : lists::weapons();
         }
         const std::vector<lists::Item> &pkCats(int k)
         {
-            return k == PK_Veh ? lists::vehicleCategories() : k == PK_Ped ? lists::pedCategories() : lists::weaponCategories();
+            return k == PK_Veh ? lists::vehicleCategories() : k == PK_Ped ? lists::pedCategories() : k == PK_Cheat ? lists::cheatCategories() : lists::weaponCategories();
         }
         int pkKindByName(const std::string &n)
         {

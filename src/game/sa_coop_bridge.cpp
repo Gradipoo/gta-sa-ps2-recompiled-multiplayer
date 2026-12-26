@@ -31,6 +31,7 @@
 #include "game/sa_population.h"
 #include "game/sa_puppet.h"
 #include "game/sa_script.h"
+#include "game/sa_trainer.h"
 #include "game/sa_trashtalk.h"
 #include "game/sa_wingman.h"
 
@@ -58,7 +59,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31, kSong = 32; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24, kCarLook = 25, kRiders = 26, kSwing = 27, kMark = 28, kModNames = 29, kDensity = 30, kFires = 31, kSong = 32, kCheats = 33; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -248,6 +249,32 @@ namespace gtasa::net::coop
                 tell = g_densitySent = b, g_densitySentAt = now;
         }
 
+        // ---- the host's cheats count for everybody (sa_cheats_core.h): what is on, told on a change and every 5 s, and each one that is used once ----
+        cheats::State g_cheatsSent;
+        double g_cheatsSentAt = -1e9;
+        void cheatsHeard(int from, const std::vector<uint8_t> &b)
+        {
+            if (from != 0 || g_own <= 0)
+                return;
+            cheats::State s;
+            if (cheats::readState(b, s))
+                trainer::hostCheats(&s);
+            else if (const int id = cheats::readOnce(b); id >= 0)
+                trainer::hostUsedCheat(id, g_own);
+        }
+        void cheatsFrame(bool in, bool host, double now, std::vector<std::vector<uint8_t>> &tell)
+        {
+            if (!in || host)
+                trainer::hostCheats(nullptr);
+            for (int id = trainer::takeCheat(); id >= 0; id = trainer::takeCheat())
+                if (in && host)
+                    tell.push_back(cheats::packOnce(id));
+            if (!in || !host)
+                return void(g_cheatsSentAt = -1e9);
+            if (const cheats::State s = trainer::cheatState(); s != g_cheatsSent || now - g_cheatsSentAt > 5000.0)
+                g_cheatsSent = s, g_cheatsSentAt = now, tell.push_back(cheats::packState(s));
+        }
+
         // the parts of a body from one player, as they come (in order: events keep it)
         struct Partial
         {
@@ -282,6 +309,7 @@ namespace gtasa::net::coop
             case kMark: marks::heard(from, body); break;
             case kFires: boom::firesHeard(from, body, sa_clock::nowMsF()); break;
             case kDensity: densityHeard(from, body); break;
+            case kCheats: cheatsHeard(from, body); break;
             case kModNames: modnames::heard(from, body); break;
             case kGear: gearHeard(from, body); break;
             case kSong: radio::songHeard(from, body, sa_clock::nowMsF()); break;
@@ -346,6 +374,8 @@ namespace gtasa::net::coop
             return (e.value[0] & 0xFFu) == 1u && e.count > 2 && (e.value[2] & 0xFFu) == carlook::kTyre ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Stale;
         if (type == kSwing || type == kMark || type == kDensity || type == kSong)
             return sa_net::Standing::Kind::Stale;
+        if (type == kCheats && e.count > 2) // one used once counts, of what is on only the newest
+            return (e.value[2] & 0xFFu) == cheats::kSaysOnce ? sa_net::Standing::Kind::Keep : sa_net::Standing::Kind::Latest;
         if (firstPart && e.count > 2 && (type == kRiders || type == kStory)) // several kinds each, by the body's first byte
         {
             sub = e.value[2] & 0xFFu;
@@ -408,6 +438,8 @@ namespace gtasa::net::coop
             useNormalCard();
             std::vector<uint8_t> none;
             densityFrame(false, false, 0.0f, 0.0, none);
+            std::vector<std::vector<uint8_t>> untold;
+            cheatsFrame(false, false, 0.0, untold);
             if (g_hintsHeld) // left during a cutscene: held hints still wait for its end, then go on
                 holdHospitalHints(false);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
@@ -554,6 +586,10 @@ namespace gtasa::net::coop
             const Seat &me = g_lastOwn, &him = seats[0];
             densityFrame(true, host, him.here ? std::hypot(me.x - him.x, me.y - him.y) : 0.0f, sa_clock::nowMsF(), tell);
             put(kDensity, tell, toAll, send);
+            std::vector<std::vector<uint8_t>> said;
+            cheatsFrame(true, host, sa_clock::nowMsF(), said);
+            for (const auto &b : said)
+                put(kCheats, b, toAll, send);
         }
         put(kSong, radio::tellSong(sa_clock::nowMsF(), static_cast<uint32_t>(std::fmod(sa_clock::nowMsF(), 4294967296.0))), toAll, send); // the clock of the States (Session::poll)
         put(kMark, marks::tell(sa_clock::nowMsF()), toAll, send);

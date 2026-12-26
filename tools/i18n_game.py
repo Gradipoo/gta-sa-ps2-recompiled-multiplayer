@@ -56,7 +56,7 @@ TABLES = {
     "sa_modmgr_detail.cpp": [(r"kindWords\(Kind k\)", {})],
     "sa_modmgr_catalog.cpp": [(r"const char \*categoryName\(Category c\)", {})],
     "sa_trainer_lists.cpp": [(r"std::vector<Cat> c =", {}), (r"kModVehicles =(?=[^;]*;)", {"plus": ("Mod vehicles", "a mod's new vehicle")}), (r"const char \*weaponCategory\(int id\)", {}),
-                             (r"&pedCategories\(\)", {}), (r"&weather\(\)", {}), (r"&cheats\(\)", {})],
+                             (r"&pedCategories\(\)", {}), (r"&weather\(\)", {}), (r"&cheats\(\)", {}), (r"&cheatCategories\(\)", {})],
     "sa_trainer_places.cpp": [(r'"Countryside / desert"', {"plus": ("Countryside / desert", "Airports", "Safehouses", "Interiors", "Two-player markers")})],
     "mod_meta.h": [(r"static const char \*const l\[\] =(?= \{\"Vehicles\")", {})],
     "sa_trainer_vehicle.cpp": [(r"kCatName\[\w*\] =", {})],
